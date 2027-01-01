@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 
 # CashPilotClub เทียบกับเครื่องมืออื่น { #how-cashpilot-compares }
@@ -84,7 +84,7 @@ source_hash: b14ad10d4181
 
 ## วิธีที่เรานับ { #how-we-counted }
 
-- **CashPilotClub** บริการในแคตตาล็อกที่มีสถานะ active หรือ beta และมีอิมเมจ Docker ไม่นับการประมวลผลด้วย GPU หรือพูลการขุด ตัวเลขในหน้านี้มาจาก `scripts/generate_readme_tables.py` และ CI จะล้มเหลวหากคลาดเคลื่อน
+- **CashPilotClub** บริการในแคตตาล็อกที่มีสถานะ active หรือ beta และมีอิมเมจ Docker ไม่นับการประมวลผลด้วย GPU หรือพูลการขุด ตัวเลขในหน้านี้มาจาก `cashpilot-tools-catalog generate-readme-tables` และ CI จะล้มเหลวหากคลาดเคลื่อน
 - **money4band 5.0.0** ไฟล์ JSON หนึ่งไฟล์ต่อแอปใน `config/catalog/supported/`: 15 "35 apps" ใน README นับแคตตาล็อกของชุมชนซึ่งปิดไว้เป็นค่าเริ่มต้นด้วย ([การกำหนดค่า][m4b-community]) รวมถึงแอปที่ไม่มีอิมเมจ Docker และแอปที่เลิกใช้แล้ว
 - **IGM** รายการใน `apps.json`: 20 เปิดใช้ทั้งหมด ไม่นับคอนเทนเนอร์พร็อกซี Watchtower และ sidecar สำหรับเคลม
 - **InternetIncome** บล็อกความคิดเห็น `# Starting ... container` แต่ละบล็อกใน `internetIncome.sh` ยกเว้นบล็อกพร็อกซีและ Watchtower: 26 บล็อก Chrome และ Firefox ของ Ebesucher นับเป็นแอปเดียว EarnFM และ EarnFM Fleetshare ซึ่งใช้บัญชี EarnFM เดียวกันก็นับเป็นแอปเดียวเช่นกัน บล็อกส่วนขยาย Depin เริ่ม Grass และ Gradient ([สคริปต์][ii-depin]) ซึ่งเป็นสองแอป รวม 25 ตารางใน README แสดง 30 แอป บางแอปมีเพียงลิงก์สมัคร

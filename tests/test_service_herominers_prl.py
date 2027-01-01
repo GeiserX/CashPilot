@@ -3,7 +3,6 @@
 tests/test_collector_herominers.py covers the reader both share.
 """
 
-import importlib.util
 import json
 import pathlib
 
@@ -21,25 +20,11 @@ ADDRESS_V2 = "prl1zpcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqqc4mxh"
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ENTRY = ROOT / "services" / "mining" / "herominers-prl.yml"
 
-_spec = importlib.util.spec_from_file_location("check_catalog_intake", ROOT / "scripts" / "check_catalog_intake.py")
 CONTRACT = json.loads((ROOT / "tests/fixtures/collectors/herominers-prl.json").read_text(encoding="utf-8"))
-intake = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(intake)
 
 
 def _entry() -> dict:
     return yaml.safe_load(ENTRY.read_text(encoding="utf-8"))
-
-
-def test_herominers_prl_passes_every_intake_rule():
-    assert "TODO(scaffold)" not in ENTRY.read_text(encoding="utf-8")
-    # new=False: once admitted, the entry may be retired (CI's --base run
-    # refuses a provider added as dead).
-    assert intake.intake_findings(_entry(), ROOT / "docs" / "guides", new=False) == []
-
-
-def test_herominers_prl_is_not_on_the_intake_baseline():
-    assert "herominers-prl" not in intake.load_baseline(intake.BASELINE)
 
 
 def test_herominers_prl_states_the_terms_it_was_read_against():

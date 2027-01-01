@@ -389,4 +389,4 @@ class TestAHostHelperFixShips:
         for helper in self._helpers():
             assert self._build_ui(helper) == "true", helper
         # The control: the extracted block can answer false.
-        assert self._build_ui("scripts/generate_readme_tables.py") == "false"
+        assert self._build_ui("rust/tools-catalog/src/readme.rs") == "false"

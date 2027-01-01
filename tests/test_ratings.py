@@ -394,45 +394,6 @@ class TestRuntimeClock:
         assert not any("future" in e for e in ratings.validate(block, rules=RULES, today=TODAY, check_future=False))
 
 
-class TestStrictCheck:
-    """generate_ratings_page.py --check is the CI gate the loader no longer is."""
-
-    def test_the_real_catalog_passes(self):
-        from scripts import generate_ratings_page as gen
-
-        assert gen.problems() == []
-
-    def test_an_invalid_block_fails(self):
-        from scripts import generate_ratings_page as gen
-
-        svc = {"slug": "x", "name": "X", "status": "active", "rating": {**_rating(), "grade": "B"}}
-        assert any("not allowed" in p for p in gen.problems([svc], today=TODAY))
-
-    def test_a_future_date_fails(self):
-        from scripts import generate_ratings_page as gen
-
-        block = _rating()
-        block["reviewed_on"] = "2099-01-01"
-        svc = {"slug": "x", "name": "X", "status": "active", "rating": block}
-        assert any("future" in p for p in gen.problems([svc], today=TODAY))
-
-    def test_every_row_needs_a_note(self):
-        from scripts import generate_ratings_page as gen
-
-        block = _rating(support="fair")
-        svc = {"slug": "x", "name": "X", "status": "active", "rating": block}
-        assert any("every row needs one" in p for p in gen.problems([svc], today=TODAY))
-        block["notes"] = dict.fromkeys(KEYS, "A short note.")
-        assert gen.problems([svc], today=TODAY) == []
-
-    def test_an_unrated_live_service_fails(self):
-        from scripts import generate_ratings_page as gen
-
-        assert any(
-            "not rated" in p for p in gen.problems([{"slug": "x", "name": "X", "status": "active"}], today=TODAY)
-        )
-
-
 def _live():
     return [s for s in catalog.get_services() if s.get("status") in ("active", "beta")]
 
@@ -576,25 +537,6 @@ def _page_urls(markdown: str) -> set[str]:
 
 
 class TestDocsPage:
-    def test_uncited_items_keep_their_check_date(self):
-        from scripts import generate_ratings_page as gen
-
-        item = {"text": "The pool charges a fee.", "checked_on": "2026-11-29"}
-        assert gen._cited(item) == "The pool charges a fee. Checked 2026-11-29."
-
-    def test_the_generated_page_is_current(self):
-        from scripts import generate_ratings_page as gen
-
-        assert gen.render_file(gen.PAGE.read_text(encoding="utf-8")) == gen.PAGE.read_text(encoding="utf-8")
-
-    def test_a_hand_edit_inside_the_markers_is_caught(self):
-        from scripts import generate_ratings_page as gen
-
-        page = gen.PAGE.read_text(encoding="utf-8")
-        edited = re.sub(r"(\| )([BCDF])( \|)", r"\1A\3", page, count=1)
-        assert edited != page
-        assert gen.render_file(edited) != edited
-
     def test_the_page_does_not_claim_desktop_shows_grades_yet(self):
         page = (ROOT / "docs" / "ratings.md").read_text(encoding="utf-8")
         assert "CashPilot-Desktop show the same grade" not in page

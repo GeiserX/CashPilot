@@ -514,44 +514,6 @@ class TestIncidentsSchemaAndRendering:
         html_without = snippet.render(service={"incidents": []})
         assert html_without.strip() == ""
 
-    def test_ratings_page_generator_renders_incidents_when_present(self):
-        import importlib.util
-        from pathlib import Path
-
-        script = Path(__file__).resolve().parent.parent / "scripts" / "generate_ratings_page.py"
-        spec = importlib.util.spec_from_file_location("generate_ratings_page", script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-
-        svc = {
-            "slug": "example",
-            "name": "Example",
-            "incidents": [
-                {
-                    "date": "2026-05-01",
-                    "title": "Payout delay",
-                    "source_url": "https://example.com/delay",
-                    "summary": "Payouts paused for 3 days.",
-                }
-            ],
-        }
-        rating = {
-            "grade": "B",
-            "score": 12,
-            "max": 20,
-            "unknown_count": 0,
-            "reviewed_on": "2026-11-04",
-            "caps": [],
-            "verdicts": [],
-            "notes": {},
-            "cons": [],
-            "pros": [],
-        }
-        rendered = "\n".join(mod._provider(svc, rating))
-        assert "**Notable incidents**" in rendered
-        assert "**2026-05-01 — Payout delay**" in rendered
-        assert "[Source](https://example.com/delay)" in rendered
-
 
 class TestThePanelReadsInTheReadersLanguage:
     def test_questions_yes_no_and_summary_are_localized(self):

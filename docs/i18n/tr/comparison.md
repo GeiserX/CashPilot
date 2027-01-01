@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # CashPilotClub'un karşılaştırması { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ Buradaki her proje uygulama kimlik bilgilerini konteynerlere ortam değişkenler
 
 ## Nasıl saydık { #how-we-counted }
 
-- **CashPilotClub.** Katalogda durumu active veya beta olan ve bir Docker imajı bulunan hizmetler; GPU işlem gücü ve madencilik havuzları sayılmaz. Bu sayfadaki sayı `scripts/generate_readme_tables.py` betiğinden gelir ve sayı kayarsa CI başarısız olur.
+- **CashPilotClub.** Katalogda durumu active veya beta olan ve bir Docker imajı bulunan hizmetler; GPU işlem gücü ve madencilik havuzları sayılmaz. Bu sayfadaki sayı `cashpilot-tools-catalog generate-readme-tables` betiğinden gelir ve sayı kayarsa CI başarısız olur.
 - **money4band 5.0.0.** `config/catalog/supported/` içinde uygulama başına bir JSON dosyası: 15. README'deki "35 apps" varsayılan olarak kapalı olan topluluk kataloğunu ([yapılandırma][m4b-community]), Docker imajı olmayan uygulamaları ve bırakılmış uygulamaları da sayar.
 - **IGM.** `apps.json` içindeki girdiler: 20, hepsi etkin. Proxy konteyneri, Watchtower ve talep yan konteynerleri sayılmaz.
 - **InternetIncome.** `internetIncome.sh` içindeki proxy ve Watchtower blokları dışındaki her `# Starting ... container` yorum bloğu: 26. Ebesucher'in Chrome ve Firefox blokları tek bir uygulamadır; aynı EarnFM hesabını kullanan EarnFM ve EarnFM Fleetshare de öyle. Depin uzantıları bloğu Grass ve Gradient'i ([betik][ii-depin]), yani iki uygulamayı başlatır. Toplam 25. README tablosu, bazılarında yalnızca kayıt bağlantısı olan 30 uygulama listeler.

@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # CashPilotClub とほかのツールの比較 { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ CashPilotClub の列は、リリースではなく `main` 上の現在のカタ�
 
 ## 数え方 { #how-we-counted }
 
-- **CashPilotClub。** カタログのサービスのうち、状態が active または beta で Docker イメージがあるもの。GPU コンピュートとマイニングプールは数えていません。このページの数は `scripts/generate_readme_tables.py` から来ており、ずれると CI が失敗します。
+- **CashPilotClub。** カタログのサービスのうち、状態が active または beta で Docker イメージがあるもの。GPU コンピュートとマイニングプールは数えていません。このページの数は `cashpilot-tools-catalog generate-readme-tables` から来ており、ずれると CI が失敗します。
 - **money4band 5.0.0。** `config/catalog/supported/` にあるアプリごとの JSON ファイル 1 つ: 15。README の「35 apps」には、既定でオフのコミュニティのカタログ([設定][m4b-community])、Docker イメージのないアプリ、廃止したアプリも含まれています。
 - **IGM。** `apps.json` のエントリー: 20、すべて有効。プロキシのコンテナ、Watchtower、受け取り用のサイドカーは数えていません。
 - **InternetIncome。** `internetIncome.sh` にある `# Starting ... container` のコメントブロックのうち、プロキシと Watchtower のブロックを除いたもの: 26。Ebesucher の Chrome と Firefox のブロックは 1 つのアプリで、同じ EarnFM のアカウントを使う EarnFM と EarnFM Fleetshare も 1 つです。Depin extensions のブロックは Grass と Gradient を起動するので([スクリプト][ii-depin])、2 つのアプリです。合計 25。README の表には 30 のアプリがありますが、一部は登録用のリンクだけです。

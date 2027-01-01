@@ -24,16 +24,16 @@ on:
       - "docs/i18n/*/getting-started.md"
       - "CLAUDE.md"
       - "ROADMAP.md"
-      - "app/collectors/__init__.py"
-      - "scripts/generate_readme_tables.py"
-      - "scripts/referral_check.py"
+      - "rust/crates/collectors/**"
+      - "rust/crates/catalog/**"
+      - "rust/crates/i18n/**"
+      - "rust/tools-catalog/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - "zensical.toml"
       - "scripts/referral_text_lint.py"
-      - "scripts/check_catalog_intake.py"
       - "scripts/catalog_intake_baseline.txt"
-      - "scripts/new_service.py"
-      - "scripts/new_service_stub.py"
       - "docs/guides/**"
-      - "scripts/generate_ratings_page.py"
       - "docs/ratings.md"
       - "app/ratings.py"
       # Which strings are translatable (I18N_FIELDS) and the translation checks.
@@ -68,33 +68,13 @@ jobs:
           python-version: "3.13"
 
       - name: Install the minimum needed to read the catalog
-        # httpx: the docs state how many collectors exist, and counting
-        # COLLECTOR_MAP imports the collector modules. markupsafe: the catalog
-        # imports app.gpu, which words its refusals through app.i18n. docker:
-        # the README counts ask app.proxies which images refuse a proxy, and
-        # app.proxies imports app.orchestrator, which imports the Docker SDK.
-        # They come from uv.lock, by hash.
         run: |
           pip install --require-hashes -r .github/requirements-uv.txt
           uv sync --frozen --no-dev --no-build
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Every service entry loads under the strict validator
-        run: |
-          python - <<'PY'
-          import pathlib
-          import sys
-          from app import catalog
-
-          # An invalid entry is dropped at load with only a log line, so count
-          # against the files on disk: one bad entry must fail, not just all.
-          files = [*pathlib.Path("services").rglob("*.yml"), *pathlib.Path("services").rglob("*.yaml")]
-          on_disk = {p.stem for p in files if catalog.is_service_file(p.resolve())}
-          loaded = {s["slug"] for s in catalog.get_services()}
-          if on_disk - loaded:
-              sys.exit(f"Rejected by the catalog validator (see the warnings above): {sorted(on_disk - loaded)}")
-          print(f"{len(loaded)} service(s) loaded and valid.")
-          PY
+        run: cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- validate-catalog
 
       # The translations of the catalog (services/_i18n/). en.yml must hold
       # every English string the UI shows, so a new or changed service string
@@ -115,7 +95,7 @@ jobs:
         run: python scripts/i18n_check.py --flat-json app/i18n/en.json app/i18n/*.json
 
       - name: README service lists and doc counts match the catalog
-        run: python scripts/generate_readme_tables.py --check
+        run: cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- generate-readme-tables --check
 
       # Referral links are revenue. This fails on regressions (a recorded code
       # no longer anchored in its signup_url, malformed registry facts);
@@ -127,10 +107,10 @@ jobs:
       # Grades come only from the verdicts in each service YAML and the method
       # in services/_ratings.yml; the page is generated, never hand-edited.
       - name: The ratings page matches the catalog
-        run: python scripts/generate_ratings_page.py --check
+        run: cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- generate-ratings-page --check
 
       - name: Referral links still carry their codes
-        run: python scripts/referral_check.py
+        run: cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- referral-check
 
       # Beside a referral link the catalog names no other way to the provider:
       # pages a new user opens are the referral link, account links open a page
@@ -151,28 +131,12 @@ jobs:
         run: |
           if [ -n "$BASE" ] && [ "$BASE" != 0000000000000000000000000000000000000000 ]; then
             git fetch --quiet --no-tags --depth=1 origin "$BASE"
-            python scripts/check_catalog_intake.py --base "$BASE"
+            cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- check-catalog-intake --base "$BASE"
           else
-            python scripts/check_catalog_intake.py
+            cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- check-catalog-intake
           fi
 
-      - name: Every service has a guide
+      - name: Every service has a guide and appears in the navigation
         run: |
-          python - <<'PY'
-          import pathlib
-          import sys
-
-          from app import catalog
-
-          missing = [
-              s["slug"]
-              for s in catalog.get_services()
-              if not pathlib.Path(f"docs/guides/{s['slug']}.md").exists()
-          ]
-          if missing:
-              sys.exit(
-                  f"No guide for: {missing}\n"
-                  "Generate a stub with: python scripts/new_service_stub.py <slug>"
-              )
-          print("Every catalogued service has a guide.")
-          PY
+          cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- check-guides
+          cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- sync-docs-nav --check

@@ -184,7 +184,7 @@ CashPilot Club supports <!-- n:active -->57<!-- /n --> active services and <!-- 
 >
 > † Not verified yet: we found no independent proof that this service pays out — no payout of our own and no independent report of one. The service's guide says what was checked.
 >
-> These lists are **generated from the service YAML** by `scripts/generate_readme_tables.py` and checked in CI, so they cannot drift from the catalog. Edit the YAML, not the list.
+> These lists are **generated from the service YAML** by `cashpilot-tools-catalog generate-readme-tables` and checked in CI, so they cannot drift from the catalog. Edit the YAML, not the list.
 
 ## FAQ
 

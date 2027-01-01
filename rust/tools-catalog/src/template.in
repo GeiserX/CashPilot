@@ -1,0 +1,35 @@
+# {name}
+
+> **Category:** {category} | **Status:** {status}
+>
+> **Website:** [{website_label}]({header_url}){header_note}
+
+## Description
+
+{description}
+
+## Earning Estimates
+
+| Metric | Value |
+|--------|-------|
+| Payout methods | {methods} |
+| Minimum payout | {minimum} |
+
+## Requirements
+
+| Requirement | Value |
+|-------------|-------|
+| {residential_label} | {residential} |
+| VPS allowed | {vps} |
+| Devices per account | {per_account} |
+| Devices per IP | {per_ip} |
+
+## Setup
+
+1. Sign up at [{name}]({signup}).{referral_note}
+2. Copy the credentials listed in the service's catalog entry.
+3. Deploy from the CashPilot catalog and paste them when prompted.
+
+<!-- Everything above is derived from services/{category}/{slug}.yml.
+     Add anything a user genuinely needs a human to explain BELOW this line:
+     captcha quirks, account gotchas, what the dashboard calls things. -->

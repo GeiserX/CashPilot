@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 import os
-import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -15,16 +13,7 @@ import pytest
 
 from app import catalog, payout_registry
 
-ROOT = Path(__file__).resolve().parents[1]
 LIVE = "bc1q4efd2vns8qwawg3nt4xxzs9053shh0q3x0tuu9"
-
-
-def _script(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def _entry(**extra) -> dict:
@@ -71,60 +60,6 @@ class TestTheAccrualKey:
 
     def test_absent_is_fine(self):
         assert catalog._validate(_entry(collector={"type": "api"}), Path("pool.yml")) == []
-
-
-class TestTheReadmeLists:
-    def test_ocean_is_in_the_mining_list_and_no_other(self):
-        gen = _script("generate_readme_tables")
-        lists = {
-            kind: {s["slug"] for s in gen._selected(kind)} for kind in (gen.DOCKER, gen.EXTENSION, gen.GPU, gen.MINING)
-        }
-        assert "ocean" in lists[gen.MINING]
-        assert all("ocean" not in lists[k] for k in (gen.DOCKER, gen.EXTENSION, gen.GPU))
-        counts = gen.counts()
-        assert counts["mining"] == len(lists[gen.MINING])
-        assert counts["tracked"] == counts["extension"] + counts["gpu"] + counts["mining_pools"]
-
-    def test_xmrig_counts_as_docker_while_pools_count_as_tracked(self):
-        gen = _script("generate_readme_tables")
-        miners = gen._selected(gen.MINING)
-        docker_miners = {s["slug"] for s in miners if gen._is_dockerable(s)}
-        assert "xmrig" in docker_miners
-        assert not docker_miners & {"ocean", "supportxmr"}
-        counts = gen.counts()
-        assert counts["docker"] == len(gen._selected(gen.DOCKER)) + len(docker_miners)
-        tracked_pools = {
-            s["slug"]
-            for s in miners
-            if s["slug"] not in docker_miners and (s.get("collector") or {}).get("type") == "api"
-        }
-        assert {"ocean", "supportxmr"} <= tracked_pools
-        assert counts["mining_pools"] == len(tracked_pools)
-        assert counts["manual_miners"] == len(miners) - len(docker_miners) - len(tracked_pools)
-
-    def test_a_readme_without_the_mining_markers_fails(self):
-        gen = _script("generate_readme_tables")
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        stripped = readme.replace("<!-- BEGIN GENERATED: mining-services -->", "")
-        with pytest.raises(SystemExit, match="mining-services"):
-            gen.render(stripped)
-
-
-class TestTheDocsNav:
-    def test_the_ocean_guide_is_in_the_nav_and_the_index(self):
-        nav = _script("sync_docs_nav")
-        services = nav.load_services()
-        assert "guides/ocean.md" in nav.render_nav(services)
-        index = nav.render_index(services)
-        assert "## Mining" in index
-        assert "| [OCEAN](ocean.md) | — | Tracked pool |" in index
-
-    def test_a_category_with_no_title_stops_the_script(self, monkeypatch):
-        nav = _script("sync_docs_nav")
-        monkeypatch.setattr(nav, "CATEGORY_TITLES", [t for t in nav.CATEGORY_TITLES if t[0] != "mining"])
-        monkeypatch.setattr(sys, "argv", ["sync_docs_nav.py", "--check"])
-        with pytest.raises(SystemExit, match="mining"):
-            nav.main()
 
 
 class TestThePayoutAddressFromSettings:

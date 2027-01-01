@@ -20,7 +20,7 @@ the pages in SKIPPED:
   day", "an hour" or "a year" in its language (the English patterns above do
   not read other languages);
 * no page says the catalogue shows a "monthly estimate";
-* scripts/new_service_stub.py, which draws a new guide, writes no range.
+* cashpilot-tools-catalog new-service-stub, which draws a new guide, writes no range.
 
 Not flagged, because they are terms the provider publishes, not earnings: a
 per-unit rate ("$0.10/GB", "$1.35/TB stored per month"), a minimum payout, a
@@ -30,7 +30,6 @@ fee, a cost (electricity, hardware, stake) and a sign-up or referral bonus.
 from __future__ import annotations
 
 import re
-import sys
 import unicodedata
 from pathlib import Path
 
@@ -334,23 +333,6 @@ def test_no_typical_or_time_based_earnings_figure(path: Path):
         f"{_rel(path)} states a typical or time-based earnings figure. It goes stale, so say what "
         "earnings depend on instead (per-unit rates, minimums, fees, costs and bonuses are fine):\n" + "\n".join(hits)
     )
-
-
-def test_the_guide_stub_writes_no_range():
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import new_service_stub
-
-    assert "monthly" not in new_service_stub.TEMPLATE.lower()
-    assert "{earnings}" not in new_service_stub.TEMPLATE
-    # A catalogue entry with a non-zero range still draws a guide without it.
-    from app import catalog
-
-    slugs = [s["slug"] for s in catalog.get_services() if (s.get("earnings") or {}).get("monthly_high")]
-    assert slugs, "no catalogue entry has a monthly_high to test the stub with"
-    for slug in slugs:
-        guide = new_service_stub.render(slug)
-        assert not range_rows(guide), (slug, range_rows(guide))
-        assert "(estimate)" not in guide, slug
 
 
 @pytest.mark.parametrize(

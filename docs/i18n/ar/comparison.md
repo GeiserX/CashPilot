@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # مقارنة CashPilotClub بغيره { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ source_hash: b14ad10d4181
 
 ## كيف أحصينا { #how-we-counted }
 
-- **CashPilotClub.** الخدمات الموجودة في الكتالوج بالحالة active أو beta ولها صورة حاوية Docker، دون احتساب حوسبة GPU أو مجمّعات التعدين. يأتي الرقم في هذه الصفحة من `scripts/generate_readme_tables.py`، ويفشل CI إذا انحرف.
+- **CashPilotClub.** الخدمات الموجودة في الكتالوج بالحالة active أو beta ولها صورة حاوية Docker، دون احتساب حوسبة GPU أو مجمّعات التعدين. يأتي الرقم في هذه الصفحة من `cashpilot-tools-catalog generate-readme-tables`، ويفشل CI إذا انحرف.
 - **money4band 5.0.0.** ملف JSON واحد لكل تطبيق في `config/catalog/supported/`: 15. أما "35 تطبيقًا" في README فتحتسب أيضًا كتالوج المجتمع، المعطّل افتراضيًا ([الإعدادات][m4b-community])، والتطبيقات التي لا صورة Docker لها، والتطبيقات المُسقطة.
 - **IGM.** الإدخالات في `apps.json`: 20، كلها مفعّلة. ولا تُحتسب حاوية البروكسي وWatchtower والحاويات الجانبية للمطالبة.
 - **InternetIncome.** كل كتلة تعليق `# Starting ... container` في `internetIncome.sh`، بخلاف كتلتي البروكسي وWatchtower: 26. كتلتا Chrome وFirefox الخاصتان بـ Ebesucher تطبيق واحد، وكذلك EarnFM وEarnFM Fleetshare، اللذان يستخدمان حساب EarnFM نفسه. وتشغّل كتلة إضافات Depin كلًّا من Grass وGradient ([السكربت][ii-depin])، أي تطبيقين. المجموع 25. ويسرد جدول README ثلاثين تطبيقًا، بعضها برابط تسجيل فقط.

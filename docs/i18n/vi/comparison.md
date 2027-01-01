@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # CashPilotClub so với các công cụ khác { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ Mọi dự án ở đây đều truyền thông tin đăng nhập của ứng d�
 
 ## Cách chúng tôi đếm { #how-we-counted }
 
-- **CashPilotClub.** Các dịch vụ trong danh mục có trạng thái active hoặc beta và có image Docker, không tính điện toán GPU hay các pool đào coin. Con số trên trang này đến từ `scripts/generate_readme_tables.py`, và CI báo lỗi nếu nó bị lệch.
+- **CashPilotClub.** Các dịch vụ trong danh mục có trạng thái active hoặc beta và có image Docker, không tính điện toán GPU hay các pool đào coin. Con số trên trang này đến từ `cashpilot-tools-catalog generate-readme-tables`, và CI báo lỗi nếu nó bị lệch.
 - **money4band 5.0.0.** Mỗi ứng dụng một file JSON trong `config/catalog/supported/`: 15. Con số "35 apps" trong README còn tính cả danh mục cộng đồng, vốn tắt theo mặc định ([cấu hình][m4b-community]), các ứng dụng không có image Docker, và các ứng dụng đã bị bỏ.
 - **IGM.** Các mục trong `apps.json`: 20, tất cả đều được bật. Container proxy, Watchtower và các sidecar nhận thưởng không được tính.
 - **InternetIncome.** Mỗi khối chú thích `# Starting ... container` trong `internetIncome.sh`, trừ các khối proxy và Watchtower: 26. Các khối Chrome và Firefox của Ebesucher là một ứng dụng, EarnFM và EarnFM Fleetshare cũng vậy, vì chúng dùng cùng một tài khoản EarnFM. Khối tiện ích Depin khởi động Grass và Gradient ([script][ii-depin]), tức hai ứng dụng. Tổng cộng 25. Bảng trong README liệt kê 30 ứng dụng, một số chỉ có liên kết đăng ký.

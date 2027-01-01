@@ -1,7 +1,7 @@
 # CLAUDE.md — CashPilotClub
 
 ## Overview
-Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->31<!-- /n --> services, and tracks <!-- n:tracked -->32<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->23<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
+Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->31<!-- /n --> services, and tracks <!-- n:tracked -->32<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->23<!-- /n --> providers into one earnings history. `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- generate-readme-tables` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
 
 ## Tech Stack
 
@@ -49,9 +49,9 @@ Three long-running containers in `docker-compose.yml`: `cashpilot-ui` (port 8080
 
 ### Adding a New Service
 
-1. Run `python scripts/new_service.py {category} {slug} --name "Name" [--image name:semver@sha256:digest]`. It writes the entry with every required field marked `TODO(scaffold)`, a guide stub and a test stub. Fill every marker, then `python scripts/check_catalog_intake.py`: CI fails a new entry with a floating or `:latest` image, a referral programme but no code, or no `terms` block with its VM verdict
+1. Run `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- new-service {category} {slug} --name "Name" [--image name:semver@sha256:digest]`. It writes the entry with every required field marked `TODO(scaffold)`, a guide stub and a Rust test stub. Fill every marker, then `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- check-catalog-intake`: CI fails a new entry with a floating or `:latest` image, a referral programme but no code, or no `terms` block with its VM verdict
 2. **Include a `cashout` section** in the YAML — every service must define how users can cash out (API endpoint, redirect URL, or manual instructions). This is mandatory.
-3. Redraw the guide stub from the filled entry with `scripts/new_service_stub.py {slug} --force` first (it replaces the whole file), then write `docs/guides/{slug}.md` on top of it, then run `scripts/generate_readme_tables.py` and `scripts/sync_docs_nav.py`: they regenerate the README lists, every service count in the docs, and the guide nav
+3. Redraw the guide stub from the filled entry with `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- new-service-stub {slug} --force` first (it replaces the whole file), then write `docs/guides/{slug}.md` on top of it, then run `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- generate-readme-tables` and `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- sync-docs-nav`: they regenerate the README lists, every service count in the docs, and the guide nav
 4. Add a collector in `app/collectors/{slug}.py` and register it in `__init__.py`
 5. Submit a PR (one service per PR)
 
@@ -104,7 +104,7 @@ cashpilot/
 - **Container naming:** All managed containers are `cashpilot-{slug}` with labels `cashpilot.managed=true` and `cashpilot.service={slug}`.
 - **Data directory:** `/data` volume holds SQLite DB and persistent config. Never write outside `/data` at runtime.
 - **Credentials:** Encrypted at rest with Fernet using a key at `/data/.fernet_key`, auto-generated when absent and overridable via `CASHPILOT_ENCRYPTION_KEY_FILE` (wins over everything, never falls back) and `CASHPILOT_ENCRYPTION_KEY` (the data file wins over it; the env key is used when no key file exists and is never persisted). Startup refuses a key that decrypts none of the stored credentials (`verify_encryption_key_matches`, override `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS`). Earner secrets reach the container through `app/secret_env.py` when the worker runs with `CASHPILOT_EARNER_SECRETS=file`. This is NOT `CASHPILOT_SECRET_KEY`, which signs sessions (`/data/.secret_key`).
-- **README lists and doc counts are generated.** Never type a service count by hand: write `<!-- n:docker -->31<!-- /n -->` and `scripts/generate_readme_tables.py` fills it in (CI runs it with `--check`).
+- **README lists and doc counts are generated.** Never type a service count by hand: write `<!-- n:docker -->31<!-- /n -->` and `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- generate-readme-tables` fills it in (CI runs it with `--check`).
 
 ## UI + Worker Architecture
 
@@ -298,7 +298,7 @@ Working collectors (15 total, in `app/collectors/__init__.py` `COLLECTOR_MAP`):
 
 ### Counts
 
-Per-status and per-category counts come from `services/*/*.yml`; `scripts/generate_readme_tables.py` prints them into the README and docs. Do not keep a copy here.
+Per-status and per-category counts come from `services/*/*.yml`; `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- generate-readme-tables` prints them into the README and docs. Do not keep a copy here.
 
 ### Services Without Docker Support (Extension/App Only)
 

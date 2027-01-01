@@ -16,8 +16,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.test_catalog_image_pins import ACTIVE_DOCKER_YAMLS
-
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / ".github" / "scripts" / "earner-image-scan.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "earner-image-scan.yml"
@@ -97,11 +95,16 @@ def _no_retry_pause(monkeypatch):
 def test_the_scan_reads_the_same_images_the_pin_guard_enforces():
     """The list the scan counts against is the catalog's pinned images, read the way the pin test reads them."""
     expected = set()
-    for path in ACTIVE_DOCKER_YAMLS:
-        docker = yaml.safe_load(path.read_text(encoding="utf-8"))["docker"]
-        expected.add(docker.get("image"))
+    for path in (ROOT / "services").glob("*/*.yml"):
+        if path.parent.name.startswith("_") or path.name.startswith("_"):
+            continue
+        entry = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if entry.get("status") not in ("active", "beta"):
+            continue
+        docker = entry.get("docker") or {}
+        if docker.get("image"):
+            expected.add(docker["image"])
         expected.update((docker.get("image_by_arch") or {}).values())
-    expected.discard(None)
     images = scan.pinned_images()
     assert set(images) == expected
     assert len(images) >= 20, "the catalog read found too few images; it is probably broken"

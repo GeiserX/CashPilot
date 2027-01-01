@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # Jak CashPilotClub wypada w porównaniu { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ Każdy z tych projektów przekazuje kontenerom dane logowania aplikacji jako zmi
 
 ## Jak liczyliśmy { #how-we-counted }
 
-- **CashPilotClub.** Usługi w katalogu ze statusem active lub beta i obrazem Dockera, bez mocy obliczeniowej GPU i pul wydobywczych. Liczba na tej stronie pochodzi z `scripts/generate_readme_tables.py`, a CI kończy się błędem, jeśli się rozjedzie.
+- **CashPilotClub.** Usługi w katalogu ze statusem active lub beta i obrazem Dockera, bez mocy obliczeniowej GPU i pul wydobywczych. Liczba na tej stronie pochodzi z `cashpilot-tools-catalog generate-readme-tables`, a CI kończy się błędem, jeśli się rozjedzie.
 - **money4band 5.0.0.** Jeden plik JSON na aplikację w `config/catalog/supported/`: 15. „35 apps” z README liczy też katalog społeczności, który jest domyślnie wyłączony ([konfiguracja][m4b-community]), aplikacje bez obrazu Dockera i aplikacje porzucone.
 - **IGM.** Wpisy w `apps.json`: 20, wszystkie włączone. Kontener proxy, Watchtower i kontenery pomocnicze do odbierania nagród nie są liczone.
 - **InternetIncome.** Każdy blok komentarza `# Starting ... container` w `internetIncome.sh`, poza blokami proxy i Watchtower: 26. Bloki Chrome i Firefox Ebesuchera to jedna aplikacja, podobnie EarnFM i EarnFM Fleetshare, które używają tego samego konta EarnFM. Blok rozszerzeń Depin uruchamia Grass i Gradient ([skrypt][ii-depin]), czyli dwie aplikacje. Łącznie 25. Tabela w README wymienia 30 aplikacji, niektóre tylko z linkiem do rejestracji.

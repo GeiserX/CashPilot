@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # Perbandingan CashPilotClub { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ Setiap proyek di sini meneruskan kredensial aplikasi ke kontainer sebagai variab
 
 ## Cara kami menghitung { #how-we-counted }
 
-- **CashPilotClub.** Layanan di katalog dengan status active atau beta dan memiliki image Docker, tidak termasuk komputasi GPU atau pool penambangan. Angka di halaman ini berasal dari `scripts/generate_readme_tables.py`, dan CI gagal jika angkanya menyimpang.
+- **CashPilotClub.** Layanan di katalog dengan status active atau beta dan memiliki image Docker, tidak termasuk komputasi GPU atau pool penambangan. Angka di halaman ini berasal dari `cashpilot-tools-catalog generate-readme-tables`, dan CI gagal jika angkanya menyimpang.
 - **money4band 5.0.0.** Satu file JSON per aplikasi di `config/catalog/supported/`: 15. "35 aplikasi" di README juga menghitung katalog komunitas, yang secara bawaan nonaktif ([konfigurasi][m4b-community]), aplikasi tanpa image Docker, dan aplikasi yang sudah ditinggalkan.
 - **IGM.** Entri di `apps.json`: 20, semuanya aktif. Kontainer proxy, Watchtower, dan sidecar klaim tidak dihitung.
 - **InternetIncome.** Setiap blok komentar `# Starting ... container` di `internetIncome.sh`, selain blok proxy dan Watchtower: 26. Blok Chrome dan Firefox milik Ebesucher adalah satu aplikasi, demikian pula EarnFM dan EarnFM Fleetshare, yang memakai akun EarnFM yang sama. Blok ekstensi Depin menjalankan Grass dan Gradient ([skrip][ii-depin]), dua aplikasi. Total 25. Tabel README mencantumkan 30 aplikasi, sebagian hanya dengan tautan pendaftaran.
