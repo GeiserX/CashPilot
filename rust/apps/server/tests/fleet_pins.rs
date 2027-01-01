@@ -526,13 +526,104 @@ async fn a_new_worker_enrols_and_pairs_with_one_key_pair_only() {
     assert_eq!(server.state(id).await, "pinned");
 }
 
+/// The approval of this worker ran out a second ago.
+fn approval_ran_out(server: &Server, id: i64) {
+    server.sql(
+        "UPDATE worker_identities SET approved_until = datetime('now', '-1 seconds') \
+         WHERE worker_id = ?1",
+        [id],
+    );
+}
+
+/// An enrolment over the fleet port whose answer was lost. After that, the owner approved
+/// another key pair, and that approval ran out unused.
+async fn stuck_enrolment(server: &Server, worker: &Worker, secret: &str) -> (Value, i64) {
+    let port = Port::Fleet(Some(&worker.id));
+    let (status, reply) = server.beat(port, secret, worker).await;
+    assert_eq!(status, 200, "{reply}");
+    let id = reply["worker_id"].as_i64().unwrap();
+    let wrong = Worker::new("w");
+    assert_eq!(server.pair(id, &wrong.id.endpoint_id()).await.0, 200);
+    approval_ran_out(server, id);
+    server
+        .refused(
+            Port::Fleet(Some(&wrong.id)),
+            secret,
+            worker,
+            409,
+            "unapproved",
+        )
+        .await;
+    (reply["worker_key"].clone(), id)
+}
+
 #[tokio::test]
-async fn an_enrolment_token_is_bound_to_the_key_pair_that_used_it() {
+async fn an_unfinished_enrolment_stays_bound_after_its_approval_ran_out() {
     let server = Server::new().await;
-    let token = "one-time-token-0123456789";
-    let mut worker = Worker::new("a");
-    worker.cid = "a".repeat(32);
-    let other = Worker::new("o");
+    let mut worker = Worker::new("n");
+    let (key, id) = stuck_enrolment(&server, &worker, SHARED).await;
+    let own = key.as_str().unwrap();
+    for (port, secret) in [
+        (Port::Plain, SHARED),
+        (Port::Fleet(None), SHARED),
+        (Port::Plain, own),
+    ] {
+        server
+            .refused(port, secret, &worker, 426, "pinned_only")
+            .await;
+    }
+    let body = json!({"client_id": worker.cid});
+    let (status, _) = server
+        .post(Port::Plain, "/api/workers/retire", own, &body)
+        .await;
+    assert_eq!(status, 426);
+
+    // The honest worker is refused as well, but the page shows its id and both ways out.
+    let port = Port::Fleet(Some(&worker.id));
+    server
+        .refused(port, SHARED, &worker, 409, "unapproved")
+        .await;
+    let link = server.link(id).await;
+    assert_eq!(link["presented_id"], worker.id.endpoint_id(), "{link}");
+    assert_eq!(link["approved"], false, "{link}");
+    assert_eq!(link["can_unpair"], true, "{link}");
+
+    // Pair: it gets the key whose answer was lost, and the pin.
+    assert_eq!(server.pair(id, &worker.id.endpoint_id()).await.0, 200);
+    let port = Port::Fleet(Some(&worker.id));
+    let (status, reply) = server.beat(port, SHARED, &worker).await;
+    assert_eq!((status, &reply["worker_key"]), (200, &key), "{reply}");
+    worker.key = Some(own.to_owned());
+    server.expect(&worker, "pinned").await;
+}
+
+#[tokio::test]
+async fn back_to_legacy_frees_an_enrolment_whose_24_hours_ran_out() {
+    let server = Server::new().await;
+    let worker = Worker::new("n");
+    let port = Port::Fleet(Some(&worker.id));
+    let (status, reply) = server.beat(port, SHARED, &worker).await;
+    assert_eq!(status, 200, "{reply}");
+    let id = reply["worker_id"].as_i64().unwrap();
+    approval_ran_out(&server, id);
+    // Its fleet port is closed now, so it never shows its id again.
+    server
+        .refused(Port::Plain, SHARED, &worker, 426, "pinned_only")
+        .await;
+    assert_eq!(server.link(id).await["can_unpair"], true);
+    let path = format!("/api/workers/{id}/unpair");
+    let (status, _) = server.owner(Method::POST, &path, Value::Null).await;
+    assert_eq!(status, 200);
+    let (status, again) = server.beat(Port::Plain, SHARED, &worker).await;
+    assert_eq!(
+        (status, &again["worker_key"]),
+        (200, &reply["worker_key"]),
+        "{again}"
+    );
+}
+
+/// A one-time token, ready to use.
+fn add_token(server: &Server, token: &str) {
     server.sql(
         "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, created_at, expires_at) \
          VALUES (?1, 'a', '', datetime('now'), datetime('now', '+1 hour'))",
@@ -541,6 +632,38 @@ async fn an_enrolment_token_is_bound_to_the_key_pair_that_used_it() {
             token.as_bytes(),
         ))],
     );
+}
+
+#[tokio::test]
+async fn a_token_enrolment_stays_bound_too_and_the_owner_can_pair_it() {
+    let server = Server::new().await;
+    let token = "one-time-token-0123456789";
+    add_token(&server, token);
+    let mut worker = Worker::new("a");
+    worker.cid = "a".repeat(32);
+    let (key, id) = stuck_enrolment(&server, &worker, token).await;
+    server
+        .refused(Port::Plain, token, &worker, 426, "pinned_only")
+        .await;
+    let port = Port::Fleet(Some(&worker.id));
+    server
+        .refused(port, token, &worker, 409, "unapproved")
+        .await;
+    let link = server.link(id).await;
+    assert_eq!(link["presented_id"], worker.id.endpoint_id(), "{link}");
+    assert_eq!(server.pair(id, &worker.id.endpoint_id()).await.0, 200);
+    let (status, reply) = server.beat(port, token, &worker).await;
+    assert_eq!((status, &reply["worker_key"]), (200, &key), "{reply}");
+}
+
+#[tokio::test]
+async fn an_enrolment_token_is_bound_to_the_key_pair_that_used_it() {
+    let server = Server::new().await;
+    let token = "one-time-token-0123456789";
+    let mut worker = Worker::new("a");
+    worker.cid = "a".repeat(32);
+    let other = Worker::new("o");
+    add_token(&server, token);
     let port = Port::Fleet(Some(&worker.id));
     let (status, reply) = server.beat(port, token, &worker).await;
     assert_eq!(status, 200, "{reply}");

@@ -1224,6 +1224,9 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     }
                     Err(e) => {
                         let _ = conn.execute_batch("ROLLBACK");
+                        if matches!(e, PersistErr::Link(Refusal::Unapproved)) {
+                            fleet_links::record_refused_token(conn, effective_cid, peer, now)?;
+                        }
                         Err(e)
                     }
                 }

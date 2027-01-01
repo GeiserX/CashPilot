@@ -176,11 +176,18 @@ impl Row {
         let until = parse_utc_timestamp(self.approved_until.as_deref()?)?;
         self.approved.as_deref().filter(|_| now < until)
     }
+
+    /// Whether this row takes its own key pair only. An unfinished enrolment stays bound after
+    /// its approval ran out: else the next caller with the shared key would get the worker's key.
+    fn bound(&self) -> bool {
+        self.pin.is_some() || (self.approved.is_some() && !self.joined)
+    }
 }
 
-/// How long an enrolment admits the key pair that enrolled.
+/// How long an enrolment admits the key pair that enrolled. `enrollment_state` counts whole
+/// seconds and still says "pending" in the last one, so this one includes it too.
 fn enrol_window() -> Duration {
-    Duration::seconds(crate::fleet_bridge::WORKER_KEY_CONFIRM_WINDOW_SECS)
+    Duration::seconds(crate::fleet_bridge::WORKER_KEY_CONFIRM_WINDOW_SECS + 1)
 }
 
 /// Another worker that has `id` as its pin, or as an approval that is still open.
@@ -367,9 +374,8 @@ fn own_key(
     let row = Row::read_for_request(conn, worker_id, now)?;
     let approved = row.open_approval(now);
     let Some(id) = caller.id() else {
-        let refused = row.pin.is_some() || (approved.is_some() && !joined(conn, worker_id)?);
         return Ok((
-            if refused {
+            if row.bound() {
                 Err(Refusal::PinnedOnly)
             } else {
                 Ok(None)
@@ -395,7 +401,7 @@ fn own_key(
         return Ok((Ok(Some("pinned")), row.pin.is_some()));
     }
     record_presented(conn, worker_id, id, now)?;
-    if row.pin.is_some() || (approved.is_some() && !joined(conn, worker_id)?) {
+    if row.bound() {
         return Ok((Err(Refusal::Unapproved), false));
     }
     Ok((Ok(Some("waiting")), false))
@@ -516,16 +522,14 @@ pub(crate) fn admit_shared_key(
     {
         return Ok(Ok(SharedKey::Reissue));
     }
-    let joined = joined(conn, worker_id)?;
-    let bound = row.pin.is_some() || (approved.is_some() && !joined);
     let Some(id) = id else {
-        return Ok(if bound {
+        return Ok(if row.bound() {
             Err(Refusal::PinnedOnly)
         } else {
             Ok(SharedKey::AsBefore)
         });
     };
-    if !bound && !joined {
+    if !row.bound() && !row.joined {
         return Ok(Ok(SharedKey::AsBefore));
     }
     // This box lost its key. The owner can admit the key pair it has now.
@@ -544,15 +548,36 @@ pub(crate) fn token_may_reissue(
     let row = Row::read_for_request(conn, worker_id, now)?;
     let id = peer.and_then(|peer| peer.endpoint_id.as_deref());
     let approved = row.open_approval(now);
-    Ok(
-        if row.pin.is_none() && approved.is_none() || approved.is_some() && approved == id {
-            Ok(())
-        } else if id.is_some() {
-            Err(Refusal::Unapproved)
-        } else {
-            Err(Refusal::PinnedOnly)
-        },
-    )
+    Ok(if !row.bound() || approved.is_some() && approved == id {
+        Ok(())
+    } else if id.is_some() {
+        Err(Refusal::Unapproved)
+    } else {
+        Err(Refusal::PinnedOnly)
+    })
+}
+
+/// Show the owner the key pair of a refused token, so that they can approve it. Call it after the
+/// transaction that refused the token.
+pub(crate) fn record_refused_token(
+    conn: &Connection,
+    client_id: &str,
+    peer: Option<&FleetPeer>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<()> {
+    let Some(id) = peer.and_then(|peer| peer.endpoint_id.as_deref()) else {
+        return Ok(());
+    };
+    let worker_id = conn
+        .query_row(
+            "SELECT id FROM workers WHERE client_id = ?1",
+            [client_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    worker_id.map_or(Ok(()), |worker_id| {
+        record_presented(conn, worker_id, id, now)
+    })
 }
 
 /// Whether a new worker may enrol with this key pair.
@@ -599,8 +624,7 @@ pub(crate) fn may_use_own_key(
     store.with_connection(|conn| {
         let row = Row::read(conn, worker_id)?;
         let id = peer.and_then(|peer| peer.endpoint_id.as_deref());
-        let approved = row.open_approval(now);
-        if row.pin.is_none() && (approved.is_none() || joined(conn, worker_id)?) {
+        if !row.bound() {
             return Ok(Ok(()));
         }
         Ok(match id {
@@ -741,7 +765,7 @@ pub(crate) fn annotate(
     let approved = row.open_approval(now);
     link.insert(
         "can_unpair".into(),
-        json!(row.pin.is_some() || approved.is_some()),
+        json!(row.bound() || approved.is_some()),
     );
     if approved.is_some() || presented.is_some() {
         // Of the id on the page. Without one, the worker did not report lately.
@@ -1082,6 +1106,25 @@ mod tests {
             assert_eq!(admitted, Err(Refusal::Copy));
             assert!(!pinned(conn, 2).unwrap());
         });
+    }
+
+    #[test]
+    fn the_approval_of_an_enrolment_lasts_exactly_as_long_as_the_enrolment() {
+        let issued = Utc::now();
+        let row = Row {
+            approved: Some(ID.to_owned()),
+            approved_until: Some(stamp(issued + enrol_window())),
+            ..Row::default()
+        };
+        for ms in [86_399_500, 86_400_100, 86_400_900, 86_401_000, 86_402_000] {
+            let now = issued + Duration::milliseconds(ms);
+            let pending = crate::fleet_bridge::enrollment_state(Some(&stamp(issued)), false, now);
+            assert_eq!(
+                row.open_approval(now).is_some(),
+                pending == "pending",
+                "{ms} ms"
+            );
+        }
     }
 
     #[test]

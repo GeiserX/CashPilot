@@ -343,7 +343,7 @@ A worker **with** a confirmed pin:
 | `8443` | another id, approved | own | **the pin is replaced**, accepted |
 | `8443` | another id, not approved | own | `409`, and the id is recorded |
 | `8443` | an approved id | shared key | the reply carries the worker's key again. The pin stays as it is |
-| `8443` | not approved | shared key or token | `409`. For the shared key the id is recorded |
+| `8443` | not approved | shared key or token | `409`, and the id is recorded |
 
 A worker **without** a pin:
 
@@ -360,7 +360,7 @@ A worker **without** a pin:
 - A new worker needs no approval, because no row exists that somebody could take over. The shared key or the one-time token admits it, as it does today.
 - The pin is confirmed in one transaction, which reads `approved_id` and `approved_until` again. An approval that ran out a moment before does not count. An id that shows up after the approval waits for an approval of its own.
 - An id is recorded only when the request carried a valid key for that row. A stranger cannot fill the page with ids.
-- A row whose first enrolment came with an endpoint id, and is not finished, is refused on `8080` and refused to every other id. Otherwise a holder of the shared key could finish that enrolment without the pin.
+- A row whose first enrolment came with an endpoint id, and is not finished, is refused on `8080` and refused to every other id. Otherwise a holder of the shared key could finish that enrolment without the pin. This also holds after the approval ran out. The worker itself is then refused too, so the row shows its id next to **Pair**, and **Back to Legacy**, which ends the binding.
 - An endpoint id belongs to one row. An id that is the pin or the approved id of another row is refused with `409` and cannot be approved (section 8.6).
 - `426` and `409` are not `401` on purpose. A worker drops its own key after ten `401` answers in a row, and none of these cases means that the key is unknown.
 

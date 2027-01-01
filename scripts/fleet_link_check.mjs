@@ -39,6 +39,8 @@ const cases = [
   [{state: 'waiting', id: null, ...seen, ...back, approved: true}, {}, '[Legacy (unpinned HTTP): not paired yet]', 'Approved', 'unpair'],
   // The worker stopped reporting after Pair, so its id is no longer shown.
   [{state: 'legacy', id: null, ...back, approved: true}, {}, '[Legacy (unpinned HTTP)]', 'Approved', 'unpair'],
+  // An enrolment that was never finished: the server takes only its key pair, and it does not report.
+  [{state: 'legacy', id: null, ...back}, {}, '[Legacy (unpinned HTTP)]', '', 'unpair'],
   // The approval is for another id than the one that shows up now.
   [{state: 'waiting', id: null, ...seen, ...back}, {}, '[Legacy (unpinned HTTP): not paired yet]', NEW, 'pair unpair'],
   [{state: 'waiting', id: null, ...seen, taken_by: 'b&b'}, {}, '[Legacy (unpinned HTTP): not paired yet]', 'belongs to b&amp;b', ''],
