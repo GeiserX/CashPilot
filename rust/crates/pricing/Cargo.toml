@@ -10,4 +10,4 @@ cashpilot-dashboard = { path = "../dashboard" }
 cashpilot-earnings = { path = "../earnings" }
 
 [dev-dependencies]
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
