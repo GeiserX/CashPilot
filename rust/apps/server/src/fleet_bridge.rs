@@ -910,13 +910,34 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
             Err(resp) => return resp,
         };
 
+    let (registry, account) = load_registry_from_store(&auth.store);
+    let asks_to_move = obj
+        .get("new_client_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.is_empty());
+
     // Map verified WorkerPrincipal to heartbeat_api::Caller (never infer OwnKey from payload!).
     let hb_caller = match &worker_principal {
-        WorkerPrincipal::OwnKey { client_id, .. } => HeartbeatCaller {
-            client_id: client_id.clone(),
-            activity: ActivityMode::Disabled,
-            key_kind: AuthKeyKind::OwnKey,
-        },
+        WorkerPrincipal::OwnKey {
+            worker_row_id,
+            client_id,
+        } => {
+            // Another report of this worker can move it after its key was checked. Its row
+            // then has the new id, and `heartbeat_api` knows the worker by that id only.
+            let moved_to = if asks_to_move && !registry.has_worker(client_id) {
+                match auth.store.get_worker_client_id(*worker_row_id) {
+                    Ok(current) => current,
+                    Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                }
+            } else {
+                None
+            };
+            HeartbeatCaller {
+                client_id: moved_to.unwrap_or_else(|| client_id.clone()),
+                activity: ActivityMode::Disabled,
+                key_kind: AuthKeyKind::OwnKey,
+            }
+        }
         WorkerPrincipal::SharedFleetKey | WorkerPrincipal::EnrollmentToken { .. } => {
             HeartbeatCaller {
                 client_id: identity.to_owned(),
@@ -927,12 +948,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     };
 
     // Build and invoke the real `cashpilot_heartbeat_api::routes_v4` (`receive_v4`) router.
-    let (registry, account) = load_registry_from_store(&auth.store);
     let v4_router = cashpilot_heartbeat_api::routes_v4(registry, account);
-    let asks_to_move = obj
-        .get("new_client_id")
-        .and_then(Value::as_str)
-        .is_some_and(|id| !id.is_empty());
     let sanitized_body = if asks_to_move && hb_caller.key_kind != AuthKeyKind::OwnKey {
         serde_json::to_vec(&without_move(&payload, identity))
     } else {
@@ -1939,6 +1955,136 @@ mod tests {
                 existing_row_id: None
             }
         ));
+    }
+
+    /// Sends a phone's report with its own key, while another report moves the worker at the
+    /// moment the handler reads `column` of `workers`. Without a column it moved before.
+    async fn report_during_a_move(column: Option<&'static str>) {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+        const OLD: &str = "Google Pixel 7 (a1b2c3d4)";
+        const NEW: &str = "550e8400e29b41d4a716446655440000";
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        let auth = AuthState::new(
+            store.clone(),
+            Secret::new("0123456789abcdef0123456789abcdef"),
+            cashpilot_server_auth::BearerKeys {
+                admin: None,
+                readonly: None,
+                fleet: Some(Secret::new("fleet")),
+                metrics: None,
+            },
+            0.0,
+            cashpilot_server_auth::SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap();
+        let key = store.fernet().encrypt_value("own").unwrap();
+        let row_id = store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, system_info, api_key_enc, key_confirmed) \
+                 VALUES (?1, '', ?1, '{\"device_type\":\"android\"}', ?2, 1)",
+                rusqlite::params![OLD, key],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        });
+
+        let other = rusqlite::Connection::open(dir.path().join("cashpilot.db")).unwrap();
+        let moves_it = move || {
+            let moved = other
+                .execute(
+                    "UPDATE workers SET client_id = ?1 WHERE id = ?2",
+                    rusqlite::params![NEW, row_id],
+                )
+                .unwrap();
+            assert_eq!(moved, 1);
+        };
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Some(column) = column {
+            let done = done.clone();
+            store.with_connection(|conn| {
+                conn.authorizer(Some(move |context: AuthContext<'_>| {
+                    if let AuthAction::Read {
+                        table_name: "workers",
+                        column_name,
+                    } = context.action
+                        && column_name == column
+                        && !done.swap(true, std::sync::atomic::Ordering::SeqCst)
+                    {
+                        moves_it();
+                    }
+                    Authorization::Allow
+                }));
+            });
+        } else {
+            moves_it();
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        let mut request = Request::post("/api/workers/heartbeat")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "name": OLD,
+                    "url": "",
+                    "new_client_id": NEW,
+                    "containers": [],
+                    "system_info": {"device_type": "android", "os": "android"},
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        request.extensions_mut().insert(WorkerPrincipal::OwnKey {
+            worker_row_id: row_id,
+            client_id: OLD.to_owned(),
+        });
+        let response = handle_heartbeat_v4(State(Arc::new(auth)), request).await;
+
+        assert!(
+            done.load(std::sync::atomic::Ordering::SeqCst),
+            "the worker never moved"
+        );
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 65536).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{body:?}");
+        let reply: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(reply["client_id"], NEW);
+        let workers = store.with_connection(|conn| {
+            conn.prepare("SELECT id, client_id, api_key_enc FROM workers")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<(i64, String, String)>>>()
+                .unwrap()
+        });
+        assert_eq!(workers, [(row_id, NEW.to_owned(), key)]);
+    }
+
+    #[tokio::test]
+    async fn a_report_is_taken_when_the_worker_moved_before_the_lookup() {
+        report_during_a_move(None).await;
+    }
+
+    #[tokio::test]
+    async fn a_report_is_taken_when_the_worker_moves_before_the_key_check() {
+        // Of the handler's reads, the key check is the first one that takes the key.
+        report_during_a_move(Some("api_key_enc")).await;
+    }
+
+    #[tokio::test]
+    async fn a_report_is_taken_when_the_worker_moves_after_the_key_check() {
+        // The list of workers is read next, and it is the first read of the address.
+        report_during_a_move(Some("url")).await;
     }
 
     #[test]
