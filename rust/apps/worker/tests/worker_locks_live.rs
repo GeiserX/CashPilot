@@ -225,6 +225,68 @@ async fn start_waits_for_route_lock_before_starting() {
     );
 }
 
+/// A deploy holds the lock while it tries the new container. A stop or a restart in that time
+/// would act on a container the deploy is about to replace or undo.
+#[tokio::test]
+async fn stop_and_restart_wait_for_a_running_deploy() {
+    for action in ["stop", "restart"] {
+        let mut fake = FakeDockerState::default();
+        let labels = json!({
+            "cashpilot.managed": "true",
+            "cashpilot.service": "honeygain",
+            "cashpilot.instance": "1"
+        });
+        fake.containers.insert(
+            "cashpilot-honeygain".into(),
+            json!({
+                "Id": "cid-hg-1",
+                "Name": "/cashpilot-honeygain",
+                "Names": ["/cashpilot-honeygain"],
+                "State": {"Status": "running", "Running": true},
+                "HostConfig": {"NetworkMode": "bridge"},
+                "Config": {"Labels": labels},
+                "Labels": labels
+            }),
+        );
+        let docker_state = Arc::new(Mutex::new(fake));
+        let docker = spawn_fake_docker(docker_state.clone()).await;
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ws = WorkerState::new(default_auth(), docker);
+        ws.data_dir = tmp.path().to_path_buf();
+        let state = Arc::new(ws);
+        let deploy = guards::route_lock(&state, "honeygain").lock_owned().await;
+
+        let task_state = state.clone();
+        let task = tokio::spawn(async move {
+            let slug = "honeygain".to_owned();
+            if action == "stop" {
+                lifecycle::stop(task_state, slug, HashMap::new()).await
+            } else {
+                lifecycle::restart(task_state, slug, HashMap::new()).await
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let touched = || {
+            let docker = docker_state.lock().unwrap();
+            [docker.stopped.clone(), docker.restarted.clone()].concat()
+        };
+        assert!(touched().is_empty(), "{action} did not wait for the deploy");
+
+        drop(deploy);
+        let resp = tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("the wait ends with the deploy")
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{action}");
+        assert_eq!(touched(), ["cashpilot-honeygain"], "{action}");
+        // The wait outlasts a whole image update: its 120 s trial, and two clean stops.
+        assert!(
+            guards::stop_wait(&state, "honeygain")
+                > Duration::from_secs(120 + 2 * guards::stop_timeout(&state, "honeygain"))
+        );
+    }
+}
+
 #[tokio::test]
 async fn start_answers_before_the_dashboard_gives_up() {
     let docker = spawn_fake_docker(Arc::new(Mutex::new(FakeDockerState::default()))).await;

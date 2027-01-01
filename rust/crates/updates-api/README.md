@@ -65,8 +65,9 @@ Based on CashPilot `c3c833f`, [HTTP inventory](../../compat/http/routes.jsonl)
 entries 77, 84–86 and 102–104, and the corresponding handlers in `app/main.py`.
 The pure helpers follow `version.py`, `update_check.py` and `image_updates.py`.
 Tower cases in [tests/routes.rs](tests/routes.rs) cover examples from
-`test_update_feature.py`, `test_main_routes.py`, `test_main_deploy_routes.py`
-and `test_image_updates.py`.
+`test_update_feature.py`, `test_main_routes.py` and `test_main_deploy_routes.py`.
+What one image check does is tested in the server, in
+[images/tests.rs](../../apps/server/src/action_routes/images/tests.rs).
 
 Synthetic English responses only. No production mount, host inspection, network,
 credentials, update execution, notification refresh, scheduling or persistence.
