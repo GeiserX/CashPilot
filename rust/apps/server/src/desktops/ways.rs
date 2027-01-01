@@ -6,6 +6,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use axum::http::StatusCode;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cashpilot_desktop_instances::{DesktopInstance, InstanceId, InstanceStatus};
 use cashpilot_desktop_instances_api::RuntimeError;
@@ -15,7 +16,7 @@ use reqwest::Method;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::json;
 
-use super::{ANSWER_WAIT, LOOK_WAIT, in_words, locale, problem, say};
+use super::{ANSWER_WAIT, LOOK_WAIT, REFUSAL, in_words, locale, problem, say, too_old};
 use crate::worker_proxy::{open_worker_stream, proxy_to_worker, try_worker};
 
 pub(super) struct Ways<N> {
@@ -95,7 +96,11 @@ where
             ANSWER_WAIT,
         )
         .await
-        .map_err(|err| refused(problem(err)))?;
+        .map_err(|err| {
+            // A worker from before 4.1 has no such route. Ours says which browser is missing.
+            let old = err.status == StatusCode::NOT_FOUND && err.detail["error"] != REFUSAL;
+            refused(if old { too_old() } else { problem(err) })
+        })?;
         let desktop: DesktopInstance = serde_json::from_value(answer).map_err(|_| {
             StreamError::Unavailable(say("api.browser_answer_unreadable", json!({})))
         })?;
@@ -173,7 +178,7 @@ mod tests {
     use std::time::Duration;
 
     use axum::extract::ws::{Message, WebSocketUpgrade};
-    use axum::http::{HeaderMap, StatusCode};
+    use axum::http::HeaderMap;
     use axum::{Extension, Json, Router, routing::get};
     use cashpilot_desktop_stream_api::{SessionCheck, SessionCheckError, Viewers, server_routes};
     use cashpilot_server_auth::{AuthMethod, Principal, Role, SessionManager};
@@ -464,6 +469,14 @@ mod tests {
         let why = say("reason.browser.not_found", json!({"browser": "default"}));
         let answer = setup.ticket(true, Role::Writer).await;
         assert_eq!(answer, (404, json!({ "detail": why })));
+    }
+
+    #[tokio::test]
+    async fn a_worker_from_before_4_1_is_called_too_old() {
+        let setup = Setup::new().await;
+        setup.says(Some((404, json!({ "detail": "Not Found" }))));
+        let refusal = json!({ "detail": say("api.browser_worker_too_old", json!({})) });
+        assert_eq!(setup.ticket(true, Role::Writer).await, (409, refusal));
     }
 
     #[tokio::test]
