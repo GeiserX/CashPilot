@@ -1,4 +1,4 @@
-# Catalog entries that predate the intake rules in scripts/check_catalog_intake.py.
+# Catalog entries that predate the intake rules in cashpilot-tools-catalog check-catalog-intake.
 # This list may only shrink: an entry that passes every rule must come off it.
 # Never add a new provider here; give it the missing facts instead.
 2miners-etc

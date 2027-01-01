@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # CashPilotClub 비교 { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ CashPilotClub 열은 릴리스가 아니라 `main`의 현재 카탈로그를 설
 
 ## 집계 방법 { #how-we-counted }
 
-- **CashPilotClub.** 카탈로그에서 상태가 active 또는 beta이고 Docker 이미지가 있는 서비스로, GPU 컴퓨팅과 채굴 풀은 세지 않습니다. 이 페이지의 숫자는 `scripts/generate_readme_tables.py`에서 나오며, 숫자가 어긋나면 CI가 실패합니다.
+- **CashPilotClub.** 카탈로그에서 상태가 active 또는 beta이고 Docker 이미지가 있는 서비스로, GPU 컴퓨팅과 채굴 풀은 세지 않습니다. 이 페이지의 숫자는 `cashpilot-tools-catalog generate-readme-tables`에서 나오며, 숫자가 어긋나면 CI가 실패합니다.
 - **money4band 5.0.0.** `config/catalog/supported/`의 앱별 JSON 파일: 15개. README의 "35 apps"에는 기본적으로 꺼져 있는 커뮤니티 카탈로그([설정][m4b-community]), Docker 이미지가 없는 앱, 제외된 앱도 포함됩니다.
 - **IGM.** `apps.json`의 항목: 20개, 모두 활성화. 프록시 컨테이너, Watchtower, 수령 사이드카는 세지 않습니다.
 - **InternetIncome.** `internetIncome.sh`의 `# Starting ... container` 주석 블록 각각에서 프록시와 Watchtower 블록을 뺀 것: 26개. Ebesucher의 Chrome 블록과 Firefox 블록은 앱 하나이며, 같은 EarnFM 계정을 쓰는 EarnFM과 EarnFM Fleetshare도 앱 하나입니다. Depin extensions 블록은 Grass와 Gradient를 시작하므로([스크립트][ii-depin]) 앱 두 개입니다. 합계 25개. README 표에는 앱 30개가 나열되어 있으며, 일부는 가입 링크만 있습니다.

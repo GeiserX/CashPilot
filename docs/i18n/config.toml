@@ -1,7 +1,7 @@
 # Pages that stay in English in every locale. They still build in each locale, as the
 # English page with a note that says so, so every link works in every language.
 english_only = [
-  # Generated from the catalog by scripts/generate_ratings_page.py: it changes with
+  # Generated from the catalog by cashpilot-tools-catalog generate-ratings-page: it changes with
   # every catalog edit, and the catalog's own translations live in services/_i18n/.
   "ratings.md",
   # Read by AI agents, which read English (MCP tool text stays English for the same reason).

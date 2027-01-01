@@ -18,7 +18,6 @@ from pathlib import Path
 import pytest
 
 from app import catalog
-from scripts.new_service_stub import referral_note
 from tests.i18n_source import english_source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,7 +57,10 @@ def test_every_guide_notes_its_referral_link_right_under_it(slug, guide):
     # The next non-blank line, with a blockquote marker stripped.
     following = [line.lstrip("> ").strip() for line in lines[first + 1 : first + 4]]
     following = [line for line in following if line]
-    assert following and following[0] == referral_note(svc), f"{guide.name}: note missing under the signup link"
+    assert (
+        following
+        and following[0] == "<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>"
+    ), f"{guide.name}: note missing under the signup link"
 
 
 # Guides whose header still links the bare homepage on purpose, each with the
@@ -96,28 +98,6 @@ def test_no_bare_homepage_link_comes_before_the_signup_link(slug, guide):
     homepage = svc["website"].rstrip("/")
     bare = [h for h in _MD_HREF.findall(text[:first]) if h.rstrip("/") == homepage]
     assert not bare, f"{guide.name}: links the bare homepage {homepage} before the referral signup link"
-
-
-def test_a_new_guide_header_links_the_referral_signup():
-    from scripts.new_service_stub import render
-
-    svc = catalog.get_service("honeygain")
-    header = render("honeygain").split("## Description", 1)[0]
-    assert f"({svc['referral']['signup_url']})" in header
-    assert f"({svc['website']})" not in header
-    assert referral_note(svc) in header
-
-
-def test_a_bare_signup_url_gets_no_note():
-    assert referral_note({"referral": {"signup_url": "https://x.example"}, "website": "https://x.example"}) == ""
-
-
-def test_the_note_only_states_the_commission():
-    """No alternative link: the note says what the link is, nothing more."""
-    note = referral_note(
-        {"referral": {"code": "A1", "signup_url": "https://x.example/r/A1"}, "website": "https://www.x.example"}
-    )
-    assert note == "<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>"
 
 
 def test_the_readme_discloses_before_the_first_list_of_links():
@@ -227,16 +207,6 @@ def test_every_guide_of_a_typed_code_tells_the_reader_to_type_it():
         if guide.exists():
             text = guide.read_text(encoding="utf-8")
             assert f"`{svc['referral']['code_entry']}`" in text, f"{guide.name}: never names the code to type"
-
-
-def test_a_new_guide_for_a_typed_code_tells_the_reader_to_type_it():
-    from scripts.new_service_stub import code_entry_note, render
-
-    svc = _code_entry_services()[0]
-    header = render(svc["slug"]).split("## Description", 1)[0]
-    assert code_entry_note(svc) and code_entry_note(svc) in header
-    assert f"`{svc['referral']['code_entry']}`" in header
-    assert code_entry_note(catalog.get_service("honeygain")) == ""
 
 
 def test_the_catalog_row_shows_a_typed_code_beside_visit():

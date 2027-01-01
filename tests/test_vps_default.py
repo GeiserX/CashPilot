@@ -3,7 +3,7 @@
 ``services/_schema.yml`` documents that ``vps_ip`` defaults to the opposite of
 ``residential_ip``. Two consumers read that field:
 
-* ``scripts/generate_readme_tables.py`` applied the default, so the catalog page
+* ``cashpilot-tools-catalog generate-readme-tables`` applied the default, so the catalog page
   tells the user "VPS not allowed" for a residential-only service;
 * ``app/preflight.py`` tested ``reqs.get("vps_ip") is False`` — the literal
   boolean — so an absent key never entered the branch.

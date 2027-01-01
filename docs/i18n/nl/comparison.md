@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # Hoe CashPilotClub zich verhoudt tot andere projecten { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ Elk project hier geeft inloggegevens van apps als omgevingsvariabelen aan contai
 
 ## Hoe we telden { #how-we-counted }
 
-- **CashPilotClub.** Diensten in de catalogus met de status active of beta en een Docker-image, zonder GPU-rekenkracht of miningpools mee te tellen. Het getal op deze pagina komt uit `scripts/generate_readme_tables.py`, en CI faalt als het afwijkt.
+- **CashPilotClub.** Diensten in de catalogus met de status active of beta en een Docker-image, zonder GPU-rekenkracht of miningpools mee te tellen. Het getal op deze pagina komt uit `cashpilot-tools-catalog generate-readme-tables`, en CI faalt als het afwijkt.
 - **money4band 5.0.0.** Eén JSON-bestand per app in `config/catalog/supported/`: 15. De "35 apps" van de README tellen ook de communitycatalogus mee, die standaard uit staat ([configuratie][m4b-community]), apps zonder Docker-image, en geschrapte apps.
 - **IGM.** Vermeldingen in `apps.json`: 20, allemaal ingeschakeld. De proxycontainer, Watchtower en de sidecars voor het claimen zijn niet meegeteld.
 - **InternetIncome.** Elk commentaarblok `# Starting ... container` in `internetIncome.sh`, behalve de blokken voor de proxy en Watchtower: 26. De blokken voor Chrome en Firefox van Ebesucher zijn één app, en dat geldt ook voor EarnFM en EarnFM Fleetshare, die hetzelfde EarnFM-account gebruiken. Het blok voor de Depin-extensies start Grass en Gradient ([script][ii-depin]), twee apps. Totaal 25. De tabel in de README noemt 30 apps, sommige alleen met een aanmeldlink.

@@ -11,7 +11,7 @@ import httpx
 import pytest
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 
-from app import catalog, ratings
+from app import catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,13 +19,6 @@ _crt_spec = importlib.util.spec_from_file_location("check_referral_terms", ROOT 
 crt = importlib.util.module_from_spec(_crt_spec)
 sys.modules["check_referral_terms"] = crt
 _crt_spec.loader.exec_module(crt)
-
-_grp_spec = importlib.util.spec_from_file_location(
-    "generate_ratings_page", ROOT / "scripts" / "generate_ratings_page.py"
-)
-grp = importlib.util.module_from_spec(_grp_spec)
-sys.modules["generate_ratings_page"] = grp
-_grp_spec.loader.exec_module(grp)
 
 
 class TestPayoutVerifiedValidation:
@@ -105,31 +98,6 @@ class TestPayoutVerifiedRendering:
         assert "svc.payout_verified" in modal
         assert "service_detail.payout_verified_label" in modal
         assert "service_detail.payout_method." in modal
-
-    def test_ratings_page_renders_last_confirmed_payout(self):
-        rules = ratings.load_rules()
-        keys = ratings.criteria_keys(rules)
-        verdicts = dict.fromkeys(keys, "good")
-        pros = [
-            {
-                "text": "Good.",
-                "criterion": k,
-                "kind": "terms",
-                "source": "https://example.com/terms",
-                "checked_on": "2026-11-04",
-            }
-            for k in keys
-        ]
-        svc = {
-            "slug": "examplenet",
-            "name": "ExampleNet",
-            "requirements": {},
-            "payout_verified": {"quarter": "2026-Q4", "method": "fiat"},
-            "rating": {"reviewed_on": "2026-11-04", "verdicts": verdicts, "notes": {}, "cons": [], "pros": pros},
-        }
-        r = ratings.for_service(svc, rules=rules)
-        lines = "\n".join(grp._provider(svc, r))
-        assert "**Last confirmed payout:** 2026-Q4 (fiat)." in lines
 
 
 class TestCashOutGuideLinks:

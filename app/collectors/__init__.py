@@ -257,7 +257,7 @@ def login_fingerprint(slug: str, config: dict[str, str]) -> str | None:
     if not has_credentials(slug, config):
         return None
     # Late: app.database needs aiosqlite, which the catalog scripts that read
-    # COLLECTOR_MAP (scripts/generate_readme_tables.py) run without.
+    # COLLECTOR_MAP (cashpilot-tools-catalog generate-readme-tables) run without.
     from app.database import _is_secret_key
 
     parts = [slug]

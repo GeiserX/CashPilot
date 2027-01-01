@@ -177,7 +177,7 @@ EXCLUDED = {
     "rating.notes.terms_fit": "backend-only, never shown",
     "rating.notes.traffic_transparency": "backend-only, never shown",
     # The intake record of the terms a person read (services/_schema.yml:57-61),
-    # read only by scripts/check_catalog_intake.py; nothing in app/ or Desktop
+    # read only by cashpilot-tools-catalog check-catalog-intake; nothing in app/ or Desktop
     # frontend/src/render/ shows it.
     "terms.url": "an intake record, never shown",
 }

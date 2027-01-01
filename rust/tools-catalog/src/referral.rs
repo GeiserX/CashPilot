@@ -178,3 +178,121 @@ pub fn run(root: &Path, mut args: Vec<String>, code: &mut u8) -> Result<bool> {
     );
     Ok(audit.passes(strict))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    fn audit(r: Value, status: &str) -> Audit {
+        let mut a = Audit::default();
+        a.add(&json!({"referral":r,"status":status}), "test");
+        a
+    }
+    #[test]
+    fn anchor_is_a_whole_path_segment_or_query_value() {
+        for suffix in [
+            "/i/abc",
+            "/abc/",
+            "/?ref=abc",
+            "/?abc",
+            "/?abc=",
+            "/?key=%61bc",
+        ] {
+            assert!(anchored("abc", &format!("https://example.com{suffix}")))
+        }
+        for url in [
+            "https://abc.example",
+            "https://example.com/abcd",
+            "https://example.com/?abc=no",
+            "https://example.com/?ref=xabc",
+            "https://example.com/#abc",
+        ] {
+            assert!(!anchored("abc", url))
+        }
+        for addr in [
+            "http://example.com",
+            "https://:443",
+            "https://example",
+            "https://999.999.999.999",
+            "https://example.123",
+            "https://example-.com",
+            "https://example.com:99999",
+            "https://exam ple.com",
+            "https://[example.com/",
+        ] {
+            assert!(!https(&json!(addr)), "{addr}")
+        }
+        for addr in [
+            "https://bücher.example",
+            "https://example.com.",
+            "https://example.com:8443",
+            "https://192.0.2.1",
+            "https://4-you.example2.com",
+        ] {
+            assert!(https(&json!(addr)), "{addr}")
+        }
+    }
+    #[test]
+    fn errors_actions_and_unknowns_are_distinct() {
+        let url = "https://example.com/?ref=abc";
+        for status in ["active", "dead"] {
+            for r in [
+                json!(true),
+                json!({"program":"true"}),
+                json!({"program":1}),
+                json!({"code":123}),
+                json!({"code":""}),
+                json!({"code":"abc"}),
+                json!({"code":"abc","signup_url":"https://abc.example"}),
+                json!({"code":"abc","signup_url":url,"program":false}),
+                json!({"code_entry":"abc"}),
+                json!({"code":"abc","signup_url":url,"code_entry":123}),
+                json!({"code":"abc","signup_url":url,"code_entry":"bad"}),
+            ] {
+                assert!(!audit(r, status).passes(false))
+            }
+            assert!(
+                audit(
+                    json!({"code":"abc","signup_url":url,"code_entry":"abc","program":true}),
+                    status
+                )
+                .passes(true)
+            );
+        }
+        let a = audit(json!({"signup_url":url,"program":true}), "active");
+        assert!(a.passes(false) && !a.passes(true));
+        assert_eq!(audit(json!({}), "beta").actions.len(), 1);
+        assert_eq!(audit(json!({"signup_url":url}), "active").unknowns.len(), 1);
+        assert!(audit(json!({"signup_url":url}), "dead").unknowns.is_empty());
+        assert!(audit(json!({"signup_url":url,"program":false}), "active").passes(true));
+        for code in [
+            "PROMO-CODE-PENDING",
+            "TODO",
+            "pending",
+            "TBD",
+            "PLACEHOLDER",
+        ] {
+            assert_eq!(
+                placeholders(&json!({"code":code,"code_entry":code})).len(),
+                2
+            )
+        }
+        assert!(placeholders(&json!({"code":"SPENDING-1"})).is_empty())
+    }
+    #[test]
+    fn missing_or_malformed_files_fail() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let mut code = 2;
+        assert!(run(dir, vec![], &mut code).is_err());
+        assert_eq!(code, 2);
+        fs::create_dir_all(dir.join("services/a"))?;
+        for raw in ["", "broken: ["] {
+            fs::write(dir.join("services/a/item.yml"), raw)?;
+            let err = run(dir, vec![], &mut code).unwrap_err();
+            assert!(err.to_string().contains("item.yml"));
+            assert_eq!(code, 1)
+        }
+        Ok(())
+    }
+}

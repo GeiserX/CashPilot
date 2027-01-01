@@ -407,17 +407,6 @@ class TestSerialDevicesEverywhereElse:
 
         assert proxies.refusal(self._onocoy())
 
-    def test_the_guides_index_says_it_needs_a_receiver(self):
-        import importlib.util
-        from pathlib import Path
-
-        path = Path(__file__).resolve().parent.parent / "scripts" / "sync_docs_nav.py"
-        spec = importlib.util.spec_from_file_location("sync_docs_nav", path)
-        nav = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(nav)
-        onocoy = next(svc for svc in nav.load_services() if svc["slug"] == "onocoy")
-        assert "USB receiver" in nav.needs(onocoy)
-
 
 class TestOnocoyRunsTheImageItPins:
     """The receiver and credentials reach the image under the names it reads."""

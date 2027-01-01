@@ -80,7 +80,7 @@ Every project here passes app credentials to containers as environment variables
 
 ## How we counted
 
-- **CashPilotClub.** Services in the catalog with status active or beta and a Docker image, not counting GPU compute or mining pools. The number on this page comes from `scripts/generate_readme_tables.py`, and CI fails if it drifts.
+- **CashPilotClub.** Services in the catalog with status active or beta and a Docker image, not counting GPU compute or mining pools. The number on this page comes from `cashpilot-tools-catalog generate-readme-tables`, and CI fails if it drifts.
 - **money4band 5.0.0.** One JSON file per app in `config/catalog/supported/`: 15. The README's "35 apps" also counts the community catalog, which is off by default ([config][m4b-community]), apps with no Docker image, and dropped apps.
 - **IGM.** Entries in `apps.json`: 20, all enabled. The proxy container, Watchtower and the claim sidecars are not counted.
 - **InternetIncome.** Each `# Starting ... container` comment block in `internetIncome.sh`, other than the proxy and Watchtower blocks: 26. Ebesucher's Chrome and Firefox blocks are one app, and so are EarnFM and EarnFM Fleetshare, which use the same EarnFM account. The Depin extensions block starts Grass and Gradient ([script][ii-depin]), two apps. Total 25. The README table lists 30 apps, some with a signup link only.

@@ -421,7 +421,7 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         # sponsor field, a typo) makes the provider "Not rated yet" instead of
         # dropping a working service. The date-versus-today check is skipped
         # here because a box with its clock behind would drop every block
-        # reviewed today. CI fails on both: scripts/generate_ratings_page.py --check.
+        # reviewed today. CI fails on both: cashpilot-tools-catalog generate-ratings-page --check.
         rating_errors = ratings.validate(data["rating"], data, check_future=False)
         if rating_errors:
             for err in rating_errors:
@@ -1498,7 +1498,7 @@ def vps_allowed(requirements: dict[str, Any] | None) -> bool | None:
 
     ``services/_schema.yml`` states that ``vps_ip`` defaults to the opposite of
     ``residential_ip``. Two consumers read this one fact and disagreed:
-    ``scripts/generate_readme_tables.py`` applied the default (so the catalog
+    ``cashpilot-tools-catalog generate-readme-tables`` applied the default (so the catalog
     page tells the user "VPS not allowed"), while ``app/preflight.py`` tested
     ``reqs.get("vps_ip") is False`` — demanding the literal boolean, so an
     absent key never entered the branch and 21 services that the docs describe

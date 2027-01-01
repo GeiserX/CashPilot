@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # Como o CashPilotClub se compara { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ Todos os projetos aqui passam as credenciais dos apps aos contêineres como vari
 
 ## Como contamos { #how-we-counted }
 
-- **CashPilotClub.** Serviços do catálogo com status active ou beta e uma imagem Docker, sem contar computação com GPU nem pools de mineração. O número desta página vem de `scripts/generate_readme_tables.py`, e o CI falha se ele divergir.
+- **CashPilotClub.** Serviços do catálogo com status active ou beta e uma imagem Docker, sem contar computação com GPU nem pools de mineração. O número desta página vem de `cashpilot-tools-catalog generate-readme-tables`, e o CI falha se ele divergir.
 - **money4band 5.0.0.** Um arquivo JSON por app em `config/catalog/supported/`: 15. Os "35 apps" do README também contam o catálogo da comunidade, que vem desativado por padrão ([config][m4b-community]), apps sem imagem Docker e apps abandonados.
 - **IGM.** Entradas em `apps.json`: 20, todas ativadas. O contêiner de proxy, o Watchtower e os sidecars de resgate não entram na conta.
 - **InternetIncome.** Cada bloco de comentário `# Starting ... container` em `internetIncome.sh`, exceto os blocos do proxy e do Watchtower: 26. Os blocos de Chrome e Firefox do Ebesucher são um único app, assim como EarnFM e EarnFM Fleetshare, que usam a mesma conta EarnFM. O bloco das extensões DePIN inicia Grass e Gradient ([script][ii-depin]), dois apps. Total: 25. A tabela do README lista 30 apps, alguns só com um link de cadastro.

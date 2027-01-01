@@ -367,7 +367,7 @@ def issue_body(item: Finding, shas: dict[str, str]) -> str:
             "",
             "Before it can be added: is it alive and does it pay (a recent payout report), who runs it, what its",
             "terms say about VMs, proxies and multiple accounts, and whether it runs a referral programme.",
-            "Start an entry with `python scripts/new_service.py <category> <slug> --name ...`. If it should",
+            "Start an entry with `cargo run --locked --quiet --manifest-path rust/Cargo.toml -p cashpilot-tools-catalog -- new-service <category> <slug> --name ...`. If it should",
             "never be listed, add it under `known:` in `scripts/competitor_aliases.yml` with the reason,",
             "and close this issue.",
             "",

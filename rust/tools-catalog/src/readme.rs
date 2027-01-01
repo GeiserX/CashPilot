@@ -278,3 +278,203 @@ pub fn run(root: &Path, c: &Catalog, check: bool) -> Result<bool> {
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const REPLACED_REFERRAL_URLS: [(&str, &str); 2] = [
+        (
+            "https://proxybase.xyz?referral=nXzS3c6iTO",
+            "https://proxybase.xyz/console?ref=cashpilot",
+        ),
+        (
+            "https://dashboard.teneo.pro/auth/signup?referralCode=CAqef",
+            "https://hub.teneo.pro/signup?ref=PSA3BHPJ",
+        ),
+    ];
+    #[test]
+    fn regenerated_lists_preserve_referrals_warnings_and_order() -> Result<()> {
+        let root = root();
+        let c = Catalog::load(root.join("services"))?;
+        let src = read(root.join("README.md"))?;
+        let v = counts(&c);
+        let doc = render(src.clone(), &c, &v)?;
+        assert_eq!(doc, src);
+        assert_eq!(render(doc.clone(), &c, &v)?, doc);
+        assert!(
+            render(
+                src.replace("<!-- BEGIN GENERATED: mining-services -->", ""),
+                &c,
+                &v
+            )
+            .is_err()
+        );
+        assert!(render(String::new(), &c, &v).is_err());
+        for phrase in [
+            "## Quick Start",
+            "## License",
+            "## FAQ",
+            "alt=\"",
+            "https://img.shields.io/badge/earners-",
+        ] {
+            assert!(doc.contains(phrase))
+        }
+        let docker = doc
+            .split_once("<!-- BEGIN GENERATED: docker-services -->")
+            .unwrap()
+            .1
+            .lines()
+            .nth(1)
+            .unwrap();
+        assert!(
+            docker
+                .split_once("** ")
+                .unwrap()
+                .1
+                .starts_with("[ProxyLite]")
+        );
+        assert!(docker.contains("[Honeygain]("));
+        for s in c.visible() {
+            if let Some(url) = s.data()["referral"]["signup_url"].as_str() {
+                assert!(doc.contains(url), "{}", s.slug())
+            }
+        }
+        let urls = Regex::new(r"https://[^\s)\]]+")?;
+        let present: BTreeSet<_> = urls.find_iter(&doc).map(|m| m.as_str()).collect();
+        for (_, new) in REPLACED_REFERRAL_URLS {
+            assert!(present.contains(new))
+        }
+        if root.join(".git").exists() {
+            let old = std::process::Command::new("git")
+                .current_dir(&root)
+                .args(["show", "HEAD:README.md"])
+                .output()?;
+            ensure!(old.status.success(), "cannot read committed README");
+            let hint = Regex::new(r"ref|psr=|aff=|/i/|\?r=|code=")?;
+            for m in urls.find_iter(&String::from_utf8(old.stdout)?) {
+                let url = m.as_str();
+                if hint.is_match(url) {
+                    assert!(
+                        present.contains(url)
+                            || REPLACED_REFERRAL_URLS
+                                .iter()
+                                .any(|(old, new)| url == *old && present.contains(new)),
+                        "lost referral URL"
+                    )
+                }
+            }
+        }
+        assert!(link(c.get("earnapp").unwrap().data()).ends_with(" \\*"));
+        assert!(link(c.get("idlepay").unwrap().data()).ends_with(" †"));
+        assert!(doc.lines().any(|s| s.starts_with("> †")));
+        assert_eq!(
+            link(
+                &json!({"slug":"x","website":"bare","referral":{"signup_url":"coded"},"requirements":{"container_prohibited":true},"payout_unverified":true})
+            ),
+            "[x](coded) \\* †"
+        );
+        Ok(())
+    }
+    #[test]
+    fn counts_cover_the_catalog() -> Result<()> {
+        let c = Catalog::load(root().join("services"))?;
+        let v = counts(&c);
+        assert_eq!(v["active"] + v["beta"] + v["retired"], v["catalogued"]);
+        assert_eq!(v["docker"] + v["tracked"] + v["manual_miners"], v["live"]);
+        assert_eq!(CATEGORIES.iter().map(|k| v[k]).sum::<usize>(), v["live"]);
+        assert!(
+            v["noproxy"] <= v["docker"]
+                && v["digest_pinned"] > 0
+                && v["digest_pinned"] <= v["pinned"]
+                && v["pinned"] <= v["docker"]
+        );
+        assert!(v["collectors_live"] > 0 && v["collectors_live"] < v["collectors"]);
+        let miners: Vec<_> = c.visible().filter(|s| section(s) == 3).collect();
+        assert_eq!(miners.len(), v["mining"]);
+        for slug in ["ocean", "supportxmr", "xmrig"] {
+            let s = c.get(slug).unwrap();
+            assert_eq!(section(s), 3);
+            assert_eq!(present(&s.data()["docker"]["image"]), slug == "xmrig");
+            if slug != "xmrig" {
+                assert_eq!(s.data()["collector"]["type"], "api")
+            }
+        }
+        let hosted = miners
+            .iter()
+            .filter(|s| present(&s.data()["docker"]["image"]))
+            .count();
+        assert_eq!(
+            hosted + v["manual_miners"] + v["mining_pools"],
+            miners.len()
+        );
+        assert_eq!(
+            hosted + c.visible().filter(|s| section(s) == 0).count(),
+            v["docker"]
+        );
+        for image in ["a", "a:latest", "h:5000/image", "a:Latest-dev"] {
+            assert!(!pinned(image))
+        }
+        for image in ["a:1.2.3", "a@sha256:abc", "a:latest@sha256:abc"] {
+            assert!(pinned(image))
+        }
+        let site = read(root().join("zensical.toml"))?;
+        let description = site
+            .lines()
+            .find(|s| s.starts_with("site_description"))
+            .unwrap();
+        for s in [description, &read(root().join(".ghost-portfolio.yml"))?] {
+            assert!(!s.contains(|c: char| c.is_ascii_digit()))
+        }
+        Ok(())
+    }
+    #[test]
+    fn invalid_or_unrenderable_counts_fail() -> Result<()> {
+        let v = Counts::from([("active", 17)]);
+        for n in 0..4 {
+            assert!(
+                replace_counts(
+                    &format!("{}<!-- n:active -->1<!-- /n -->", " ".repeat(n)),
+                    &v,
+                    "doc"
+                )
+                .is_err()
+            )
+        }
+        assert!(replace_counts("x <!-- n:typo -->1<!-- /n -->", &v, "doc").is_err());
+        assert_eq!(
+            replace_counts(
+                "    <!-- n:active -->1<!-- /n --> and <!-- n:active --><!-- /n -->",
+                &v,
+                "doc"
+            )?,
+            "    <!-- n:active -->17<!-- /n --> and <!-- n:active -->17<!-- /n -->"
+        );
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        fs::create_dir_all(dir.join("docs/i18n"))?;
+        for name in [
+            "README.md",
+            "docs/index.md",
+            "docs/getting-started.md",
+            "docs/comparison.md",
+            "docs/security-defaults.md",
+            "CLAUDE.md",
+            "ROADMAP.md",
+        ] {
+            let src = read(root().join(name))?;
+            assert!(src.contains("<!-- n:"));
+            fs::write(dir.join(name), src)?
+        }
+        let c = Catalog::load(root().join("services"))?;
+        fs::write(dir.join("docs/catalog-stats.json"), "{}")?;
+        assert!(
+            run(dir, &c, true)
+                .unwrap_err()
+                .to_string()
+                .contains("catalog-stats.json")
+        );
+        assert!(run(dir, &c, false)?);
+        assert!(run(dir, &c, true)?);
+        Ok(())
+    }
+}

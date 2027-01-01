@@ -31,7 +31,9 @@ fn present(v: &Value) -> bool {
 }
 fn read(path: impl AsRef<Path>) -> Result<String> {
     let p = path.as_ref();
-    fs::read_to_string(p).with_context(|| p.display().to_string())
+    fs::read_to_string(p)
+        .map(|s| s.replace("\r\n", "\n"))
+        .with_context(|| p.display().to_string())
 }
 fn flag(args: &mut Vec<String>, name: &str) -> bool {
     if let Some(i) = args.iter().position(|a| a == name) {

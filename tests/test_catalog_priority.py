@@ -8,13 +8,7 @@ order they always had.
 
 from __future__ import annotations
 
-import subprocess
-import sys
-from pathlib import Path
-
 from app import catalog
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestPriorityKey:
@@ -58,14 +52,3 @@ class TestTheRealCatalog:
     def test_priorities_are_unique(self):
         numbers = [s["priority"] for s in catalog.get_services() if s.get("priority") is not None]
         assert len(numbers) == len(set(numbers))
-
-    def test_the_readme_docker_line_does_not_start_with_honeygain(self):
-        out = subprocess.run(
-            [sys.executable, "-c", "import scripts.generate_readme_tables as g; print(g._line(g.DOCKER))"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        assert "[Honeygain](" in out
-        assert out.split("** ", 1)[1].startswith("[ProxyLite]"), out[:200]

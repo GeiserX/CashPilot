@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # CashPilotClub 与同类项目的比较 { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ CashPilotClub 一列描述的是 `main` 上的当前目录，而不是某个版�
 
 ## 我们如何计数 { #how-we-counted }
 
-- **CashPilotClub。** 目录中状态为 active 或 beta 且带有 Docker 镜像的服务，不计 GPU 算力和矿池。本页上的数字来自 `scripts/generate_readme_tables.py`，如果它出现偏差，CI 会失败。
+- **CashPilotClub。** 目录中状态为 active 或 beta 且带有 Docker 镜像的服务，不计 GPU 算力和矿池。本页上的数字来自 `cashpilot-tools-catalog generate-readme-tables`，如果它出现偏差，CI 会失败。
 - **money4band 5.0.0。** `config/catalog/supported/` 中每个应用一个 JSON 文件：15 个。README 中的“35 apps”还计入了默认关闭的社区目录（[配置][m4b-community]）、没有 Docker 镜像的应用以及已弃用的应用。
 - **IGM。** `apps.json` 中的条目：20 个，全部启用。代理容器、Watchtower 和领取奖励的边车容器不计入。
 - **InternetIncome。** `internetIncome.sh` 中每个 `# Starting ... container` 注释块，代理和 Watchtower 的块除外：26 个。Ebesucher 的 Chrome 和 Firefox 块算一个应用，EarnFM 和 EarnFM Fleetshare 也算一个，因为它们使用同一个 EarnFM 账户。Depin 扩展块会启动 Grass 和 Gradient（[脚本][ii-depin]），算两个应用。总计 25 个。README 的表格列出了 30 个应用，其中一些只有注册链接。

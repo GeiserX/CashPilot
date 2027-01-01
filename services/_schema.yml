@@ -31,13 +31,13 @@
 #   signup_url: Full signup URL with referral code already embedded
 #   code: The referral code itself, ALWAYS QUOTED -- unquoted, "0071234" parses
 #         as an octal int and "no"/"yes"/"on" as booleans (YAML 1.1).
-#         scripts/referral_check.py proves it stays anchored in signup_url
+#         cashpilot-tools-catalog referral-check proves it stays anchored in signup_url
 #         (query value, bare query key, or path segment), so a domain
 #         migration cannot silently strip the attribution.
 #   code_entry: (optional) the code the user must type by hand. Set it when
 #         the provider's signup does not read the code from the link, such
 #         as a browser extension that asks for it. ALWAYS QUOTED, and equal
-#         to code: scripts/referral_check.py fails it otherwise. The UI shows
+#         to code: cashpilot-tools-catalog referral-check fails it otherwise. The UI shows
 #         it with a Copy button next to Sign Up, so a user who signs up
 #         there still credits the referral.
 #   program: Whether the PROVIDER runs a referral program. Three-valued, and
@@ -70,7 +70,7 @@
 #            every coin). Absent: the service's own account.
 
 # terms: the provider's own terms, as a person read them. Required on every entry
-#   added after the intake rules (scripts/check_catalog_intake.py); the entries
+#   added after the intake rules (cashpilot-tools-catalog check-catalog-intake); the entries
 #   listed in scripts/catalog_intake_baseline.txt predate them.
 #     url: "https://provider.example/terms"   the provider's own page, https
 #     checked: "2026-12-09"                   quoted date it was read

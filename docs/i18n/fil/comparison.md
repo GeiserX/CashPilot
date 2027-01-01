@@ -1,5 +1,5 @@
 ---
-source_hash: b14ad10d4181
+source_hash: db2bae11fa9c
 ---
 # Paano ikinukumpara ang CashPilotClub { #how-cashpilot-compares }
 
@@ -83,7 +83,7 @@ Ipinapasa ng bawat proyekto rito ang mga credential ng app sa mga container bila
 
 ## Paano kami nagbilang { #how-we-counted }
 
-- **CashPilotClub.** Mga serbisyo sa katalogo na may status na active o beta at may Docker image, hindi binibilang ang GPU compute o mga mining pool. Ang numero sa pahinang ito ay mula sa `scripts/generate_readme_tables.py`, at pumapalya ang CI kapag lumihis ito.
+- **CashPilotClub.** Mga serbisyo sa katalogo na may status na active o beta at may Docker image, hindi binibilang ang GPU compute o mga mining pool. Ang numero sa pahinang ito ay mula sa `cashpilot-tools-catalog generate-readme-tables`, at pumapalya ang CI kapag lumihis ito.
 - **money4band 5.0.0.** Isang JSON file bawat app sa `config/catalog/supported/`: 15. Binibilang din ng "35 apps" ng README ang community catalog, na naka-off bilang default ([config][m4b-community]), mga app na walang Docker image, at mga itinigil nang app.
 - **IGM.** Mga entry sa `apps.json`: 20, lahat naka-enable. Hindi binibilang ang proxy container, Watchtower at ang mga claim sidecar.
 - **InternetIncome.** Bawat comment block na `# Starting ... container` sa `internetIncome.sh`, maliban sa mga block ng proxy at Watchtower: 26. Iisang app ang mga block ng Chrome at Firefox ng Ebesucher, gayundin ang EarnFM at EarnFM Fleetshare, na gumagamit ng parehong EarnFM account. Sinisimulan ng block ng mga Depin extension ang Grass at Gradient ([script][ii-depin]), dalawang app. Kabuuang 25. Naglilista ang talahanayan ng README ng 30 app, ang ilan ay may signup link lang.

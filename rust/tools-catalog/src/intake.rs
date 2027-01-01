@@ -331,3 +331,214 @@ pub fn run(root: &Path, mut args: Vec<String>, code: &mut u8) -> Result<bool> {
     }
     Ok(out.is_empty())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    fn example() -> Value {
+        json!({"name":"Example","slug":"example","category":"bandwidth","status":"beta","website":"https://example.com","description":"Pays for bandwidth.","referral":{"program":true,"signup_url":"https://example.com/?ref=CODE1","code":"CODE1"},"terms":{"url":"https://example.com/terms","checked":"2026-12-09","vm":"allowed"},"docker":{"image":format!("example/node:1.2.3@sha256:{}","a".repeat(64)),"platforms":["linux/amd64"]},"cashout":{"method":"redirect"},"payout":{"model":"internal"},"disclosure":{"sells":"Bandwidth.","third_party_traffic":"Yes. Buyers route traffic through you."},"platforms":["docker"],"rating":{"reviewed_on":"2026-12-09","verdicts":{}}})
+    }
+    #[test]
+    fn each_required_fact_can_fail() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        assert!(
+            findings(&example(), dir, true)?
+                .join(" ")
+                .contains("no guide")
+        );
+        fs::write(dir.join("example.md"), "# Example")?;
+        assert!(findings(&example(), dir, true)?.is_empty());
+        for (ptr, value, message) in [
+            ("/website", json!("http://example.com"), "website"),
+            ("/cashout", Value::Null, "cashout.method"),
+            ("/cashout/method", json!("invalid"), "cashout.method"),
+            ("/payout", Value::Null, "payout.model"),
+            ("/payout/model", json!("invalid"), "payout.model"),
+            ("/disclosure/sells", json!(" "), "disclosure"),
+            ("/disclosure/third_party_traffic", Value::Null, "disclosure"),
+            ("/platforms", json!([]), "platforms"),
+            ("/platforms", json!("docker"), "platforms"),
+            ("/rating", Value::Null, "rating"),
+            ("/terms", Value::Null, "terms is missing"),
+            ("/terms", json!("bad"), "mapping"),
+            ("/terms/url", json!("http://x.example"), "terms.url"),
+            ("/terms/checked", json!("2026-02-30"), "terms.checked"),
+            ("/terms/checked", json!(2026), "terms.checked"),
+            ("/terms/vm", json!("maybe"), "terms.vm"),
+            ("/terms/vm", json!("ambiguous"), "vm_quote"),
+            ("/terms/vm", json!("refused"), "vm_quote"),
+            ("/terms", json!({"vm_qoute":"typo"}), "unknown keys"),
+            ("/terms", json!({"vm_quote":false}), "when present"),
+            ("/referral/program", json!(1), "true or false"),
+            ("/referral/program", Value::Null, "true or false"),
+            ("/referral/program", json!(false), "program is false"),
+            ("/referral/code", Value::Null, "pays nobody"),
+            (
+                "/referral/signup_url",
+                json!("https://example.com/?ref=CODE12"),
+                "must sit",
+            ),
+            (
+                "/referral/signup_url",
+                json!("http://example.com/CODE1"),
+                "https",
+            ),
+            ("/referral/code", json!("pending"), "placeholder"),
+            ("/docker/image", json!("repo/image:latest"), ":latest"),
+            ("/docker/image", json!("repo/image"), "not pinned"),
+            ("/docker/image", json!("repo/image:1.2.3"), "not pinned"),
+            ("/docker/image", json!(123), "not an image reference"),
+            ("/docker/image", json!(["x"]), "not an image reference"),
+            ("/docker/platforms", json!([]), "must list"),
+            (
+                "/docker/platforms",
+                json!(["linux/amd64 linux/arm64"]),
+                "one platform",
+            ),
+            ("/docker/platforms", json!(["linux/arm/vx"]), "one platform"),
+            ("/docker/platforms", json!([1]), "one platform"),
+            ("/docker/platforms", json!(true), "must be a list"),
+            ("/docker/platforms", json!("linux/amd64"), "must be a list"),
+            ("/docker/platforms", json!(7), "must be a list"),
+            (
+                "/docker/platforms",
+                json!({"linux/arm64":1}),
+                "must be a list",
+            ),
+            (
+                "/docker",
+                json!({"image_by_arch":{"arm64":"floating"}}),
+                "image_by_arch.arm64",
+            ),
+            ("/status", Value::Null, "never added"),
+        ] {
+            let mut s = example();
+            *s.pointer_mut(ptr).unwrap() = value;
+            let issues = findings(&s, dir, true)?;
+            assert!(issues.join(" ").contains(message), "{ptr}: {issues:?}")
+        }
+        let mut s = example();
+        s["terms"]["vm"] = "refused".into();
+        s["terms"]["vm_quote"] = "No VMs.".into();
+        s["referral"] = json!({"program":false});
+        s["docker"]["platforms"] = json!(["linux/amd64", "linux/arm/v7"]);
+        for image in ["repo/x", "registry:5000/x:1"] {
+            s["docker"]["image"] = format!("{image}@sha256:{}", "b".repeat(64)).into();
+            assert!(findings(&s, dir, true)?.is_empty())
+        }
+        s["docker"] = Value::Null;
+        assert!(findings(&s, dir, true)?.is_empty());
+        for status in ["dead", "dropped", "broken"] {
+            s["status"] = status.into();
+            assert!(findings(&s, dir, true)?.join(" ").contains("never added"));
+            assert!(findings(&s, dir, false)?.is_empty())
+        }
+        Ok(())
+    }
+    #[test]
+    fn exceptions_only_shrink_and_retirement_requires_admission() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let d = temp.path();
+        let path = d.join("extra/example.yaml");
+        fs::create_dir(d.join("extra"))?;
+        fs::write(d.join("example.md"), "ok")?;
+        let mut s = example();
+        let write = |s: &Value| fs::write(&path, s.to_string());
+        let names = Names::from(["example".into(), "gone".into()]);
+        let empty = Names::new();
+        write(&s)?;
+        let out = check(d, d, &names, None)?.0.join(" ");
+        assert!(out.contains("take example off") && out.contains("gone has no catalog entry"));
+        s["terms"] = Value::Null;
+        s["docker"]["image"] = "floating".into();
+        write(&s)?;
+        let out = check(d, d, &names, None)?.0.join(" ");
+        assert!(out.contains("not pinned") && !out.contains("terms is missing"));
+        assert!(
+            check(d, d, &empty, None)?
+                .0
+                .join(" ")
+                .contains("terms is missing")
+        );
+        s["terms"] = json!({"vm":"incorrect"});
+        write(&s)?;
+        assert!(
+            check(d, d, &names, None)?
+                .0
+                .join(" ")
+                .contains("terms.vm must")
+        );
+        s = example();
+        s["status"] = "dead".into();
+        write(&s)?;
+        assert!(
+            check(d, d, &empty, Some(&empty))?
+                .0
+                .join(" ")
+                .contains("never added")
+        );
+        assert!(check(d, d, &empty, Some(&names))?.0.is_empty());
+        s["terms"] = Value::Null;
+        write(&s)?;
+        assert!(
+            check(d, d, &empty, Some(&names))?
+                .0
+                .join(" ")
+                .contains("terms is missing")
+        );
+        for bad in ["a: [", "[]"] {
+            fs::write(&path, bad)?;
+            assert!(!check(d, d, &empty, None)?.0.is_empty())
+        }
+        Ok(())
+    }
+    #[test]
+    fn baseline_and_recent_entries() -> Result<()> {
+        let root = root();
+        let services = root.join("services");
+        let base = baseline(&root.join("scripts/catalog_intake_baseline.txt"))?;
+        let allowed: Names = include_str!("../fixtures/baseline.txt")
+            .lines()
+            .map(String::from)
+            .collect();
+        assert!(base.is_subset(&allowed));
+        let c = Catalog::load(&services)?;
+        for slug in [
+            "antgain",
+            "trees-app",
+            "kryptex-etc",
+            "herominers-prl",
+            "herominers-quantus",
+        ] {
+            assert!(!base.contains(slug));
+            let s = c.get(slug).unwrap();
+            assert!(!String::from_utf8_lossy(s.source()).contains(TODO));
+            assert!(
+                findings(
+                    &serde_norway::from_slice(s.source())?,
+                    &root.join("docs/guides"),
+                    false
+                )?
+                .is_empty()
+            );
+        }
+        if root.join(".git").exists() {
+            let prev = before(&root, &services, "HEAD")?;
+            assert!(prev.contains("honeygain"));
+            assert!(!prev.iter().any(|p| p.starts_with('_')))
+        }
+        let mut code = 2;
+        assert!(
+            run(
+                &root,
+                vec!["--base".into(), "no-such-commit-z2".into()],
+                &mut code
+            )
+            .is_err()
+        );
+        assert_eq!(code, 2);
+        Ok(())
+    }
+}

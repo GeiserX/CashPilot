@@ -261,3 +261,88 @@ pub fn run(root: &Path, c: &Catalog, check: bool) -> Result<bool> {
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn full_page_is_current_and_hand_edits_are_detected() -> Result<()> {
+        let root = root();
+        let c = Catalog::load(root.join("services"))?;
+        let page = read(root.join(PAGE))?;
+        let rules = serde_norway::from_str(&read(root.join("services/_ratings.yml"))?)?;
+        let edited = page.replacen("## The criteria", "## Changed", 1);
+        assert_ne!(page, edited);
+        assert_eq!(render(&edited, &c, &rules)?, page);
+        assert!(render("", &c, &rules).is_err());
+        let mut out = String::new();
+        let s = json!({"slug":"example","name":"Example","incidents":[{"date":"2026-05-01","title":"Payout delay","source_url":"https://example.com/delay","summary":"Payouts paused for 3 days."}],"payout_verified":{"quarter":"2026-Q4","method":"fiat"}});
+        let r = json!({"cons":[{"text":"The pool charges a fee.","checked_on":"2026-11-29"}]});
+        provider(&mut out, &s, &r)?;
+        for s in [
+            "**Last confirmed payout:** 2026-Q4 (fiat).",
+            "The pool charges a fee. Checked 2026-11-29.",
+            "**Notable incidents**",
+            "**2026-05-01 — Payout delay**: Payouts paused for 3 days. [Source](https://example.com/delay).",
+        ] {
+            assert!(out.contains(s))
+        }
+        Ok(())
+    }
+    #[test]
+    fn strict_gate_rejects_future_invalid_missing_and_unexplained_ratings() -> Result<()> {
+        let services = root().join("services");
+        let c = Catalog::load(&services)?;
+        let src = c
+            .visible()
+            .find(|s| {
+                list(&s.rating()["cons"]).iter().any(|v| {
+                    s.rating()["verdicts"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|k| k["key"] == v["criterion"] && k["verdict"] == "poor")
+                })
+            })
+            .unwrap();
+        let source: Value = serde_norway::from_slice(src.source())?;
+        let rules = fs::read(services.join("_ratings.yml"))?;
+        let check = |s: &Value| -> Result<Vec<String>> {
+            let raw = s.to_string();
+            let catalog =
+                Catalog::load_entries([(src.path().to_owned(), raw.as_bytes())], Some(&rules))?;
+            Ok(problems(
+                catalog.get(src.slug()).unwrap(),
+                Local::now().date_naive(),
+            ))
+        };
+        assert!(check(&source)?.is_empty());
+        let mut s = source.clone();
+        s["rating"]["grade"] = "A".into();
+        assert!(!check(&s)?.is_empty());
+        let mut s = source.clone();
+        s.as_object_mut().unwrap().shift_remove("rating");
+        assert_eq!(check(&s)?, ["not rated"]);
+        let mut s = source.clone();
+        s["rating"]["reviewed_on"] = "2999-01-01".into();
+        assert!(check(&s)?.join(" ").contains("future"));
+        let mut s = source.clone();
+        s["rating"]["cons"][0]["checked_on"] = "2999-01-01".into();
+        assert!(check(&s)?.join(" ").contains("future"));
+        let mut s = source.clone();
+        let key = source["rating"]["verdicts"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .find(|(_, v)| v.as_str() == Some("poor"))
+            .unwrap()
+            .0;
+        s["rating"]["notes"]
+            .as_object_mut()
+            .unwrap()
+            .shift_remove(key);
+        assert!(check(&s)?.join(" ").contains("every row needs one"));
+        Ok(())
+    }
+}

@@ -302,7 +302,7 @@ fn render(c: &Catalog, config: &str) -> Result<(String, String)> {
         count = services.len(),
         groups = groups.len()
     );
-    index.push_str("\n");
+    index.push('\n');
     let mut nav =
         String::from("  { \"Service guides\" = [\n      { Overview = \"guides/index.md\" },\n");
     for (key, title) in readme::CATEGORIES.into_iter().zip([
@@ -412,4 +412,209 @@ pub fn nav(root: &Path, c: &Catalog, check: bool) -> Result<bool> {
         println!("Wrote nav and index for {n} services.")
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn guide_bytes_and_disclosure() -> Result<()> {
+        let root = root();
+        let c = Catalog::load(root.join("services"))?;
+        for (slug, want) in [
+            ("honeygain", include_str!("../fixtures/honeygain.md")),
+            ("dawn", include_str!("../fixtures/dawn.md")),
+            ("idlepay", include_str!("../fixtures/idlepay.md")),
+        ] {
+            let s = c.get(slug).unwrap().data();
+            assert_eq!(guide(s), want.replace("\r\n", "\n"));
+        }
+        let mut both = 0;
+        let mut earning = 0;
+        for s in c.services() {
+            let data = s.data();
+            let rendered = guide(data);
+            let req = &data["requirements"];
+            if req["residential_ip"] == true && req["vps_ip"] == true {
+                both += 1;
+                let expected = "| Residential IP | Preferred; VPS/datacenter allowed |";
+                let file = read(root.join(format!("docs/guides/{}.md", s.slug())))?;
+                assert_eq!(
+                    file.lines()
+                        .filter(|l| l.starts_with("| Residential IP"))
+                        .collect::<Vec<_>>(),
+                    [expected]
+                );
+                assert!(rendered.contains(expected))
+            }
+            if present(&data["earnings"]["monthly_high"]) {
+                earning += 1;
+                assert!(!rendered.contains("(estimate)") && !rendered.contains("| Monthly"))
+            }
+            let r = &data["referral"];
+            let header = rendered.split("## Description").next().unwrap();
+            if present(&r["code"]) && present(&r["signup_url"]) {
+                assert!(header.contains(text(&r["signup_url"]))&&header.contains("<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>"))
+            } else {
+                assert!(!header.contains("<small>Referral link:"))
+            }
+            if matches!(s.slug(), "dawn" | "gradient") {
+                assert_eq!(r["code_entry"], r["code"]);
+                assert!(header.contains(&format!("`{}`", text(&r["code"]))))
+            }
+        }
+        assert!(both > 0 && earning > 0);
+        assert_eq!(display(&Value::Null), "Not documented");
+        assert_eq!(display(&0.into()), "Unlimited");
+        assert_eq!(display(&true.into()), "Yes");
+        assert_eq!(display(&false.into()), "No");
+        assert!(stub(&root, vec!["no-such-service".into()], &mut 2).is_err());
+        assert!(stub(&root, vec!["honeygain".into()], &mut 2).is_err());
+        Ok(())
+    }
+    #[test]
+    fn nav_has_every_guide_once_and_refuses_drift() -> Result<()> {
+        let root = root();
+        let c = Catalog::load(root.join("services"))?;
+        let config = read(root.join("zensical.toml"))?;
+        let (index, nav_text) = render(&c, &config)?;
+        assert!(
+            index.starts_with("<!-- GENERATED")
+                && index.contains(&format!("**{} services**", c.services().len()))
+        );
+        assert!(needs(c.get("onocoy").unwrap().data()).contains("USB receiver"));
+        let mut refs = BTreeSet::new();
+        for cap in Regex::new(r"guides/([\w.-]+)\.md")?.captures_iter(&nav_text) {
+            assert!(
+                refs.insert(cap[1].to_string()),
+                "duplicate guide {}",
+                &cap[1]
+            );
+            assert!(root.join("docs").join(&cap[0]).is_file());
+        }
+        for file in fs::read_dir(root.join("docs/guides"))? {
+            let path = file?.path();
+            if path.extension().is_some_and(|x| x == "md") {
+                let key = path.file_stem().unwrap().to_string_lossy();
+                if key != "index" && key != "prometheus-metrics" {
+                    assert!(refs.contains(key.as_ref()), "unlisted guide {key}");
+                }
+            }
+        }
+        assert!(index.contains("| [OCEAN](ocean.md) | — | Tracked pool |"));
+        for s in c.services() {
+            let p = format!("guides/{}.md", s.slug());
+            assert_eq!(nav_text.matches(&p).count(), 1);
+            assert!(index.contains(&format!("]({}.md)", s.slug())));
+            assert!(root.join("docs").join(p).is_file())
+        }
+        for k in [
+            "Bandwidth Sharing",
+            "DePIN",
+            "GPU Compute",
+            "Storage",
+            "Mining",
+        ] {
+            assert!(nav_text.contains(&format!("{{ {} = [", toml_key(k))))
+        }
+        assert!(render(&c, "").is_err());
+        assert!(render(&Catalog::default(), &config).is_err());
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        fs::create_dir_all(dir.join("docs/guides"))?;
+        fs::write(dir.join("zensical.toml"), config)?;
+        fs::write(dir.join("docs/guides/index.md"), "stale")?;
+        for slug in ["honeygain", "iproyal", "traffmonetizer"] {
+            let p = format!("docs/guides/{slug}.md");
+            assert!(read(root.join(&p))?.contains("http"));
+            fs::copy(root.join(&p), dir.join(&p))?;
+        }
+        assert!(!nav(dir, &c, true)?);
+        assert!(nav(dir, &c, false)?);
+        assert!(nav(dir, &c, true)?);
+        for slug in ["honeygain", "iproyal", "traffmonetizer"] {
+            let p = format!("docs/guides/{slug}.md");
+            assert_eq!(read(root.join(&p))?, read(dir.join(&p))?)
+        }
+        fs::write(dir.join("docs/guides/orphan.md"), "# Orphan")?;
+        assert!(nav(dir, &c, false).is_err());
+        Ok(())
+    }
+    #[test]
+    fn scaffold_matches_source_and_rejects_duplicates() -> Result<()> {
+        let root = root();
+        let image = format!("example/node:1.2.3@sha256:{}", "a".repeat(64));
+        let yaml = entry(
+            &root,
+            "mining",
+            "new-miner",
+            "Foo: Bar # \"Pro\"",
+            &image,
+            "2026-12-09",
+        )?;
+        assert_eq!(
+            yaml,
+            include_str!("../fixtures/miner.yml").replace("\r\n", "\n")
+        );
+        let rules = fs::read(root.join("services/_ratings.yml"))?;
+        for (category, img) in [
+            ("mining", image.as_str()),
+            ("mining", ""),
+            ("bandwidth", ""),
+        ] {
+            let raw = entry(&root, category, "new-miner", "New miner", img, "2026-12-09")?;
+            let c = Catalog::load_entries(
+                [(format!("{category}/new-miner.yml").into(), raw.as_bytes())],
+                Some(&rules),
+            )?;
+            let s = c
+                .get("new-miner")
+                .context("new service failed validation")?;
+            assert_eq!(s.rating()["rated"], true);
+            assert_eq!(
+                present(&s.data()["requirements"]["hosting_note"]),
+                !img.is_empty()
+            )
+        }
+        for slug in ["123", "on", "no", "1-0"] {
+            let raw = entry(&root, "bandwidth", slug, "X", "", "2026-12-09")?;
+            let data: Value = serde_norway::from_str(&raw)?;
+            assert_eq!(data["slug"], slug)
+        }
+        let temp = tempfile::tempdir()?;
+        let d = temp.path();
+        let mut code = 2;
+        let args = |slug: &str, img: &str| {
+            vec![
+                "bandwidth".into(),
+                slug.into(),
+                "--name".into(),
+                "New Earner".into(),
+                "--root".into(),
+                d.display().to_string(),
+                "--image".into(),
+                img.into(),
+            ]
+        };
+        assert!(new_service(&root, args("bad_slug", ""), &mut code).is_err());
+        assert!(new_service(&root, args("x", "a/b:latest"), &mut code).is_err());
+        assert!(!d.join("services").exists());
+        assert!(new_service(&root, args("new-earner", &image), &mut code)?);
+        assert!(new_service(&root, args("new-earner", ""), &mut code).is_err());
+        assert!(
+            d.join("rust/tools-catalog/tests/service_new_earner.rs")
+                .is_file()
+        );
+        assert!(!intake::run(d, vec![], &mut code)?);
+        let p = d.join("services/bandwidth/new-earner.yml");
+        let filled = Regex::new(r#"platforms: \["TODO\(scaffold\)[^"]*"\]"#)?
+            .replace(&read(&p)?, "platforms: [linux/amd64]")
+            .replace("TODO(scaffold)", "filled")
+            .replace("code: \"filled\"", "code: \"CODE\"");
+        fs::write(p, filled)?;
+        fs::create_dir_all(d.join("docs/guides"))?;
+        fs::write(d.join("docs/guides/new-earner.md"), "# New Earner")?;
+        assert!(intake::run(d, vec![], &mut code)?);
+        Ok(())
+    }
 }
