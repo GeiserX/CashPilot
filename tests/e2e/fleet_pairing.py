@@ -86,19 +86,27 @@ class Pairing:
         return worker["last_heartbeat"]
 
     def report(self, name: str, state: str, after: str | None = None, seconds: float = NEW_ADDRESS) -> dict | None:
-        """Wait for a report of this worker, newer than `after`, that puts it in this state."""
+        """Wait for a report of this worker, newer than `after`, that puts it in this state.
+
+        The report must also say that the server can use the worker. The first report of a new
+        worker only gets it a key, and the next one confirms that key. A worker that starts before
+        the socket proxy says that it has no Docker, until its next report.
+        """
 
         def look():
             worker = self.page.workers().get(name)
             good = worker and worker["status"] == "online" and worker["link"]["state"] == state
+            good = good and worker["enrollment"] == "confirmed" and worker["system_info"].get("docker_available")
             return worker if good and worker["last_heartbeat"] != after else None
 
         return wait(look, seconds)
 
     def seen(self, name: str) -> str:
         worker = self.page.workers().get(name) or {}
+        docker_there = (worker.get("system_info") or {}).get("docker_available")
         return (
-            f"{name} is {worker.get('status')}, link {worker.get('link')}, last report {worker.get('last_heartbeat')}"
+            f"{name} is {worker.get('status')}, key {worker.get('enrollment')}, Docker {docker_there}, "
+            f"link {worker.get('link')}, last report {worker.get('last_heartbeat')}"
         )
 
     def restart(self, who, state: str) -> None:
@@ -222,7 +230,8 @@ class Pairing:
 
         code, text = page.post(f"/api/workers/{self.ids['one']}/unpair", {})
         step("Back to Legacy is accepted", code == 200, f"{code} {text[:200]}")
-        step("one is Legacy again", self.report("one", "legacy"), self.seen("one"))
+        # The page says Legacy at once. Only a new report shows that the worker is back.
+        step("one is Legacy again", self.report("one", "legacy", self.last("one")), self.seen("one"))
         self.reach("after Back to Legacy")
         self.restart("ui", "legacy")
         self.restart(1, "legacy")
