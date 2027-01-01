@@ -689,6 +689,7 @@ link_cut() {
   local rc=0
   if [ "$LINK_LOCKED" != 1 ] && ! link_trylock; then
     tap_lower_now || true
+    cut_mark || true
     cuts_move || true
     raise_leave
     if ! link_lock; then
@@ -724,7 +725,14 @@ cuts_read() {
   [[ "$n" =~ ^[0-9]+$ ]] || n=0
   echo "$((10#$n))"
 }
-cuts_current() { [ "$(cuts_read)" = "$PASS_CUTS" ]; }
+# A cut without the fence lock also adds a byte to $RUN_DIR/cut.marks. No raise
+# writes that file and nothing ever takes a byte out of it, so a cut still
+# shows when a raise wrote the same count at the same moment.
+PASS_MARKS=0
+cut_mark() { { mkdir -p "$RUN_DIR" && printf x >>"$RUN_DIR/cut.marks"; } 2>/dev/null; }
+marks_read() { stat -Lc %s "$RUN_DIR/cut.marks" 2>/dev/null || echo 0; }
+cuts_note() { PASS_CUTS=$(cuts_read) PASS_MARKS=$(marks_read); }
+cuts_current() { [ "$(cuts_read)" = "$PASS_CUTS" ] && [ "$(marks_read)" = "$PASS_MARKS" ]; }
 cuts_move() {
   local n rc=0
   verdict_enter || return 1
@@ -1151,7 +1159,13 @@ legacy_adopt() {
       log "an older script's guest counts as wanted: the guard starts it again after a halt"
     fi
   elif [ -e "$RUN_DIR/halted" ] && ! { is_desktop && stop_held; }; then
-    systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 1
+    # The marker goes first: one that stays would start the guest on every
+    # pass, after a stop too.
+    rm -f "$RUN_DIR/halted" 2>/dev/null || return 1
+    if ! systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1; then
+      : >"$RUN_DIR/halted" || true
+      return 1
+    fi
     log "an older script's guard had stopped the guest; its unit starts again"
   fi
   rm -f "$RUN_DIR/halted"
@@ -1316,18 +1330,21 @@ leak_unhold() {
 # A leak a proof or a verify found. The tap goes down first, before anything
 # that can fail or wait; then the hold, on the disk or, when that write
 # fails, under /run for the rest of this boot; with neither, the guest is
-# stopped. Then the tap goes down once more: a raise that came between the
-# first lower and the hold read no hold, and the raise's own second look may
-# have come before the hold too. The bookkeeping under the lock is the
-# caller's.
+# killed, and its unit stays off until Start. Then the tap goes down once more:
+# a raise that came between the first lower and the hold read no hold, and the
+# raise's own second look may have come before the hold too. The bookkeeping
+# under the lock is the caller's.
 leak_hold() {
   nsx ip link set "$TAP" down 2>/dev/null || true
+  cut_mark || true
   cuts_move || true
   if ! { : >"$STATE/leak"; } 2>/dev/null; then
     log "the leak's hold could not be written to $STATE; it is held under $RUN_DIR until the next boot"
     if ! { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/leak"; } 2>/dev/null; then
-      log "FAILED: no hold for the leak could be written, so the guest is stopped"
-      systemctl stop --no-block cashpilot-vm.service >/dev/null 2>&1 || true
+      log "FAILED: no hold for the leak could be written, so the guest is stopped until Start"
+      lim 5 systemctl disable -q cashpilot-vm.service >/dev/null 2>&1 || true
+      guest_unit_stop
+      guest_kill || log "FAILED: the guest could not be stopped"
     fi
   fi
   nsx ip link set "$TAP" down 2>/dev/null || true
@@ -2407,16 +2424,22 @@ link_down_unconfigured() {
 # Only then the records, from what this already knows.
 # The longest it takes: link down twice 2*(5+2) s, the raise lock 3 s, read back
 # 5+2 s, the processes 2+2 s, the kill 13.5 s, the verdict lock 2 s, two lines
-# in the log 2*(2+2) s and 3 s for the files: 54.5 s. Every systemd limit that ends a caller of this is
-# longer, and a test adds them up.
+# in the log 2*(2+2) s and 3 s for the files: 54.5 s. With $2 off, 4 s more.
+# Every systemd limit that ends a caller of this is longer, and a test adds
+# them up.
 readonly CUT_LIMIT=60
+# $2 off: the guest also goes and stays off, because nothing would hold it down
+# after this. A cut that cannot be marked kills the guest too: a pass that is
+# under way would not see it. Its next start lowers the link and counts that.
 guest_cut_now() {
-  local NSX_LIMIT=5 PGREP_LIMIT=2 CUT_NOW=1 tap guest=""
+  local NSX_LIMIT=5 PGREP_LIMIT=2 CUT_NOW=1 tap guest="" off=${2:-}
   tap_lower_now || true
   tap=$CUT_TAP
+  cut_mark || off=${off:-once}
   # Until the link reads down, no pass says ok and no guest starts.
   [ "$tap" = down ] || : >"$RUN_DIR/link.stuck" || true
-  if [ "$tap" != down ] || ! guest_in_ns; then
+  if [ "$off" = off ]; then guest_unit_stop; fi
+  if [ -n "$off" ] || [ "$tap" != down ] || ! guest_in_ns; then
     guest=stopped
     if ! guest_kill; then
       guest=unknown
@@ -2436,6 +2459,7 @@ guest_cut_now() {
 # the guard's last result says whether the guest was connected.
 cut_tell() {
   local st="" guest=${3:-}
+  cut_mark || true
   verdict_enter --anyway
   if [ -n "${4:-}" ]; then
     [ "$4" = down ] || st=ok
@@ -2448,6 +2472,10 @@ cut_tell() {
   write_status "$2" "${guest:-$(guest_word_last)}" || warn "the status for Desktop could not be written"
   verdict_leave
 }
+
+# Asks systemd to stop the guest's unit, so that it does not start the guest
+# again after guest_kill.
+guest_unit_stop() { is_unraid || lim 2 systemctl stop --no-block cashpilot-vm.service >/dev/null 2>&1 || true; }
 
 # Kills the guest: everything in its systemd unit, always, and each QEMU of it
 # that the process list shows, one outside the unit too. Done when the list
@@ -2549,13 +2577,32 @@ cmd_guard_stopped() {
 # ---------------------------------------------------------------------------
 sleep_held() { [ -e "$RUN_DIR/asleep" ]; }
 
+# The hold names this sleep: the boot clock and a number of its own. The word of
+# a wake (woke) repeats it, so an old one that could not be deleted ends no
+# later sleep.
+hold_read() { cat "$RUN_DIR/asleep" 2>/dev/null || true; }
+
+# The hold is read back, before the cut and after it (a pass that ends the last
+# sleep may have deleted it). Without it the next pass would connect the guest,
+# so the guest stays off until somebody starts it.
 cmd_sleep() {
-  load_conf || { link_down_unconfigured; return 0; }
+  local hold="" off="" why="the computer goes to sleep"
   # The hold first: a pass that is under way reads it before and after a raise.
-  if ! { mkdir -p "$RUN_DIR" && rm -f "$RUN_DIR/woke" && uptime_now >"$RUN_DIR/asleep"; }; then
-    warn "the hold for the sleep could not be written"
+  # No config is needed for it.
+  if hold=$(uptime_now) && hold="$hold $$.$RANDOM" && mkdir -p "$RUN_DIR"; then
+    { printf '%s\n' "$hold" >"$RUN_DIR/asleep"; } 2>/dev/null || true
   fi
-  guest_cut_now "the computer goes to sleep"
+  [ -n "$hold" ] && [ "$(hold_read)" = "$hold" ] || off=off
+  if ! load_conf; then
+    link_down_unconfigured
+    [ -z "$off" ] || { guest_unit_stop; guest_kill || true; }
+    return 0
+  fi
+  if [ -z "$off" ]; then
+    guest_cut_now "$why"
+    [ "$(hold_read)" != "$hold" ] || return 0
+  fi
+  guest_cut_now "$why, and that could not be recorded, so the guest is stopped until you start it again" off
 }
 
 # A pass that was under way when the computer slept may hold what it read
@@ -2563,7 +2610,7 @@ cmd_sleep() {
 cmd_wake() {
   load_conf || return 0
   sleep_held || return 0
-  : >"$RUN_DIR/woke"
+  hold_read | state_write "$RUN_DIR/woke" || true
   exec 9>"$RUN_DIR.lock"
   flock -w "$((GUARD_LIMIT + 5))" 9 || true
   exec 9>&-
@@ -2575,9 +2622,10 @@ cmd_wake() {
 # way to sleep any more.
 sleep_end() {
   sleep_held || return 0
-  local up="" now
-  if [ ! -e "$RUN_DIR/woke" ]; then
-    read -r up 2>/dev/null <"$RUN_DIR/asleep" || true
+  local up now hold
+  hold=$(hold_read)
+  if [ -z "$hold" ] || [ "$(cat "$RUN_DIR/woke" 2>/dev/null || true)" != "$hold" ]; then
+    up=$hold
     now=$(uptime_now) || return 0
     [[ "$up" =~ ^[0-9]+ ]] || up=0
     [ $((${now%%.*} - ${up%%.*})) -ge 60 ] || return 0
@@ -2586,8 +2634,14 @@ sleep_end() {
   link_lock || return 0
   # Anything that fails here leaves the hold, and the next pass tries again.
   if rm -f "$STATE/egress" && [ ! -e "$STATE/egress" ] && gen_bump; then
-    rm -f "$RUN_DIR/asleep" "$RUN_DIR/woke"
-    log "the computer woke up; the guard checks the network again"
+    # Only the hold this pass read: the computer may go to sleep again right
+    # now. Under the verdict lock, which that cut takes before it looks at its
+    # hold once more.
+    if verdict_enter; then
+      [ "$(hold_read)" != "$hold" ] || rm -f "$RUN_DIR/asleep" "$RUN_DIR/woke" || true
+      verdict_leave
+    fi
+    sleep_held || log "the computer woke up; the guard checks the network again"
   fi
   link_unlock
 }
@@ -2631,7 +2685,8 @@ guard_pass() {
   local tries=0 rc
   GUEST_START_TRIED=0
   while :; do
-    PASS_CUTS=$(cuts_read) GUARD_FENCE_OK=0
+    cuts_note
+    GUARD_FENCE_OK=0
     if is_desktop; then
       GEN_EXPECT=$(gen_read) PASS_EVENTS=$(net_events_read)
       if [ -z "$PASS_EVENTS" ]; then
@@ -3011,7 +3066,7 @@ cmd_net_changed() {
   load_conf || return 0
   is_desktop || return 0
   local live saved="" was=""
-  mkdir -p "$RUN_DIR"
+  mkdir -p "$RUN_DIR" || true
   live=$(path_inputs 2>/dev/null) || live=unreadable
   saved=$(cat "$RUN_DIR/path.inputs" 2>/dev/null || true)
   [ "$live" != "$saved" ] || return 0
@@ -3088,6 +3143,8 @@ netwatch_ready() {
 # net-changed, 20 at most. Each run publishes its count after an
 # identity of its own, so a count from an earlier run never matches.
 NET_ID="" NET_EVENTS=0 NET_PARENT=""
+# A count that cannot be deleted is emptied: that reads as no count too.
+net_events_drop() { rm -f "$RUN_DIR/net.events" 2>/dev/null || { : >"$RUN_DIR/net.events"; } 2>/dev/null || true; }
 net_events_publish() {
   if printf '%s %s\n' "$NET_ID" "$NET_EVENTS" | state_write "$RUN_DIR/net.events" 2>/dev/null; then
     return 0
@@ -3095,7 +3152,7 @@ net_events_publish() {
   # A count left as it was would read as a quiet network: take it away, cut,
   # and end, so systemd starts a run with a new identity. The monitor goes
   # too: a quiet one would keep the run alive until its next event.
-  rm -f "$RUN_DIR/net.events"
+  net_events_drop
   nsx ip link set "$TAP" down 2>/dev/null || true
   warn "the network event count could not be written; the guest's link was set down"
   [ -z "$NET_PARENT" ] || pkill -P "$NET_PARENT" -x ip 2>/dev/null || true
@@ -3107,7 +3164,7 @@ net_events_publish() {
 cmd_netwatch_stop() {
   load_conf || return 0
   local was NSX_LIMIT=5
-  rm -f "$RUN_DIR/net.events"
+  net_events_drop
   was=$(tap_state)
   tap_lower_now || true
   cut_tell "the network watcher stopped" "$CUT_TAP" "" "$was"
@@ -3877,7 +3934,7 @@ EOF
 
 # A script copied over an older one keeps the older one's units: the guard
 # writes each unit on disk that differs from what units_write writes, then
-# reloads systemd. It adds none but the sleep unit, which scripts before 4.0.6
+# reloads systemd. It adds none but the sleep unit, which scripts up to 4.0.6
 # did not have, and only beside a guard timer that is enabled. Under the guard lock, once the config is there: remove takes that
 # lock before it deletes the units.
 units_refresh() {
@@ -5355,7 +5412,7 @@ install_failed() {
   rm -rf "$RUN_DIR.seed" 2>/dev/null || seed_rm_rc=$?
   [ ! -e "$RUN_DIR.seed" ] || seed_rm_rc=1
   if is_unraid; then
-    desired_set_locked down || true
+    desired_set_locked down || rm -f "$RUN_DIR/desired" 2>/dev/null || true
     guest_stop || stop_rc=$?
   elif ! systemctl stop cashpilot-vm.service >/dev/null 2>&1; then
     guest_stop || stop_rc=$?
@@ -5890,31 +5947,33 @@ cmd_status() {
 # guest found gone counts: a drop-in can set process or none, and even with
 # control-group a QEMU stuck in I/O past the stop timeout outlives the
 # SIGKILL that ends the unit as failed.
-_DS_TARGET="" _DS_STAGE="" _DS_CUT_RC=0 _DS_UNIT_RC=0
+# A marker that can be written nowhere (_DS_UNMARKED) fails Stop, but the link
+# is still cut and the unit still stopped and disabled, so the guest goes off.
+_DS_TARGET="" _DS_STAGE="" _DS_CUT_RC=0 _DS_UNIT_RC=0 _DS_UNMARKED=0
 _desktop_stop_prepare() {
-  _DS_TARGET="" _DS_STAGE="" _DS_CUT_RC=0 _DS_UNIT_RC=0
+  _DS_TARGET="" _DS_STAGE="" _DS_CUT_RC=0 _DS_UNIT_RC=0 _DS_UNMARKED=0
   # A disk that takes no marker: under /run, so the guard keeps the link
   # down while the unit stops; the unit is disabled, so it stays down at boot.
   if [ -L "$STATE/stopped" ] || ! _DS_STAGE=$(printf '' | state_stage "$STATE/stopped"); then
     warn "Stop's marker could not be written to $STATE; it is held under $RUN_DIR until the next boot"
     _DS_TARGET="$RUN_DIR/stopped"
-    _DS_STAGE=$(printf '' | state_stage "$RUN_DIR/stopped") || return 1
+    _DS_STAGE=$(printf '' | state_stage "$RUN_DIR/stopped") || _DS_UNMARKED=1
   else
     _DS_TARGET="$STATE/stopped"
   fi
 }
 _desktop_stop_commit() {
-  if ! state_commit --locked "$_DS_STAGE" "$_DS_TARGET"; then
-    _DS_STAGE=""
+  if [ "$_DS_UNMARKED" = 0 ] && ! state_commit --locked "$_DS_STAGE" "$_DS_TARGET"; then
+    _DS_UNMARKED=1
     if [ "$_DS_TARGET" != "$RUN_DIR/stopped" ]; then
       warn "Stop's marker could not be written to $STATE; it is held under $RUN_DIR until the next boot"
-      printf '' | state_write --locked "$RUN_DIR/stopped" || return 1
-    else
-      return 1
+      ! printf '' | state_write --locked "$RUN_DIR/stopped" || _DS_UNMARKED=0
     fi
-  else
-    _DS_STAGE=""
   fi
+  _DS_STAGE=""
+  # Without the lock, a Start between the marker and the unit's stop loses.
+  link_lock_held || return 1
+  [ "$_DS_UNMARKED" = 0 ] || warn "Stop's marker could not be written, so nothing holds the link down while the guest's unit stops"
   link_cut || _DS_CUT_RC=1
   systemctl disable -q --now --no-block cashpilot-vm.service || _DS_UNIT_RC=1
   return 0
@@ -5929,9 +5988,16 @@ desktop_stop() {
   nsx ip link set "$TAP" down 2>/dev/null || true
   # Without the fence lock, the marker and the unit's stop are not written:
   # a Start under the lock between them would be undone by a stop job that
-  # arrives after it. The link stays down until the next guard pass.
+  # arrives after it. The marker alone is safe: it keeps the link down, and a
+  # Start that is under way ends as superseded.
   if ! link_lock 120; then
-    warn "the fence lock could not be taken, so nothing was recorded and the guest's link is down only until the next guard pass; try Stop again in a minute"
+    { : >"$STATE/stopped"; } 2>/dev/null || { : >"$RUN_DIR/stopped"; } 2>/dev/null || true
+    nsx ip link set "$TAP" down 2>/dev/null || true
+    if stop_held; then
+      warn "the fence lock could not be taken, so the guest still runs, cut off; try Stop again in a minute"
+    else
+      warn "the fence lock could not be taken and nothing was recorded, so the guest's link is down only until the next guard pass; try Stop again in a minute"
+    fi
     return 1
   fi
   if ! state_transition --locked _desktop_stop_prepare _desktop_stop_commit "" _desktop_stop_rollback; then
@@ -5939,9 +6005,10 @@ desktop_stop() {
   fi
   [ "$_DS_CUT_RC" = 0 ] || rc=1
   [ "$_DS_UNIT_RC" = 0 ] || rc=1
+  [ "$_DS_UNMARKED" = 0 ] || rc=1
   link_unlock
   for ((i = 0; i < 100; i++)); do
-    stop_held || { state=superseded; break; }
+    [ "$_DS_UNMARKED" = 1 ] || stop_held || { state=superseded; break; }
     state=$(systemctl show -p ActiveState --value cashpilot-vm.service 2>/dev/null) || state=""
     case "$state" in
       active | activating | deactivating | reloading) sleep 1 ;;
@@ -7058,6 +7125,7 @@ main() {
       # A cut before any wait: the tap goes down before the 80 s for the
       # guard lock, and net_up proves the cut under the fence lock.
       nsx ip link set "$TAP" down 2>/dev/null || true
+      cut_mark || true
       cuts_move || true
       # The guard lock first, as a guard pass takes it: no pass runs between
       # this setup's cut and its raise, and the fence lock that net_up takes
@@ -7143,11 +7211,14 @@ main() {
       # the shutdown: a guard pass meanwhile cannot raise the link.
       local recorded=0 unit_stop_failed=0 cut_failed=0 stop_rc=0 qpids
       if is_unraid; then
-        if link_lock 120 && desired_set down; then recorded=1; fi
+        # Without the record, an old "up" would have the guard start the guest
+        # again: no record starts nothing.
+        if link_lock 120 && desired_set down; then recorded=1; else rm -f "$RUN_DIR/desired" 2>/dev/null || true; fi
       fi
       # An older script's halt marker would have the next guard pass start
-      # the guest again (legacy_adopt); a stop ends that.
-      rm -f "$RUN_DIR/halted"
+      # the guest again (legacy_adopt); a stop ends that. A marker that cannot
+      # be deleted starts nothing there.
+      rm -f "$RUN_DIR/halted" 2>/dev/null || true
       if ! load_conf; then
         # No config to tell the mode by: the link goes down, and under
         # systemd the guest's unit stops too, whatever mode installed it.

@@ -6665,7 +6665,7 @@ def test_a_proof_drops_its_result_across_a_cut_without_the_lock_and_a_raise_on_a
         + r"""
 echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"; echo A >"$RUN_DIR/path.inputs"; echo A >"$T/net"
 selftest_once() {
-  child 'GEN_EXPECT=3; PASS_CUTS=5; PASS_EVENTS="ab 0"; PASS_INPUTS=A; link_lock; echo held >"$T/main.fifo"; read -r -t 60 _ <"$T/a.fifo"; rc=0; guard_raise || rc=$?; [ "$rc" = 2 ] && PASS_CUTS=$(cuts_read) && guard_raise; echo raised >"$T/main.fifo"' &
+  child 'GEN_EXPECT=3; PASS_CUTS=5; PASS_EVENTS="ab 0"; PASS_INPUTS=A; link_lock; echo held >"$T/main.fifo"; read -r -t 60 _ <"$T/a.fifo"; rc=0; guard_raise || rc=$?; [ "$rc" = 2 ] && cuts_note && guard_raise; echo raised >"$T/main.fifo"' &
   P=$!
   read -r -t 30 msg <&4; [ "$msg" = held ]
   echo B >"$T/net"
@@ -6784,7 +6784,7 @@ def test_no_order_of_start_net_change_guard_and_proof_leaves_a_seen_leak_connect
 LA=$1; LB=$2; shift 2
 cat >>"$T/stubs.sh" <<'STUB'
 write_status() { :; }; canary_stop() { :; }; systemctl() { :; }; guest_confirmed_running() { return 0; }
-guard_pass() { PASS_CUTS=$(cuts_read); link_lock; guard_connect || true; link_unlock; }
+guard_pass() { cuts_note; link_lock; guard_connect || true; link_unlock; }
 STUB
 source "$T/stubs.sh"
 start_child() {
@@ -6807,7 +6807,7 @@ fire() {
     case "$e" in
       S) start_child & SP=$!; read -r -t 30 msg <&4 ;;
       N) (link_lock; gen_bump; nsx ip link set cpvm-tap down; link_unlock) ;;
-      G) (PASS_CUTS=$(cuts_read); link_lock; guard_connect || true; link_unlock) ;;
+      G) (cuts_note; link_lock; guard_connect || true; link_unlock) ;;
       U) rm -f "$STATE/leak" "$RUN_DIR/leak" ;;
     esac
   done
@@ -6837,7 +6837,7 @@ for SLOT in mid late; do
     proof_desktop >/dev/null 2>&1 || true
     exec 7>&-
     [ -z "$SP" ] || wait "$SP"
-    (PASS_CUTS=$(cuts_read); link_lock; guard_connect || true; link_unlock)
+    (cuts_note; link_lock; guard_connect || true; link_unlock)
     after=$(awk '/^lift$/ {n = 0; next} /^probe-leak$/ {n++} END {print n + 0}' "$T/log")
     held=no; leak_held && held=yes
     tap=up; [ ! -e "$T/down" ] || tap=down
@@ -7815,7 +7815,9 @@ guest_in_ns() { [ ! -e "$T/outside-ns" ]; }; host_rules_ensure() { :; }; apply_n
 ns_exists() { :; }; ns_ready() { [ -e "$T/tap" ]; }; guest_ssh() { return 1; }
 # Alive: there, and not a zombie a test's shell has not reaped yet.
 alive() { local s; read -r _ _ s _ <"/proc/$1/stat" 2>/dev/null && [ "$s" != Z ]; }
-is_qemu() { alive "$1" && grep -q cashpilot-vm-qemu "/proc/$1/cmdline" 2>/dev/null; }
+# By its program name alone: until it execs, a new process carries the whole
+# command line of the test, which holds that name too.
+is_qemu() { local a0=""; alive "$1" && read -r -d '' a0 2>/dev/null <"/proc/$1/cmdline" && [ "$a0" = cashpilot-vm-qemu ]; }
 guest_pidfile_proc() { is_qemu "$1"; }
 guest_qemu_pids() { local p; for p in $(cat "$T/qemus" 2>/dev/null); do is_qemu "$p" && echo "$p"; done; return 0; }
 # A wait on the fence lock says so first.
@@ -9001,10 +9003,11 @@ rc=0; desktop_stop || rc=$?; echo "rc=$rc"
 
 @needs_flock
 @pytest.mark.parametrize("lock", ["held", "times-out"])
-def test_a_desktop_stop_without_the_fence_lock_writes_no_marker_and_no_unit_job(lock):
+def test_a_desktop_stop_without_the_fence_lock_leaves_its_marker_and_no_unit_job(lock):
     # Stop and Start write the marker and ask systemd for the unit under the
     # fence lock, so the last one wins. A Stop that cannot take the lock
-    # lowers the link and fails: no marker, no stop job a Start could race.
+    # lowers the link and fails: no stop job a Start could race. Its marker stays,
+    # so the next pass does not connect the guest the owner wanted stopped.
     body = r"""
 LOCK=$1; log() { :; }; warn() { :; }; write_status() { :; }; link_cut() { :; }; sleep() { :; }
 nsx() { echo "nsx $*" >>"$T/calls"; }
@@ -9022,7 +9025,7 @@ grep -v ' show ' "$T/calls"
             "systemctl disable -q --now --no-block cashpilot-vm.service",
         ], out
     else:
-        assert out == ["rc=1 marker=no", "nsx ip link set cpvm-tap down"], out
+        assert out == ["rc=1 marker=yes"] + ["nsx ip link set cpvm-tap down"] * 2, out
 
 
 @needs_flock
@@ -13037,7 +13040,7 @@ if [ "$1" = status ]; then
   ( LINK_LOCKED=0; exec 8>&-; guest_cut_now "the cut" )
   touch "$T/go"; wait "$W"
 else
-  PASS_CUTS=$(cuts_read 2>/dev/null || echo 0)
+  cuts_note
   ( LINK_LOCKED=0; exec 8>&-; guest_cut_now "the cut" )
   write_guard_state ok match '{}' || true; write_status
 fi
@@ -13172,7 +13175,7 @@ nsx() {
   esac
 }
 raiser() {
-  ROLE=raise; PASS_CUTS=$(cuts_read); link_lock
+  ROLE=raise; cuts_note; link_lock
   # The pass has looked and found no cut; the raise comes next.
   eval "real_connect() $(declare -f guard_connect | tail -n +2)"
   guard_connect() { if [ "$CASE" = inside ]; then touch "$T/raising"; until_file raise-on; fi; real_connect; }
@@ -13263,7 +13266,7 @@ mv() {
   case "${*: -1}" in */"$FILE") if [ "${FREEZES:-}" = 1 ] && [ ! -e "$T/frozen" ]; then touch "$T/frozen"; until [ -e "$T/go" ]; do command sleep 0.05; done; fi ;; esac
   command mv "$@"
 }
-PASS_CUTS=$(cuts_read)
+cuts_note
 ( FREEZES=1; rc=0; guard_ok match '{}' || rc=$?; echo "rc=$rc" ) & W=$!
 until [ -e "$T/frozen" ]; do command sleep 0.05; done
 guest_cut_now "the cut"; touch "$T/go"; wait "$W"
@@ -13290,3 +13293,182 @@ rc=0; guard_pass || rc=$?; echo "rc=$rc $([ -e "$T/up" ] && echo UP || echo DOWN
     )
     out = _ok(_desktop(body, desktop, fails)).splitlines()
     assert out == ["rc=1 DOWN", '"state": "failed", "reason": "the guard\'s result could not be written"'], out
+
+
+# A folder where one name cannot be written or deleted, as a full or read-only
+# disk: root's tests have no other way, so the calls for that name fail.
+_FAILING = r"""
+need_root() { :; }; load_conf() { :; }; logger() { :; }; is_unraid() { return 1; }; log() { echo "log $*" >>"$T/log"; }; : >"$T/log"
+guest_in_ns() { :; }; guest_pid() { return 1; }; guest_kill() { echo killed >>"$T/calls"; }; : >"$T/calls"
+systemctl() { echo "systemctl $*" >>"$T/calls"; }; echo up >"$T/tap"
+nsx() { case "$*" in "ip link set $TAP down") echo down >"$T/tap" ;; "ip link set $TAP up") echo up >"$T/tap" ;; "ip -o link show $TAP") if [ "$(cat "$T/tap")" = up ]; then echo "1: $TAP: <UP>"; else echo "1: $TAP: <BROADCAST>"; fi ;; esac; }
+# A folder of that name with a file in it: no write, no rm -f, no rename over it.
+block() { rm -f "$1"; mkdir -p "$1/x"; }
+# One pass of the guard, from its look to the raise.
+pass() { cuts_note; sleep_end; link_lock; rc=0; guard_raise || rc=$?; link_unlock; echo "pass=$rc tap=$(cat "$T/tap")"; }
+GEN_EXPECT=0; gen_bump() { :; }; guard_gen_own() { :; }; status_path_json() { echo '{}'; }; DESKTOP=0
+"""
+
+
+@needs_flock
+def test_an_old_word_of_a_wake_never_ends_the_hold_of_the_next_sleep():
+    # It could not be deleted. The guest stays cut off until the real wake.
+    body = (
+        _FAILING
+        + r"""
+echo old >"$RUN_DIR/woke"; rm() { local a k=(); for a; do case "$a" in */woke) ;; *) k+=("$a") ;; esac; done; command rm "${k[@]}"; [ "${#k[@]}" = $# ]; }
+main sleep; sleep_held && echo held || echo "no hold"; pass; main wake; pass
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["held", "pass=0 tap=down", "pass=0 tap=up"], out
+
+
+@needs_flock
+@pytest.mark.parametrize("fails", ["write", "read-back", "goes-away"])
+def test_a_sleep_that_cannot_be_recorded_stops_the_guest(fails):
+    # The unit ignores an exit code, and a cut alone ends with the next pass.
+    # goes-away: a pass that ends the last sleep deletes the hold of this one.
+    body = (
+        _FAILING
+        + r"""
+case "$1" in
+  write) uptime_now() { return 1; } ;;
+  read-back) ln -s /dev/null "$RUN_DIR/asleep" ;;
+  goes-away) eval "real_tell() $(declare -f cut_tell | tail -n +2)"; cut_tell() { rm -f "$RUN_DIR/asleep"; real_tell "$@"; } ;;
+esac
+main sleep; cat "$T/tap" "$T/calls"
+"""
+    )
+    out = _ok(_desktop(body, fails)).splitlines()
+    assert out == ["down", "systemctl stop --no-block cashpilot-vm.service", "killed"], out
+
+
+@needs_flock
+def test_a_sleep_without_a_readable_config_leaves_a_hold():
+    body = (
+        _FAILING
+        + r"""load_conf() { return 1; }; ns_exists() { :; }; main sleep; sleep_held && echo held; cat "$T/tap" """
+    )
+    assert _ok(_desktop(body)).split() == ["held", "down"]
+
+
+@needs_flock
+def test_the_end_of_a_sleep_leaves_the_hold_of_a_new_one():
+    # The computer sleeps again while a pass ends the last sleep.
+    body = (
+        _FAILING
+        + r"""
+main sleep; main wake
+gen_bump() { ( main sleep ); }; sleep_end; sleep_held && echo held || echo "no hold"
+"""
+    )
+    assert _ok(_desktop(body)).split("\n")[0] == "held"
+
+
+@needs_flock
+def test_a_raise_that_writes_the_number_of_a_cut_does_not_take_the_cut_for_its_own():
+    # The raise read the count and stalls before it writes the next one. The cut
+    # gets neither lock in time, and writes the same number.
+    body = (
+        _FAILING
+        + r"""
+cuts_note
+eval "real_write() $(declare -f state_write | tail -n +2)"
+state_write() {
+  case "$*" in *cut.count) if [ "${SLOW:-}" = 1 ] && [ ! -e "$T/read" ]; then touch "$T/read"; until [ -e "$T/go" ]; do command sleep 0.05; done; fi ;; esac
+  real_write "$@"
+}
+( SLOW=1; link_lock; rc=0; guard_raise || rc=$?; echo "raise=$rc tap=$(cat "$T/tap")"; link_unlock; rc=0; write_guard_state ok match || rc=$?; echo "ok=$rc" ) & W=$!
+until [ -e "$T/read" ]; do command sleep 0.05; done
+guest_cut_now "the cut"; touch "$T/go"; wait "$W"
+"""
+    )
+    assert _ok(_desktop(body)).splitlines() == ["raise=2 tap=down", "ok=2"]
+
+
+@needs_flock
+def test_a_cut_that_cannot_be_counted_stops_the_guest():
+    # Nothing would tell a pass that is under way of it.
+    body = (
+        _FAILING
+        + r"""block "$RUN_DIR/cut.count"; block "$RUN_DIR/cut.marks"; guest_cut_now "the cut"; cat "$T/tap" "$T/calls" """
+    )
+    assert _ok(_desktop(body)).split() == ["down", "killed"]
+
+
+@needs_flock
+def test_a_leak_that_cannot_be_recorded_kills_the_guest_at_once():
+    # The stop alone takes as long as the guest's shutdown, and a pass may
+    # connect the guest until then.
+    body = _FAILING + r"""STATE=/dev/null; ln -s /dev/null/x "$RUN_DIR/leak"; leak_hold; cat "$T/tap" "$T/calls" """
+    out = _ok(_desktop(body)).splitlines()
+    assert out[0] == "down" and "systemctl disable -q cashpilot-vm.service" in out, out
+    assert out[-2:] == ["systemctl stop --no-block cashpilot-vm.service", "killed"], out
+
+
+@needs_flock
+@pytest.mark.parametrize("fails", ["disk", "both"])
+def test_a_desktop_stop_that_cannot_be_recorded_still_stops_the_guest(fails):
+    body = (
+        _FAILING
+        + r"""
+DESKTOP=1; write_status() { :; }; guest_qemu_pids() { :; }; systemctl() { case "$*" in *ActiveState*) echo inactive ;; *) echo "systemctl $*" >>"$T/calls" ;; esac; }
+state_stage() { return 1; }; [ "$1" = both ] || state_stage() { case "$1" in "$STATE"/*) return 1 ;; esac; mktemp "$RUN_DIR/stage.XXXX"; }
+rc=0; desktop_stop 2>/dev/null || rc=$?; echo "rc=$rc $(cat "$T/tap")"; cat "$T/calls"
+"""
+    )
+    out = _ok(_desktop(body, fails)).splitlines()
+    assert out == [
+        f"rc={1 if fails == 'both' else 0} down",
+        "systemctl disable -q --now --no-block cashpilot-vm.service",
+    ], out
+
+
+@needs_flock
+def test_a_desktop_stop_that_cannot_get_the_fence_lock_leaves_its_marker():
+    body = (
+        _FAILING
+        + r"""DESKTOP=1; link_lock() { return 1; }; rc=0; desktop_stop 2>/dev/null || rc=$?; stop_held && echo "held $rc $(cat "$T/tap")" """
+    )
+    assert _ok(_desktop(body)).strip() == "held 1 down"
+
+
+@needs_flock
+def test_an_unraid_stop_that_cannot_be_recorded_takes_the_start_back():
+    # Else the guard starts the guest again within a minute.
+    body = (
+        _FAILING
+        + r"""
+is_unraid() { return 0; }; echo up >"$RUN_DIR/desired"; guest_stop() { :; }; link_cut() { :; }; state_stage() { return 1; }
+( main stop ) 2>/dev/null || echo failed; desired_read
+"""
+    )
+    assert _ok(_desktop(body)).split() == ["failed", "none"]
+
+
+@needs_flock
+def test_a_halt_marker_that_cannot_be_deleted_neither_skips_a_stop_nor_undoes_it():
+    body = (
+        _FAILING
+        + r"""
+block "$RUN_DIR/halted"; guest_stop() { echo guest_stop >>"$T/calls"; }
+( main stop ) 2>/dev/null; cat "$T/tap" "$T/calls"; : >"$T/calls"
+link_lock; legacy_adopt || echo refused; cat "$T/calls"
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["down", "systemctl stop cashpilot-vm.service", "guest_stop", "refused"], out
+
+
+@needs_flock
+def test_a_watcher_that_stops_cuts_the_guest_when_its_count_cannot_be_deleted():
+    # An old count would read as a quiet network.
+    body = (
+        _FAILING
+        + r"""
+echo "ab 3" >"$RUN_DIR/net.events"; rm() { case "$*" in *net.events*) return 1 ;; esac; command rm "$@"; }
+main netwatch-stop; echo "$(cat "$T/tap") [$(net_events_read)]"
+"""
+    )
+    assert _ok(_desktop(body)).strip() == "down []"
