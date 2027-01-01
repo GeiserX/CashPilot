@@ -101,6 +101,7 @@ url = "2"
 webpki-roots = "1"
 
 [dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["ws"] }
 flate2 = "1"
 cashpilot-server = { path = ".", features = ["test-endpoints"] }
 hyper = { version = "1", features = ["client", "http1"] }
