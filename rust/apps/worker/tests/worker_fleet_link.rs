@@ -972,6 +972,57 @@ async fn restoring_the_pre_4_1_backup_makes_a_paired_worker_legacy_again() {
     assert!(server.ask("/api/status").await.is_ok());
 }
 
+/// A connection on which nothing was asked yet never holds a stop: Docker kills a container after
+/// ten seconds, and a port scanner opens such connections.
+#[tokio::test]
+async fn a_silent_connection_does_not_hold_the_stop() {
+    let (docker, _) = docker().await;
+    // What each connection did before the stop: nothing, half a TLS handshake, or all of it.
+    for opened in [
+        &["silent"][..],
+        &["half a handshake"],
+        &["a handshake"],
+        &[
+            "silent",
+            "half a handshake",
+            "a handshake",
+            "silent",
+            "half a handshake",
+        ],
+    ] {
+        let server = Server::new().await;
+        let dir = tempfile::tempdir().unwrap();
+        joined(&server, dir.path(), docker).await;
+        let worker = restarted(&server, dir.path(), docker).await;
+        let mut held: Vec<Box<dyn std::any::Any>> = Vec::new();
+        for what in opened {
+            let mut tcp = TcpStream::connect(worker.addr).await.unwrap();
+            match *what {
+                "silent" => held.push(Box::new(tcp)),
+                // The start of a ClientHello of 512 bytes.
+                "half a handshake" => {
+                    tcp.write_all(&[0x16, 3, 1, 2, 0, 1]).await.unwrap();
+                    held.push(Box::new(tcp));
+                }
+                _ => {
+                    let tls = tokio_rustls::TlsConnector::from(Arc::new(anonymous()));
+                    let name = worker.addr.ip().into();
+                    held.push(Box::new(tls.connect(name, tcp).await.unwrap()));
+                }
+            }
+        }
+        // The worker takes connections in order, so it has the others when it answers this one.
+        let status = worker.ask(&plain_client(), "http", "/api/health").await;
+        assert_eq!(status, Some(200));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let asked = Instant::now();
+        worker.stop().await;
+        let took = asked.elapsed();
+        assert!(took < Duration::from_secs(1), "{opened:?} held it {took:?}");
+        drop(held);
+    }
+}
+
 #[tokio::test]
 async fn the_health_probe_fails_when_the_worker_says_so() {
     for (status, exit) in [(200, 0), (503, 1), (426, 1)] {
