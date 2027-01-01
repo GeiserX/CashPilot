@@ -47,7 +47,7 @@ fn derive_recipient_private_key(seed_label: &str) -> RecipientPrivateKey {
 }
 
 /// Matrix row 23: decrypt and verify `.cpbackup` fixtures sealed by CashPilot 3.7.0
-/// `app/state_backup.py` (reproducible via `fixtures/generate_python_vectors.py`)
+/// `app/state_backup.py`
 /// in both passphrase mode and X25519 recipient mode.
 #[test]
 fn matrix_row_23_opens_real_python_3x_cpbackup_fixtures() {

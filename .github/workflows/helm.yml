@@ -1,0 +1,142 @@
+name: Helm chart
+
+on:
+  pull_request:
+    paths:
+      - "charts/cashpilot/**"
+      - "unraid/cashpilot.xml"
+      - ".github/scripts/release_pins.py"
+      - ".github/workflows/release.yml"
+      - "tests/test_release_pin_before_tag.py"
+      - "tests/test_unraid_release_pins.py"
+      - ".github/workflows/helm.yml"
+  push:
+    branches: [main]
+    paths:
+      - "charts/cashpilot/**"
+      - "unraid/cashpilot.xml"
+      - ".github/scripts/release_pins.py"
+      - ".github/workflows/release.yml"
+      - "tests/test_release_pin_before_tag.py"
+      - "tests/test_unraid_release_pins.py"
+      - ".github/workflows/helm.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helm-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Helm and kind
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -4fsSLO https://get.helm.sh/helm-v4.3.0-linux-amd64.tar.gz
+          echo '86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb  helm-v4.3.0-linux-amd64.tar.gz' | sha256sum -c -
+          tar -xzf helm-v4.3.0-linux-amd64.tar.gz linux-amd64/helm
+          curl -4fsSL https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 -o linux-amd64/kind
+          echo 'aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  linux-amd64/kind' | sha256sum -c -
+          chmod +x linux-amd64/kind
+          echo "$RUNNER_TEMP/linux-amd64" >> "$GITHUB_PATH"
+
+      - name: Lint, render both configurations and reject ingress without TLS
+        run: |
+          helm lint --strict charts/cashpilot
+          helm template club charts/cashpilot >/dev/null
+          ingress=('--set' 'ingress.enabled=true,ingress.host=club.example.org,ingress.className=internal')
+          helm template club charts/cashpilot "${ingress[@]}" \
+            --set ingress.tlsSecretName=club-tls,existingSecret=keys,persistence.existingClaim=data \
+            --show-only templates/ingress.yaml >/dev/null
+          if helm template club charts/cashpilot "${ingress[@]}" >/dev/null 2>error.log; then
+            echo 'Ingress rendered without a TLS Secret' >&2
+            exit 1
+          fi
+          grep -F 'Set ingress.tlsSecretName for HTTPS' error.log
+
+      - name: Install in kind and replace the server on upgrade
+        run: |
+          kind create cluster --wait 2m
+          helm install club charts/cashpilot --wait --timeout 5m
+          server=deployment/cashpilot-club
+          check_health() {
+            kubectl exec "$server" -- timeout 5s /bin/bash /app/probe.sh 8080 | jq -e '.status == "ok"'
+          }
+          secret_digest() {
+            kubectl get secret cashpilot-club -o json |
+              jq -ceS '.data | select((.CASHPILOT_API_KEY | length) > 0 and (.CASHPILOT_SECRET_KEY | length) > 0)' |
+              sha256sum
+          }
+          pod_uid() {
+            kubectl get pods -l app.kubernetes.io/instance=club -o json |
+              jq -er 'select(.items | length == 1) | .items[0].metadata.uid'
+          }
+          check_health
+          before=$(pod_uid)
+          secret=$(secret_digest)
+          image=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("unraid/cashpilot.xml").findtext("Repository"))')
+          kubectl get "$server" -o json |
+            jq -e --arg image "$image" '.spec.replicas == 1 and .spec.strategy.type == "Recreate"
+              and (.spec.template.spec.containers[0].image | split("@")[0]) == $image'
+          # Kubernetes pulls by digest when both a tag and digest are present.
+          test "$(kubectl exec "$server" -- printenv CASHPILOT_VERSION)" = "${image##*:}"
+          test "$(kubectl exec "$server" -- printenv CASHPILOT_TRUSTED_PROXY)" = false
+          kubectl exec -i "$server" -- sh -eu <<'EOF'
+          test -s /data/cashpilot.db
+          test -s /data/.fernet_key
+          test -n "$CASHPILOT_SECRET_KEY"
+          test -n "$CASHPILOT_API_KEY"
+          echo before-upgrade > /data/marker
+          EOF
+          key=$(kubectl exec "$server" -- sha256sum /data/.fernet_key)
+
+          # Change the pod template so a no-op upgrade cannot pass this test.
+          helm upgrade club charts/cashpilot --set resources.requests.cpu=50m --wait --timeout 5m
+          kubectl rollout status "$server" --timeout=2m
+          after=$(pod_uid)
+          test "$before" != "$after"
+          check_health
+          test "$secret" = "$(secret_digest)"
+          test "$key" = "$(kubectl exec "$server" -- sha256sum /data/.fernet_key)"
+          kubectl exec "$server" -- grep -qx before-upgrade /data/marker
+
+          helm uninstall club --wait
+          kubectl get pvc/cashpilot-club secret/cashpilot-club -o name
+
+      - name: Check proxy trust and an existing Secret with and without an encryption key
+        run: |
+          # Reuse the retained Secret, with a fresh claim for each install.
+          helm install internal charts/cashpilot --set existingSecret=cashpilot-club --wait
+          kubectl exec -i deployment/cashpilot-internal -- sh -eu <<'EOF'
+          test -z "${CASHPILOT_ENCRYPTION_KEY+x}"
+          test -s /data/.fernet_key
+          EOF
+          helm uninstall internal --wait
+
+          # Feed a disposable Fernet key directly to Kubernetes. Helm only sees the Secret name.
+          python3 -c 'import json, secrets; print(json.dumps({"stringData": {"CASHPILOT_ENCRYPTION_KEY": secrets.token_urlsafe(32) + "="}}))' |
+            kubectl patch secret cashpilot-club --type=merge --patch-file=/dev/stdin
+          helm install external charts/cashpilot --set existingSecret=cashpilot-club,trustedProxy=true --wait
+          server=deployment/cashpilot-external
+          test "$(kubectl exec "$server" -- printenv CASHPILOT_TRUSTED_PROXY)" = true
+          kubectl get "$server" -o json | jq -e '
+            [.spec.template.spec.containers[0].env[] | select(.name == "CASHPILOT_ENCRYPTION_KEY")] ==
+            [{name:"CASHPILOT_ENCRYPTION_KEY", valueFrom:{secretKeyRef:{
+              name:"cashpilot-club", key:"CASHPILOT_ENCRYPTION_KEY", optional:true
+            }}}]'
+          kubectl exec -i "$server" -- sh -eu <<'EOF'
+          test -n "$CASHPILOT_ENCRYPTION_KEY"
+          test ! -e /data/.fernet_key
+          EOF
+          helm uninstall external --wait
