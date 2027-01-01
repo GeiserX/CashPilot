@@ -1008,7 +1008,7 @@ async fn the_real_binary_is_healthy_in_every_state_and_logs_its_id_but_no_key() 
     };
     assert_eq!(probe(port), Some(1));
 
-    // A 4.0 worker that has a key of its own: joined, and not paired yet.
+    // A new worker joins over the fleet port and is paired from the start.
     let process = start();
     until("the worker must join and pair", async || {
         dir.path().join(UI_PIN_FILE).exists()
@@ -1106,4 +1106,225 @@ async fn a_refused_pairing_never_costs_a_worker_its_key() {
     server.pair(&new_id).await;
     assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
     assert!(link::is_pinned(&worker.state));
+}
+
+/// The released binaries of 4.0.5, built from its tag: `OLD_BIN` is the folder that holds them.
+fn old_binary(name: &str) -> Command {
+    let dir = std::env::var("OLD_BIN").expect("set OLD_BIN to a folder with the 4.0.5 binaries");
+    Command::new(Path::new(&dir).join(name))
+}
+
+/// Run `command` as a server or worker on `port`, with its output added to `log`.
+fn run(mut command: Command, port: u16, log: &Path) -> Process {
+    let out = fs::File::options()
+        .create(true)
+        .append(true)
+        .open(log)
+        .unwrap();
+    Process(
+        command
+            .args(["serve", "--host", "0.0.0.0", "--port", &port.to_string()])
+            .stdout(Stdio::from(out.try_clone().unwrap()))
+            .stderr(out)
+            .spawn()
+            .unwrap(),
+    )
+}
+
+/// The same settings for the 4.0.5 worker.
+fn old_worker(dir: &Path, server: &Server, docker: SocketAddr, port: u16) -> Command {
+    let mut old = old_binary("cashpilot-worker");
+    old.env_clear();
+    for (name, value) in command(dir, server, docker, port).get_envs() {
+        old.env(name, value.unwrap());
+    }
+    old
+}
+
+/// What a command of the server gets on port 8081 over plain HTTP, with the worker's own key.
+async fn plain_command(dir: &Path, port: u16) -> Option<u16> {
+    let key = fs::read_to_string(dir.join(".worker_key")).ok()?;
+    let answer = plain_client()
+        .get(format!("http://127.0.0.1:{port}/api/status"))
+        .bearer_auth(key.trim())
+        .send()
+        .await
+        .ok()?;
+    Some(answer.status().as_u16())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the 4.0.5 binaries in OLD_BIN"]
+async fn a_4_0_5_worker_with_this_server() {
+    let server = Server::new().await;
+    let (docker, changes) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (port, log) = (free_port(), dir.path().join("log"));
+    let beats = || server.plain_beats.load(Ordering::SeqCst);
+
+    // It joins and takes commands as before, and does not know the new settings.
+    let old = run(old_worker(dir.path(), &server, docker, port), port, &log);
+    until("the 4.0.5 worker must join", async || beats() >= 2).await;
+    let row = server.worker().await;
+    assert_eq!(
+        (&row["status"], &row["link"]["state"]),
+        (&json!("online"), &json!("legacy"))
+    );
+    until("its server must reach it", async || {
+        server.ask("/api/status").await.is_ok()
+    })
+    .await;
+    drop(old);
+    let key = fs::read_to_string(dir.path().join(".worker_key")).unwrap();
+
+    // The owner updates it to this version and pairs it.
+    let new = run(command(dir.path(), &server, docker, port), port, &log);
+    until("the updated worker must ask to be paired", async || {
+        server.worker().await["link"]["state"] == "waiting"
+    })
+    .await;
+    drop(new);
+    server
+        .pair(&load_identity(dir.path()).unwrap().endpoint_id())
+        .await;
+    let new = run(command(dir.path(), &server, docker, port), port, &log);
+    until("it must be paired", async || {
+        dir.path().join(UI_PIN_FILE).exists()
+    })
+    .await;
+    assert!(server.ask("/api/status").await.is_ok());
+    drop(new);
+
+    // Only the worker goes back to 4.0.5: refused, and it keeps its key.
+    let before = beats();
+    let old = run(old_worker(dir.path(), &server, docker, port), port, &log);
+    until("it must report over plain HTTP", async || beats() > before).await;
+    until("the page must say so", async || {
+        server.worker().await["link"]["state"] == "plain_again"
+    })
+    .await;
+    assert!(server.ask("/api/status").await.is_err());
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".worker_key")).unwrap(),
+        key
+    );
+    drop(old);
+    // Back to Legacy is the way out, with no file to edit.
+    server.post("unpair", Value::Null).await;
+    let _old = run(old_worker(dir.path(), &server, docker, port), port, &log);
+    until("it must work as before", async || {
+        server.worker().await["link"]["state"] == "legacy"
+            && server.ask("/api/status").await.is_ok()
+    })
+    .await;
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".worker_key")).unwrap(),
+        key
+    );
+    assert_eq!(changes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs the 4.0.5 binaries in OLD_BIN"]
+async fn this_worker_with_a_4_0_5_server() {
+    const ADMIN: &str = "old-server-admin-key-0123456789";
+    let (docker, changes) = docker().await;
+    let home = tempfile::tempdir().unwrap();
+    let (ui_port, fleet_port) = (free_port(), free_port());
+    let mut old = old_binary("cashpilot-server");
+    old.env_clear()
+        .env("CASHPILOT_DATA_DIR", home.path())
+        .env("CASHPILOT_FLEET_DIR", home.path())
+        .env("CASHPILOT_ADMIN_API_KEY", ADMIN)
+        .env("CASHPILOT_API_KEY", SHARED)
+        .env("CASHPILOT_FLEET_PORT", fleet_port.to_string());
+    let _server = run(old, ui_port, &home.path().join("log"));
+    let plain_url = format!("http://127.0.0.1:{ui_port}");
+    let workers = async || -> Value {
+        let answer = plain_client()
+            .get(format!("{plain_url}/api/workers"))
+            .bearer_auth(ADMIN)
+            .send()
+            .await;
+        match answer {
+            Ok(answer) => answer.json().await.unwrap_or(Value::Null),
+            Err(_) => Value::Null,
+        }
+    };
+    until("the 4.0.5 server must start", async || {
+        workers().await.is_array()
+    })
+    .await;
+    let server_id = load_identity(home.path()).unwrap().endpoint_id();
+
+    let dir = tempfile::tempdir().unwrap();
+    let (port, log) = (free_port(), dir.path().join("log"));
+    let worker = |pinned: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_cashpilot-worker"));
+        command
+            .env_clear()
+            .env("CASHPILOT_DATA_DIR", dir.path())
+            .env("CASHPILOT_FLEET_DIR", dir.path())
+            .env("CASHPILOT_WORKER_NAME", "box-1")
+            .env(
+                "CASHPILOT_WORKER_URL",
+                format!("http://{}:{port}", lan_ip()),
+            )
+            .env("CASHPILOT_EGRESS_DETECT", "off")
+            .env("CASHPILOT_UI_URL", &plain_url)
+            .env("CASHPILOT_API_KEY", SHARED)
+            .env("DOCKER_HOST", format!("tcp://{docker}"));
+        if pinned {
+            command.env("CASHPILOT_UI_KEY", &server_id).env(
+                "CASHPILOT_UI_FLEET_URL",
+                format!("https://127.0.0.1:{fleet_port}"),
+            );
+        }
+        run(command, port, &log)
+    };
+    // The time of the last report the old server took, in its own words.
+    let reported = async || workers().await[0]["last_heartbeat"].clone();
+
+    // Without the new settings it is a 4.0 worker.
+    let process = worker(false);
+    until("it must join the 4.0.5 server", async || {
+        workers().await[0]["enrollment"] != "pending" && reported().await.is_string()
+    })
+    .await;
+    assert_eq!(plain_command(dir.path(), port).await, Some(200));
+    drop(process);
+
+    // With them it reports to the old fleet port, which knows no pairing: it stays unpaired and
+    // takes the plain commands of that server.
+    let last = reported().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let process = worker(true);
+    until("it must report", async || reported().await != last).await;
+    assert!(!dir.path().join(UI_PIN_FILE).exists());
+    assert_eq!(plain_command(dir.path(), port).await, Some(200));
+    drop(process);
+
+    // It was paired, and only the server went back to 4.0.5: it reports over the fleet port, and
+    // refuses plain commands until somebody runs `unpair`. Its log says so.
+    fs::write(dir.path().join(UI_PIN_FILE), &server_id).unwrap();
+    let last = reported().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let _process = worker(true);
+    until("the paired worker must report", async || {
+        reported().await != last
+    })
+    .await;
+    assert_eq!(plain_command(dir.path(), port).await, Some(426));
+    until("its log must name the way out", async || {
+        fs::read_to_string(&log)
+            .unwrap()
+            .contains("cashpilot unpair")
+    })
+    .await;
+    assert!(link::unpair(dir.path()).unwrap());
+    until("it must take plain commands again", async || {
+        plain_command(dir.path(), port).await == Some(200)
+    })
+    .await;
+    assert_eq!(changes.load(Ordering::SeqCst), 0);
 }
