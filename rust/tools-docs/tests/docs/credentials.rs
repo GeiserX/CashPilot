@@ -33,12 +33,17 @@ fn stated(text: &str) -> Vec<&str> {
         .filter(|line| !ABOUT.is_match(line) && !VARIABLE.is_match(line))
         .filter(|line| {
             ASSIGNMENT.captures_iter(line).any(|found| {
+                // Without quotes, `name(` and `path::` are code that gets a value.
+                let called = found.get(5).is_some_and(|value| {
+                    let after = &line[value.end()..];
+                    after.starts_with('(') || after.starts_with("::")
+                });
                 let value = (2..=5)
                     .find_map(|i| found.get(i))
                     .expect("a value")
                     .as_str();
                 let name = found[1].to_lowercase().replace(['_', '-'], "");
-                value.to_lowercase() != name && looks_like_a_secret(value)
+                !called && value.to_lowercase() != name && looks_like_a_secret(value)
             })
         })
         .collect()
@@ -85,6 +90,10 @@ fn the_check_finds_a_credential_that_a_person_wrote_down() {
         ("password = '", "hunter2-abcdef", "'"),
         ("api_key: `", "made-up-0123456789", "`"),
         ("auth_token is ", "aaaa-bbbb-cccc-dddd", ""),
+        // A value where code often has a call.
+        ("let secret = ", "made-up-0123456789", ";"),
+        ("let secret = \"", "made-up-0123456789", "\"::to_owned(x);"),
+        ("password: ", "made-up-0123456789", " (the old one)"),
     ] {
         let line = format!("{before}{value}{after}");
         let page = format!("{}\n{line}\n", read("SECURITY.md"));
@@ -102,6 +111,8 @@ fn the_check_lets_a_line_about_a_credential_through() {
         "| `CASHPILOT_ADMIN_API_KEY` | unset | Bearer auth. |",
         "the password is not recorded here",
         "MODE_PASSPHRASE = \"passphrase\"",
+        "let secret = cashpilot_store_server::is_secret_config_key(&key);",
+        "let secret = read_the_stored_one(&key);",
     ] {
         assert_eq!(stated(line), [""; 0]);
     }
