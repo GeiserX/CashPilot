@@ -1,5 +1,5 @@
 ---
-source_hash: 282d0fd5cfb5
+source_hash: d36c9b4170be
 ---
 # Câu hỏi thường gặp { #faq }
 
@@ -96,7 +96,7 @@ Sau khi khởi động lại, mọi trình duyệt đều bị đăng xuất, v�
 
 Khóa mới chấm dứt các cookie giả mạo, nhưng không xóa được những gì kẻ tấn công đã làm khi còn ở bên trong. Thêm hai bước nữa:
 
-1. Chạy `docker exec cashpilot-ui python -m app.users list`. Bảng điều khiển không có màn hình nào để xóa tài khoản. Với mỗi tài khoản bạn không nhận ra, hãy chạy `docker exec cashpilot-ui python -m app.users reset-password -- NAME` với tên người dùng của tài khoản đó thay cho `NAME`, để mật khẩu của nó không còn dùng được và các phiên đang mở của nó kết thúc ngay. Với các phiên bản trước 4.0.5, hãy chạy `docker restart cashpilot-ui` sau khi đặt lại để kết thúc các phiên. Để xóa luôn tài khoản, hãy đặt `CASHPILOT_ADMIN_API_KEY` trên máy chủ ([Cấu hình](configuration.md#the-api-schema) hướng dẫn cách dùng) và chạy `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, với số ở cột `ID` của danh sách thay cho `ID`. Nếu bạn mở bảng điều khiển ở địa chỉ hoặc cổng khác, hãy dùng địa chỉ và cổng đó thay cho `localhost:8080`.
+1. Chạy `docker exec cashpilot-ui python -m app.users list`. Bảng điều khiển không có màn hình nào để xóa tài khoản. Với mỗi tài khoản bạn không nhận ra, hãy chạy `docker exec cashpilot-ui python -m app.users reset-password -- NAME` với tên người dùng của tài khoản đó thay cho `NAME`, để mật khẩu của nó không còn dùng được và các phiên đang mở của nó kết thúc ngay. Với các phiên bản trước 4.0.5, hãy chạy `docker restart cashpilot-ui` sau khi đặt lại để kết thúc các phiên. Để xóa luôn tài khoản, hãy đặt `CASHPILOT_ADMIN_API_KEY` trên máy chủ ([Cấu hình](configuration.md#the-api-schema) hướng dẫn cách dùng) và chạy `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, với số ở cột `ID` của danh sách thay cho `ID`. Hãy chạy lệnh này trên máy tính đang chạy bảng điều khiển, với cổng của bạn nếu bạn đã đổi cổng. Từ máy tính khác, hãy thay `http://localhost:8080` bằng địa chỉ `https://` đầy đủ của bảng điều khiển, kèm tiền tố đường dẫn nếu có. Không gửi khóa qua mạng bằng `http://` không mã hóa.
 2. Nếu bản sao bị mất chứa toàn bộ `/data`, hãy đổi mật khẩu các tài khoản nhà cung cấp của bạn. `.fernet_key` và `cashpilot.db` cùng nhau giải mã được mọi thông tin đăng nhập đã lưu.
 
 Nếu sau này bạn khôi phục một bản sao lưu được tạo trước khi thay khóa, hãy bỏ `.secret_key` của nó ra ([Sao lưu và khôi phục](backup-restore.md#restore)), hoặc thay khóa và khởi động lại một lần nữa. Nếu không, khóa cũ sẽ quay lại. Cơ sở dữ liệu được khôi phục cũng mang lại các tài khoản và mật khẩu mà nó chứa, nên hãy lặp lại việc kiểm tra tài khoản và mọi lần đặt lại mật khẩu.

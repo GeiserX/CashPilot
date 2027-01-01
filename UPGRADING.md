@@ -192,7 +192,24 @@ A standalone Desktop needs no server.
 2. Record the image versions and the data mounts on each host. Save the old
    Compose files, overrides, `.env`, proxy configuration and any external key
    files in a private folder outside the installation. Keep your original
-   project name and install directory.
+   project name and install directory. In the folder that holds the Compose
+   file, this block copies the Compose files and `.env` into a new folder in
+   your home folder:
+
+   ```sh
+   ( umask 077
+   [ -f docker-compose.yml ] || [ -f docker-compose.fleet.yml ] || [ -f docker-compose.worker.yml ] || { echo "No Compose file here. Go to the folder that holds it first." >&2; exit 1; }
+   dir="$HOME/cashpilot-settings-$(date +%Y%m%d-%H%M%S)"
+   mkdir "$dir" || exit 1
+   for file in docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml docker-compose.override.yml .env; do
+     [ ! -f "$file" ] || { cp "$file" "$dir/$file" && chmod 600 "$dir/$file"; } || exit 1
+   done
+   echo "Saved in $dir" && ls -la "$dir" )
+   ```
+
+   `.env` can hold your keys, so every copied file has mode 600 and only you
+   can open the folder. Copy the proxy configuration, external key files and
+   Compose files with other names into it yourself.
 3. While 3.7 is still running, [back up and verify the database and keys](https://geiserx.github.io/CashPilot/backup-restore/).
    Only the verification step needs Python. Use the 3.7 dashboard image
    for that check.
@@ -442,7 +459,13 @@ open it once, and then install 4.0.0.
 
 ### Go back to an earlier 4.0 release
 
-All 4.0 releases up to 4.0.4 use the same database schema. So you can go back from one to another without restoring the `pre-4.0.0` backup, and you keep your readings and settings.
+Every 4.0 release can use a database with schema version 23. While your database has that version, you can go back from one 4.0 release to another without restoring the `pre-4.0.0` backup, and you keep your readings and settings. To see the version, run this while the dashboard runs:
+
+```sh
+docker exec cashpilot-ui od -An -tu1 -j60 -N4 /data/cashpilot.db
+```
+
+It prints four numbers, and the last one is the schema version. If it is higher than 23, do not go back this way: an earlier release does not open a newer database.
 
 **Do not stay on 4.0.0, 4.0.1 or 4.0.2.** They do not have the security fix of [GHSA-f5p8-q848-wq89](https://github.com/GeiserX/CashPilot/security/advisories/GHSA-f5p8-q848-wq89). If you can, do not go below 4.0.3.
 

@@ -91,7 +91,7 @@ The goal is a fenced Secure VM on any Linux, macOS or Windows computer, with any
 
 - **macOS inside a VM** is allowed only on Apple computers, with at most two such VMs on each Mac. Apple also limits what they are used for ([Apple's licence, sections 2B and 2J](https://www.apple.com/legal/sla/docs/macOSGoldenGate.pdf)).
 - **Windows inside a VM** needs its own Windows licence, also on a PC that already has one ([Microsoft's licence, section 2](https://www.microsoft.com/content/dam/microsoft/usetm/documents/windows/11/oem-%28pre-installed%29/UseTerms_OEM_Windows_11_English.pdf)).
-- **Providers that forbid virtual machines** are never offered in one. [EarnApp](https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers) is an example.
+- **Providers that forbid virtual machines.** [EarnApp](https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers) is an example. CashPilotClub warns you before you deploy such a service, but it does not stop you. The provider can refuse to pay.
 
 ## Later, only if people ask
 
