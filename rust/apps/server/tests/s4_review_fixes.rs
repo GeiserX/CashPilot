@@ -277,7 +277,7 @@ async fn r00_read_routes_skip_one_corrupt_worker_row() {
     }
 }
 
-const NO_CHECK: &str = "CashPilotClub could not check whether every recorded deployment still runs. Reload the page to try again.";
+const NO_CHECK: &str = "CashPilot Club could not check whether every recorded deployment still runs. Reload the page to try again.";
 
 fn managed(store: &ServerStore, deployed_at: &str, spec: Option<&str>) {
     let blob = spec.map_or_else(String::new, |s| store.fernet().encrypt_value(s).unwrap());
@@ -334,7 +334,7 @@ async fn f01_forget_refuses_without_proof_of_absence() {
     assert_eq!(
         r.json(),
         detail(
-            "Box cannot read Docker right now, so CashPilotClub cannot tell whether honeygain runs there."
+            "Box cannot read Docker right now, so CashPilot Club cannot tell whether honeygain runs there."
         )
     );
     kept(&e.store);
@@ -451,7 +451,7 @@ async fn f01_forget_refuses_without_proof_of_absence() {
     assert_eq!(
         r.json(),
         detail(
-            "The worker has not confirmed yet. CashPilotClub asks it again with each of its heartbeats and drops the copy once it confirms."
+            "The worker has not confirmed yet. CashPilot Club asks it again with each of its heartbeats and drops the copy once it confirms."
         )
     );
     kept(&e.store);

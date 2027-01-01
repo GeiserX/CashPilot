@@ -281,7 +281,7 @@ async fn update() {
         call(&env, Method::POST, path, json!({})).await,
         (
             StatusCode::CONFLICT,
-            json!({"detail":"This server only announces new releases. In Settings, About and updates, set Updates from CashPilotClub to Allowed for it, then try again."})
+            json!({"detail":"This server only announces new releases. In Settings, About and updates, set Updates from CashPilot Club to Allowed for it, then try again."})
         )
     );
     env.store
@@ -1107,7 +1107,7 @@ async fn proxy_edit() {
         .await,
         (
             StatusCode::BAD_REQUEST,
-            json!({"detail":"The host or port changed, so type the password again, or tick Remove the stored password to save without that value. CashPilotClub never sends a stored secret to a server it was not entered for."})
+            json!({"detail":"The host or port changed, so type the password again, or tick Remove the stored password to save without that value. CashPilot Club never sends a stored secret to a server it was not entered for."})
         )
     );
     seen.empty();

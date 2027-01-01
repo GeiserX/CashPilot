@@ -65,6 +65,12 @@ pub struct Desired {
     pub rules: String,
     pub table: String,
     pub started_at: GoTime,
+    /// The softnet process that owns `port`: its pid and its start time. macOS
+    /// gives the names in `bridge` and `port` to the next VM once ours is off,
+    /// so they mean the Secure VM only while exactly this process runs. Go has
+    /// no such field; a record without it proves nothing.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub softnet_process: String,
 }
 
 /// proof.go:94 `Proven`.

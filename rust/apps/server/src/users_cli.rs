@@ -303,10 +303,12 @@ fn cmd_reset_password(
 
     let generated = new_random_password()?;
     let hashed = hash_password(&generated).map_err(|e| format!("failed to hash password: {e}"))?;
-    let now = now_unix_seconds();
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| format!("database transaction failed: {e}"))?;
+    // Read the clock after the wait for the write lock: a sign-in with the old password
+    // during that wait must also end.
+    let now = now_unix_seconds();
     tx.execute(
         "UPDATE users SET password = ?1, password_changed_at = ?2 WHERE id = ?3",
         rusqlite::params![hashed, now, target.id],
@@ -329,7 +331,7 @@ fn cmd_reset_password(
     );
     let _ = writeln!(
         stdout,
-        "Restart the UI container to sign out browsers that were logged in as {name}: {RESTART_HINT}"
+        "Every browser that was signed in as {name} is signed out."
     );
     Ok(())
 }

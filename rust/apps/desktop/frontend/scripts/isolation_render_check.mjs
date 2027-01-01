@@ -60,6 +60,35 @@ check("a fence check that failed before any mode is reported", unknownRow?.level
 check("it says the check failed, not the apply", !!unknownRow?.why.includes("could not check") && !unknownRow.why.includes("could not be applied"), unknownRow?.why);
 check("with isolation off a failed check says nothing", rows(fence({ mode: "", setting: "off", state: "failed", error: "x" })).length === 0);
 
+// Without a running Docker no check can work, so a failed one is no fault of the fence. The
+// Docker row says what is missing. The engine's reading decides, never the text of the error.
+const noFile = "No such file or directory (os error 2)";
+for (const [name, reason, words] of [
+  ["Docker is not installed", "not-installed", "Docker is not installed"],
+  ["Docker does not run", "not-running", "Docker is not running"],
+]) {
+  const runtime = { available: false, reason, nativeAvailable: false, message: `${words}.` };
+  // The mode is the last one that a check settled: none on a first start, "on" when Docker stopped later.
+  for (const mode of ["", "on"]) {
+    const isolation = fence({ mode, state: "failed", error: noFile });
+    const items = attentionItems({ ...base, runtime, isolation });
+    check(`${name}, last mode "${mode}": no fence row, only the row about Docker`, items.length === 1 && items[0].why.startsWith(`${words}.`) && items[0].actions.includes("Set up Docker"), JSON.stringify(items));
+    const native = attentionItems({ ...base, runtime: { ...runtime, nativeAvailable: true }, isolation });
+    check(`${name}, last mode "${mode}": no fence row where native services can still run`, !native.some((i) => i.tag.startsWith("Fence")), JSON.stringify(native));
+    const html = renderFenceStatusLine(isolation, runtime);
+    check(`${name}, last mode "${mode}": the line says that no container earner runs, and why`, html.includes(`No container earner runs now: ${words}`) && !html.includes("Needs attention"), html);
+  }
+}
+for (const [name, runtime] of [
+  ["Docker answers", runtimeOk],
+  ["the state of Docker is not known", { available: false, reason: "unreachable", nativeAvailable: false, message: "" }],
+]) {
+  for (const [mode, tag] of [["", "Fence unknown"], ["on", "Fence down"]]) {
+    const items = attentionItems({ ...base, runtime, isolation: fence({ mode, state: "failed", error: noFile }) });
+    check(`CONTROL: ${name}, last mode "${mode}": the ${tag} row stays`, items.some((i) => i.tag === tag && i.level === "fail"), JSON.stringify(items));
+  }
+}
+
 const hostile = rows(fence({ mode: "on", state: "failed", error: "<img src=x onerror=alert(1)>", outside: ["<script>"] }));
 const html = renderAttention(hostile, 0, 0);
 check("the error and names are escaped", !html.includes("<img src=x") && !html.includes("<script>"), html.slice(0, 300));

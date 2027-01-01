@@ -118,6 +118,9 @@ pub(crate) async fn restore_deploy(
         }
     }
 
+    if let Some(refusal) = worker.as_ref().and_then(|w| w.starting_refusal(locale)) {
+        return Err(fail(refusal));
+    }
     let worker_features = worker
         .as_ref()
         .map(WorkerRecord::features)

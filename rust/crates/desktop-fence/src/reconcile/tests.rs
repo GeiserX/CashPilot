@@ -1010,6 +1010,32 @@ async fn a_noted_stop_keeps_a_gated_earner_down_without_a_pass_of_the_hold() {
     }
 }
 
+/// Docker is not there at the start and comes later. The failed check does not stay: the next
+/// one, [`FENCE_RECHECK`] later at most, replaces its state and its error.
+#[tokio::test(start_paused = true)]
+async fn a_failed_check_is_replaced_once_docker_answers() {
+    let (f, io) = fixture("running");
+    let f = Arc::new(f);
+    let gone = "No such file or directory (os error 2)";
+    io.docker.fail_call("GET /containers/json", gone);
+    let jobs = Jobs::new(&f);
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn({
+        let (f, jobs, cancel) = (f.clone(), jobs.clone(), cancel.clone());
+        async move { run_fence(&*f, jobs, &Notify::new(), cancel).await }
+    });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let status = f.snapshot();
+    assert_eq!((&*status.state, &*status.error), ("failed", gone));
+
+    io.docker.fail.lock().unwrap().clear();
+    tokio::time::sleep(FENCE_RECHECK).await;
+    let status = f.snapshot();
+    assert_eq!((&*status.state, &*status.error), ("applied", ""));
+    cancel.cancel();
+    task.await.unwrap();
+}
+
 /// The decision is asked at the start itself: one that changes after the pass began counts.
 #[tokio::test]
 async fn the_direct_route_is_checked_right_before_each_start() {

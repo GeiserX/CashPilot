@@ -10,22 +10,25 @@
 import type { FenceStatus } from "../wails";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, t } from "./i18n.js";
-import { runtimeState, type RuntimeInput } from "./runtime_state.js";
+import { dockerIsOff, runtimeState, type RuntimeInput } from "./runtime_state.js";
 
 type EngineReading = Pick<RuntimeInput, "available" | "reason">;
 
 /** The fence's state in plain words, without the setting. */
 export function fenceStatusText(fence: FenceStatus, runtime: EngineReading): string {
   const { kind, label } = runtimeState(runtime);
+  const noEarner = () => t("fence_status.noEarner", { reason: kind === "not-running" ? t("fence_status.dockerNotRunning") : label });
   if (kind === "not-available") return label;
   if (kind === "unknown") return t("fence_status.unknown");
   const inside = (fence.inside || []).length;
   const outside = (fence.outside || []).length;
   const outsideNote = outside ? ` ${t("fence_status.outside", { n: outside })}` : "";
+  // Without Docker a check cannot work, so a failed one says nothing about the fence.
+  if (fence.state === "failed" && fence.mode !== "off" && fence.setting !== "off" && dockerIsOff(runtime)) return noEarner();
   // The status is the last check's, so it can still count earners that ran before
   // Docker stopped. None of them runs now.
   if (kind === "not-running" && (inside || outside) && (fence.mode === "on" || fence.mode === "legacy")) {
-    return t("fence_status.noEarner", { reason: t("fence_status.dockerNotRunning") });
+    return noEarner();
   }
   switch (fence.mode) {
     case "on":
@@ -44,10 +47,7 @@ export function fenceStatusText(fence: FenceStatus, runtime: EngineReading): str
   }
   // A cached fence check can say n/a even after Docker has started.
   if (fence.state === "failed") return t("fence_status.failed");
-  if (fence.state === "n/a" && kind !== "ready") {
-    const reason = kind === "not-running" ? t("fence_status.dockerNotRunning") : label;
-    return t("fence_status.noEarner", { reason });
-  }
+  if (fence.state === "n/a" && kind !== "ready") return noEarner();
   return t("fence_status.notChecked");
 }
 

@@ -246,7 +246,7 @@ async fn onboarding_renders_guided_steps_and_all_referral_links_and_codes() {
         "id=\"step-4\"",
         "id=\"setup_token\"",
         "Setup token to create the owner account",
-        "CashPilotClub",
+        "CashPilot Club",
     ] {
         assert!(html.contains(marker), "missing expected marker: {marker}");
     }
@@ -459,8 +459,8 @@ async fn fleet_economics_attributes_live_earnings_normalizes_euro_symbol_and_nam
         machines[1]["summary"]
             .as_str()
             .unwrap()
-            .contains("CashPilotClub"),
-        "offline machine summary must say CashPilotClub: {}",
+            .contains("CashPilot Club"),
+        "offline machine summary must say CashPilot Club: {}",
         machines[1]["summary"]
     );
 
@@ -517,8 +517,8 @@ async fn register_page_uses_styled_translated_auth_template_with_brand_name() {
     .unwrap();
     assert!(html.contains("<html lang=\"es\""), "missing Spanish lang");
     assert!(
-        html.contains("CashPilotClub"),
-        "missing CashPilotClub brand"
+        html.contains("CashPilot Club"),
+        "missing CashPilot Club brand"
     );
     assert!(
         !html.contains("— CashPilot</title>"),

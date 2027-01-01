@@ -33,6 +33,8 @@ def _clean():
 
 
 def _response(payload, status=200):
+    if isinstance(payload, dict) and "tag_name" in payload and "html_url" not in payload and "url" not in payload:
+        payload = {"html_url": "https://github.com/GeiserX/CashPilot/releases/tag/test", **payload}
     request = httpx.Request("GET", update_check.LATEST_URL)
     return httpx.Response(status, json=payload, request=request)
 
