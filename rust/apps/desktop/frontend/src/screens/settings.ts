@@ -38,6 +38,9 @@ let modeLeft: LeaveResult | null = null;
 // Moves on with every Settings draw, so an answer that arrives after the user left
 // Settings, or after a newer draw began, is dropped instead of drawn over the page.
 const settingsReads = new Reads("settings");
+const backgroundReads = new Reads("settings");
+let background: BackgroundStatus | null = null;
+let backgroundError = "";
 const restoreReads = new Reads("settings");
 const imageReads = new Reads("settings");
 // What is stored for the IP checks: undefined before the first read, null when unknown.
@@ -50,6 +53,7 @@ let noteOf = visit;
 
 export async function renderSettings(current: AppState) {
   const counts = settingsReads.begin();
+  backgroundReads.end();
   let settings: SettingsState;
   try {
     settings = await GetSettingsState();
@@ -64,13 +68,8 @@ export async function renderSettings(current: AppState) {
   // Background-helper state is derived live from the OS (not a stored preference):
   // installed = a login agent is registered, running = the service manager reports it
   // alive. Reject only if the app isn't ready yet, in which case the toggle is disabled.
-  let background: BackgroundStatus | null = null;
-  let backgroundError = "";
-  try {
-    background = await BackgroundHelperStatus();
-  } catch (error) {
-    backgroundError = String(error);
-  }
+  await readBackground();
+  if (!counts()) return;
   // A restore that did not finish holds its service; the card lists it. An error
   // reading the list is shown, never read as "none". A command that this version does
   // not have leaves just the link to the backup guide.
@@ -545,14 +544,16 @@ function wireBackground(page: ParentNode) {
   page.querySelector<HTMLInputElement>("#bg-helper-toggle")?.addEventListener("change", toggleBackgroundHelper);
 }
 
-// Read the actual OS state again without rebuilding the settings above the switch.
-const backgroundReads = new Reads("settings");
-function refreshBackground() {
-  const show = (status: BackgroundStatus | null, error = "") => {
+// A page draw and a switch change can overlap. Both use the latest OS status.
+function readBackground(redrawCard = false) {
+  const keep = (status: BackgroundStatus | null, error = "") => {
+    background = status;
+    backgroundError = error;
+    if (!redrawCard) return;
     const card = document.getElementById("background-card");
     if (card) draw(card, renderBackgroundCard(status, error, notReady(state, "backgroundHelper")), wireBackground);
   };
-  return backgroundReads.read(BackgroundHelperStatus, show, (error) => show(null, String(error)));
+  return backgroundReads.read(BackgroundHelperStatus, keep, (error) => keep(null, String(error)));
 }
 
 function toggleBackgroundHelper(event: Event) {
@@ -561,10 +562,10 @@ function toggleBackgroundHelper(event: Event) {
   backgroundReads.end();
   void send("#background-card", enable ? InstallBackgroundHelper : RemoveBackgroundHelper, () => {
     showInfoToast({scope: "background", message: enable ? t("main.background.turnedOn") : t("main.background.turnedOff")});
-    return refreshBackground();
+    return readBackground(true);
   }, (error) => {
     input.checked = !enable;
     showErrorToast({scope: "background", error: String(error)});
-    return refreshBackground();
+    return readBackground(true);
   }, { readAgain: BackgroundHelperStatus });
 }

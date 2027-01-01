@@ -206,16 +206,19 @@ export cap: restore those with the command line steps.
 
 ## Restore a backup from the command line
 
-### Desktop 4.0.5
+### Desktop 4.0
 
 You can use the steps below to restore a Desktop 2.x `.cpbackup` to Docker.
 For Mysterium, restore into an empty `mysterium-data` volume before you deploy it.
-Run `docker context ls`, then check that `docker --context NAME ps -a` lists the
-same containers you see in Desktop.
-Once you identify the engine, replace `docker` with `docker --context NAME`
-in each command below, using that context's name.
-Desktop 4.0.5 cannot create or restore these files in the app.
-Back up native services and [Desktop's own data folder](https://github.com/GeiserX/CashPilot/blob/v4.0.5/UPGRADING.md#cashpilotclub-desktop-moves-into-this-release)
+
+Open **Settings > Runtime > Show runtime** and look for **Docker context**,
+even if you have no containers yet. Use that name with `docker --context NAME`
+in place of `docker` below. If Podman or `DOCKER_HOST` leaves the context blank,
+use `docker --host HOST` with Desktop's socket or address.
+Stop if you cannot confirm the engine.
+
+Desktop 4.0 cannot create or restore these files in the app.
+Back up native services and [Desktop's own data folder](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#cashpilotclub-desktop-moves-into-this-release)
 separately.
 
 ### Open the file and restore the service
