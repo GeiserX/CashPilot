@@ -92,7 +92,7 @@ fn compare(path: &str, actual: &Value, expected: &Value) {
 
 // Keep object order and JSON types. Encode floats by their IEEE bits because
 // serializers disagree on exponent padding and when to switch to scientific notation.
-fn fingerprint(value: &Value) -> String {
+fn fingerprint(value: &Value) -> [u8; 32] {
     fn normalize(value: &mut Value) {
         match value {
             Value::Number(n) if n.is_f64() => {
@@ -105,7 +105,7 @@ fn fingerprint(value: &Value) -> String {
     }
     let mut record = value.clone();
     normalize(&mut record);
-    format!("{:x}", Sha256::digest(serde_json::to_vec(&record).unwrap()))
+    Sha256::digest(serde_json::to_vec(&record).unwrap()).into()
 }
 
 #[test]
@@ -125,9 +125,15 @@ fn python_parity() {
     )
     .join("services");
     assert!(root.is_dir(), "missing 4.0.7 services");
-    let mut reference = include_str!("catalog-407.sha256").lines();
+    let hashes = include_bytes!("catalog-407.sha256.bin");
+    assert_eq!(hashes.len(), 1787 * 32);
+    let mut reference = hashes.chunks_exact(32);
     let mut check = |name: &str, actual: &Value| {
-        assert_eq!(fingerprint(actual), reference.next().unwrap(), "{name}");
+        assert_eq!(
+            fingerprint(actual).as_slice(),
+            reference.next().unwrap(),
+            "{name}"
+        );
     };
     let catalog = Catalog::load(&root).unwrap();
     assert_eq!(catalog.diagnostics(), []);

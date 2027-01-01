@@ -34,8 +34,8 @@ The crate does not handle deployments, runtime secrets or process signals.
 For the full catalog check set `CASHPILOT_407_ASSETS` to a checkout of 93dda27bb
 and run `cargo test -p cashpilot-catalog --test parity python_parity -- --ignored`.
 
-The 1,787 lines in `tests/catalog-407.sha256` follow the record order of
+The 1,787 SHA-256 digests in `tests/catalog-407.sha256.bin` follow the order of
 `tests/reference.py` at that revision. They cover slugs, visibility, categories,
 English strings, 81 services and grades, the locale list and 1,620 localized
-views. Each line hashes one compact UTF-8 JSON record with field order intact.
+views. Each 32-byte digest covers one compact UTF-8 JSON record with field order intact.
 The test encodes floating-point values by their exact bits before hashing.
