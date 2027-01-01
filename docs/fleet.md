@@ -315,7 +315,7 @@ sides need by definition.
 
     Merging the two into one volume is the obvious simplification when tidying a
     compose file, it looks harmless, and it silently removes the boundary.
-    `tests/test_beads_batch_69.py` fails if anyone does, including if the UI
+    `rust/tools-docs/tests/docs/compose.rs` fails if anyone does, including if the UI
     ever gains the Docker socket, which is the premise the whole argument rests
     on.
 

@@ -2919,6 +2919,8 @@ name = "cashpilot-tools-docs"
 version = "4.0.1"
 dependencies = [
  "regex",
+ "serde_json",
+ "serde_norway",
  "toml",
 ]
 

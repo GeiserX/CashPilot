@@ -9,3 +9,7 @@ publish.workspace = true
 [dependencies]
 regex = "1"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+[dev-dependencies]
+serde_json = "1"
+serde_norway = "0.9"
