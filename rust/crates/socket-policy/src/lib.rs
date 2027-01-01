@@ -45,6 +45,24 @@ pub const TUNNEL_TRIPPED_COMMAND: &[&str] = &["test", "-e", "/run/tripped"];
 /// `timeout` ends a stuck one, so it never stays behind.
 pub const TUNNEL_PROBE_COMMAND: &[&str] = &["timeout", "45", "cp-probe"];
 
+/// The only folder the worker writes into a container. A browser container gets its policy
+/// file here.
+pub const WRITE_DIR: &str = "/run/cashpilot-secret";
+/// Connects a viewer to the display of a browser container, framed by
+/// `cashpilot-viewer-frames`. No policy allows it yet.
+pub const BROWSER_VIEWER_COMMAND: &[&str] = &["/usr/local/bin/cashpilot-vnc-stdio"];
+/// The seccomp profile of a browser container: the browser's own sandbox needs `clone`,
+/// `unshare`, `setns` and `chroot`. No policy allows it yet.
+///
+/// The rest is Docker's own default of moby `docker-v29.10.2`, which for example refuses the
+/// VSOCK and kernel crypto (AF_ALG) sockets. `tests/browser_seccomp.rs` compares the two and
+/// holds the whole list of differences. Take a newer Docker default in both files together.
+///
+/// The proxy compares a profile byte for byte, so the worker sends this exact string after
+/// `seccomp=`, and the policy lists it in single quotes. The proxy does not tie it to an
+/// image: the worker must refuse it for every other container.
+pub const BROWSER_SECCOMP_PROFILE: &str = include_str!("browser-seccomp.json");
+
 const CHAIN_READ: &str = r#"T=""; command -v timeout >/dev/null 2>&1 && T="timeout 5"; $T iptables-nft -t nat -S {chain} 2>/dev/null; if grep -qx nat /proc/net/ip_tables_names 2>/dev/null; then $T iptables-legacy -t nat -S {chain} 2>/dev/null; $T iptables -t nat -S {chain} 2>/dev/null; else case "$($T iptables -V 2>/dev/null)" in *nf_tables*) $T iptables -t nat -S {chain} 2>/dev/null;; esac; fi"#;
 
 const ALLOWED_CALLS: &[(&str, &str)] = &[
@@ -372,7 +390,7 @@ request_body:
   container_archive:
     # The only folder the worker writes into a container: the tunnel
     # sidecar's proxy settings.
-    allowed_paths: [/run/cashpilot-secret]
+    allowed_paths: [{WRITE_DIR}]
     allow_setid: false
     allow_device_nodes: false
     allow_escaping_links: false
