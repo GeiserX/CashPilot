@@ -1822,6 +1822,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-docker-peer"
+version = "4.0.1"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "cashpilot-domain-replay"
 version = "4.0.1"
 dependencies = [
