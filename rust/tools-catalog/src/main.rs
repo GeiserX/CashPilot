@@ -69,10 +69,41 @@ fn root() -> PathBuf {
         .unwrap()
         .to_path_buf()
 }
+const COMMANDS: &[(&str, &str)] = &[
+    (
+        "check-catalog-intake",
+        "[--services DIR] [--guides DIR] [--baseline FILE] [--base REF]",
+    ),
+    ("validate-catalog", ""),
+    ("check-guides", ""),
+    ("referral-check", "[--strict] [--services-dir DIR]"),
+    ("generate-readme-tables", "[--check]"),
+    ("generate-ratings-page", "[--check]"),
+    ("sync-docs-nav", "[--check]"),
+    ("new-service", "CATEGORY SLUG --name NAME [--image IMAGE]"),
+    ("new-service-stub", "SLUG [--force]"),
+];
+
 fn run(args: Vec<String>, code: &mut u8) -> Result<bool> {
     let Some((cmd, rest)) = args.split_first() else {
         bail!("Usage: {RUN} COMMAND [OPTIONS]")
     };
+    let help = |arg: &String| matches!(arg.as_str(), "-h" | "--help");
+    if help(cmd) {
+        println!("Usage: {RUN} COMMAND [OPTIONS]");
+        for (name, options) in COMMANDS {
+            println!("  {name} {options}");
+        }
+        return Ok(true);
+    }
+    if rest.iter().any(help) {
+        let (_, options) = COMMANDS
+            .iter()
+            .find(|(name, _)| *name == cmd.as_str())
+            .with_context(|| format!("unknown command {cmd}"))?;
+        println!("Usage: {RUN} {cmd} {options}");
+        return Ok(true);
+    }
     let mut args = rest.to_vec();
     let root = root();
     match cmd.as_str() {

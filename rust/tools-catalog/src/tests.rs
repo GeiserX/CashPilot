@@ -10,6 +10,21 @@ fn service(slug: &str) -> Value {
 }
 
 #[test]
+fn help_does_not_run_the_command() -> Result<()> {
+    for flag in ["-h", "--help"] {
+        assert!(run(vec![flag.into()], &mut 2)?);
+        for &(cmd, _) in COMMANDS {
+            assert!(run(vec![cmd.into(), flag.into()], &mut 2)?, "{cmd}");
+        }
+        assert!(run(vec!["unknown".into(), flag.into()], &mut 2).is_err());
+    }
+    let mut code = 2;
+    assert!(run(vec!["new-service".into(), "--force".into()], &mut code).is_err());
+    assert_eq!(code, 2);
+    Ok(())
+}
+
+#[test]
 fn shipped_catalog_and_generated_files_match() -> Result<()> {
     for cmd in [
         "validate-catalog",
