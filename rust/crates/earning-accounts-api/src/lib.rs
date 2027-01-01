@@ -242,6 +242,38 @@ fn compute_state_digest(
         ctx.update(val.to_string().as_bytes());
     }
 
+    let has_payouts: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'payouts')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if has_payouts {
+        let mut p_stmt = conn
+            .prepare(
+                "SELECT id, amount, COALESCE(currency, 'USD'), COALESCE(confirmed, 0), \
+                        COALESCE(detected_at, '') \
+                 FROM payouts WHERE platform=?1 ORDER BY id",
+            )
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let p_rows = p_stmt
+            .query_map([&platform], |r| {
+                Ok(json!([
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, f64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, String>(4)?,
+                ]))
+            })
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        for row in p_rows {
+            let val = row.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            ctx.update(val.to_string().as_bytes());
+        }
+    }
+
     Ok(StateDigest {
         platform,
         sorted_ids: unique,
@@ -250,336 +282,201 @@ fn compute_state_digest(
     })
 }
 
-fn usd_rate(currency: &str, raw: Option<f64>) -> Option<f64> {
-    if currency == "USD" {
-        return Some(1.0);
-    }
-    raw.filter(|v| v.is_finite() && *v > 0.0)
+fn format_day(day: cashpilot_earnings::Day) -> Option<String> {
+    chrono::DateTime::from_timestamp(day.checked_mul(86_400)?, 0)
+        .map(|dt| dt.format("%Y-%m-%d").to_string())
 }
 
-fn is_a_pricing_gap(currency: &str) -> bool {
-    !matches!(currency, "GRASS")
-}
-
-/// Exact port of `app/earning_accounts.py:readings`.
-fn readings_sql(balances: bool, current: bool, preview: bool, platform: bool) -> String {
-    let day = if current { "date('now')" } else { "e.date" };
-    let mut rules = "SELECT stream,effective,canonical FROM account_rules".to_owned();
-    if preview {
-        rules.push_str(
-            " WHERE effective < :effective OR stream NOT IN (SELECT value FROM json_each(:ids)) \
-             UNION ALL SELECT value,:effective,:canonical FROM json_each(:ids)",
-        );
-    }
-    let fallback = if balances {
-        "CASE WHEN e.account_id='' THEN 'legacy' ELSE a.id END"
-    } else {
-        "a.id"
-    };
-    let partition = if current {
-        "platform, series"
-    } else {
-        "platform, series, date"
-    };
-    let mut where_parts: Vec<&str> = Vec::new();
-    if platform {
-        where_parts.push("e.platform=:platform");
-    }
-    let tagged = if current {
-        let plat_filter = if platform {
-            "AND platform=:platform"
+fn convert_figures(figures: &cashpilot_earnings::Figures, platform: &str) -> Figures {
+    Figures {
+        balances: figures.balances.clone(),
+        accrued_usd: figures.accrued_usd.unwrap_or(0.0),
+        unpriced: if figures.unpriced {
+            vec![platform.to_owned()]
         } else {
-            ""
-        };
-        where_parts.push("a.retired=0");
-        where_parts.push("(e.account_id<>'' OR t.latest_tagged IS NULL OR e.date>t.latest_tagged)");
-        format!(
-            "LEFT JOIN ( \
-                 SELECT platform,source,MAX(date) AS latest_tagged \
-                 FROM earnings WHERE account_id<>'' {plat_filter} \
-                 GROUP BY platform, source \
-             ) t ON t.platform=e.platform AND t.source=e.source"
-        )
-    } else {
-        String::new()
-    };
-    let predicate = if where_parts.is_empty() {
-        String::new()
-    } else {
-        format!(" WHERE {}", where_parts.join(" AND "))
-    };
-    format!(
-        "WITH rules AS ({rules}), intervals AS ( \
-           SELECT *, LAG(canonical) OVER changes AS prior, \
-                     LEAD(effective) OVER changes AS until \
-           FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective) \
-         ), splits AS ( \
-           SELECT prior, json_group_array(DISTINCT effective) AS split_dates \
-           FROM intervals WHERE prior IS NOT NULL GROUP BY prior \
-         ), registered AS ( \
-           SELECT e.platform, e.date, e.balance, e.currency, e.fx_rate_usd, e.earned, \
-                  e.source, e.account_id, e.id, \
-                  a.id AS stream, r.canonical AS mapped, r.effective AS boundary, s.split_dates, \
-                  COALESCE(r.canonical,{fallback}) AS series, COALESCE(r.prior,{fallback}) AS prior_series \
-           FROM earnings e JOIN source_accounts a USING(platform,source,account_id) \
-           LEFT JOIN intervals r ON r.stream=a.id AND r.effective<={day} AND (r.until IS NULL OR r.until>{day}) \
-           LEFT JOIN splits s ON s.prior=r.canonical \
-           {tagged} \
-           {predicate} \
-         ), ranked AS ( \
-           SELECT *, ROW_NUMBER() OVER (PARTITION BY {partition} \
-               ORDER BY date DESC, CASE WHEN series='legacy' THEN id END DESC, \
-                        (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
-           FROM registered \
-         ) \
-         SELECT platform, date, balance, currency, fx_rate_usd, earned, \
-                series, prior_series, mapped, boundary, split_dates \
-         FROM ranked WHERE rn=1"
-    )
-}
-
-struct ReadingRow {
-    platform: String,
-    date: String,
-    balance: f64,
-    currency: String,
-    fx_rate_usd: Option<f64>,
-    earned: Option<f64>,
-    series: String,
-    prior_series: String,
-    mapped: Option<String>,
-    boundary: Option<String>,
-    split_dates: Option<String>,
-}
-
-type PrevState = (String, f64, Option<f64>, String);
-
-struct EarnedStep {
-    amount: f64,
-    rate: Option<f64>,
-}
-
-/// Exact port of `app/database.py:_EarnedSteps`.
-struct EarnedSteps {
-    priced_only: bool,
-    previous: HashMap<(String, String), PrevState>,
-    pending: HashMap<(String, String), Vec<String>>,
-    opening: HashMap<(String, String, String), Option<PrevState>>,
-    seen: std::collections::HashSet<(String, String)>,
-}
-
-impl EarnedSteps {
-    fn new(priced_only: bool) -> Self {
-        Self {
-            priced_only,
-            previous: HashMap::new(),
-            pending: HashMap::new(),
-            opening: HashMap::new(),
-            seen: std::collections::HashSet::new(),
-        }
-    }
-
-    fn feed(&mut self, row: &ReadingRow) -> Option<EarnedStep> {
-        let series = (row.platform.clone(), row.series.clone());
-        let mut before = self.previous.get(&series).cloned();
-
-        if let Some(split_json) = row.split_dates.as_deref() {
-            if !self.pending.contains_key(&series) {
-                let mut dates: Vec<String> = serde_json::from_str(split_json).unwrap_or_default();
-                dates.sort_by(|a, b| b.cmp(a));
-                self.pending.insert(series.clone(), dates);
-            }
-            if let Some(pending) = self.pending.get_mut(&series) {
-                while let Some(last) = pending.last() {
-                    if last.as_str() <= row.date.as_str() {
-                        let split_day = pending.pop().unwrap();
-                        self.opening.insert(
-                            (row.platform.clone(), row.series.clone(), split_day),
-                            before.clone(),
-                        );
-                    } else {
-                        break;
-                    }
-                }
-            }
-        }
-
-        if !self.seen.contains(&series)
-            && let Some(boundary) = row.boundary.as_deref()
-            && boundary > "0001-01-01"
-        {
-            let prior_key = (
-                row.platform.clone(),
-                row.prior_series.clone(),
-                boundary.to_owned(),
-            );
-            before = if let Some(snap) = self.opening.get(&prior_key) {
-                snap.clone()
-            } else {
-                self.previous
-                    .get(&(row.platform.clone(), row.prior_series.clone()))
-                    .cloned()
-            };
-        }
-        self.seen.insert(series.clone());
-
-        let currency = if row.currency.is_empty() {
-            "USD".to_owned()
-        } else {
-            row.currency.to_ascii_uppercase()
-        };
-        let rate = usd_rate(&currency, row.fx_rate_usd);
-        if rate.is_none() && self.priced_only {
-            self.previous.remove(&series);
-            return None;
-        }
-
-        let balance = row.balance;
-        let earned = row.earned;
-        let mut counter = earned;
-        if let Some((ref prev_cur, prev_bal, Some(prev_earned), _)) = before
-            && prev_cur == &currency
-            && earned.is_none()
-            && row.mapped.is_some()
-        {
-            counter = Some(prev_earned + (balance - prev_bal).max(0.0));
-        }
-
-        self.previous.insert(
-            series,
-            (currency.clone(), balance, counter, row.date.clone()),
-        );
-
-        let (prev_cur, prev_bal, prev_earned, _) = before?;
-        if prev_cur != currency {
-            return None;
-        }
-
-        let raw_delta = match (prev_earned, earned) {
-            (Some(pe), Some(ce)) => ce - pe,
-            _ => balance - prev_bal,
-        };
-        Some(EarnedStep {
-            amount: raw_delta.max(0.0),
-            rate,
-        })
+            Vec::new()
+        },
+        accrued_native: figures.accrued_native.clone(),
     }
 }
 
-fn query_reading_rows(
-    conn: &Connection,
-    sql: &str,
-    platform: &str,
-    proposed: Option<(&str, &str, &str)>,
-) -> Result<Vec<ReadingRow>, StatusCode> {
-    let mut stmt = conn
-        .prepare(sql)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<ReadingRow> {
-        Ok(ReadingRow {
-            platform: r.get(0)?,
-            date: r.get(1)?,
-            balance: r.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
-            currency: r
-                .get::<_, Option<String>>(3)?
-                .unwrap_or_else(|| "USD".to_owned()),
-            fx_rate_usd: r.get(4)?,
-            earned: r.get(5)?,
-            series: r.get(6)?,
-            prior_series: r.get(7)?,
-            mapped: r.get(8)?,
-            boundary: r.get(9)?,
-            split_dates: r.get(10)?,
-        })
-    };
-    let rows = if let Some((ids_json, effective, canonical)) = proposed {
-        stmt.query_map(
-            rusqlite::named_params! {
-                ":platform": platform,
-                ":ids": ids_json,
-                ":effective": effective,
-                ":canonical": canonical,
-            },
-            map_row,
-        )
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    } else {
-        stmt.query_map(
-            rusqlite::named_params! {
-                ":platform": platform,
-            },
-            map_row,
-        )
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    };
-    Ok(rows)
-}
-
-/// Exact port of `app/routers/earning_accounts.py:_figures`.
+/// Build preview figures directly through the shared `cashpilot_earnings::Ledger` so
+/// source tie-breaking, native/USD payout allocation, retired streams, and account
+/// rules match every other earnings surface.
 fn compute_figures(
     conn: &Connection,
     platform: &str,
     proposed_ids: Option<(&[String], &str, &str)>,
 ) -> Result<(Figures, BTreeMap<String, Figures>), StatusCode> {
-    let ids_json = proposed_ids.map(|(ids, _, _)| serde_json::to_string(ids).unwrap_or_default());
-    let proposed_params = match (&ids_json, proposed_ids) {
-        (Some(json_str), Some((_, eff, group))) => Some((json_str.as_str(), eff, group)),
-        _ => None,
-    };
-    let is_preview = proposed_params.is_some();
-
-    let mut total = Figures::default();
-    let mut days: BTreeMap<String, Figures> = BTreeMap::new();
-
-    for current in [false, true] {
-        let sql = readings_sql(true, current, is_preview, true);
-        let rows = query_reading_rows(conn, &sql, platform, proposed_params)?;
-        for row in rows {
-            let figures = if current {
-                &mut total
-            } else {
-                days.entry(row.date.clone()).or_default()
-            };
-            *figures.balances.entry(row.currency).or_insert(0.0) += row.balance;
+    let mut accounts_by_id: HashMap<String, (cashpilot_earnings::Stream, bool)> = HashMap::new();
+    let mut a_stmt = conn
+        .prepare("SELECT id, source, account_id, retired FROM source_accounts WHERE platform=?1")
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let a_rows = a_stmt
+        .query_map([platform], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)? != 0,
+            ))
+        })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    for row in a_rows {
+        let (id, source, account_id, retired) =
+            row.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if let Some(stream) =
+            cashpilot_account_history::normalize_stream(platform, &source, &account_id)
+        {
+            accounts_by_id.insert(id, (stream, retired));
         }
     }
 
-    let mut priced = EarnedSteps::new(true);
-    let mut native = EarnedSteps::new(false);
-    let sql = format!(
-        "{} ORDER BY date, platform, series",
-        readings_sql(false, false, is_preview, true)
-    );
-    let rows = query_reading_rows(conn, &sql, platform, proposed_params)?;
-    for row in &rows {
-        let step = priced.feed(row);
-        let raw = native.feed(row);
-        let cur_upper = if row.currency.is_empty() {
-            "USD".to_owned()
-        } else {
-            row.currency.to_ascii_uppercase()
-        };
-        let gap = is_a_pricing_gap(&cur_upper) && usd_rate(&cur_upper, row.fx_rate_usd).is_none();
-        let day = days.entry(row.date.clone()).or_default();
-        for target in [day, &mut total] {
-            if let Some(ref r) = raw {
-                *target
-                    .accrued_native
-                    .entry(row.currency.clone())
-                    .or_insert(0.0) += r.amount;
-            }
-            if let Some(ref s) = step
-                && let Some(rate) = s.rate
+    let mut e_stmt = conn
+        .prepare(
+            "SELECT a.id, e.date, e.balance, e.currency, e.fx_rate_usd, e.earned \
+             FROM earnings e JOIN source_accounts a USING(platform, source, account_id) \
+             WHERE e.platform=?1 ORDER BY e.date, e.id",
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let raw_readings: Vec<(String, cashpilot_earnings::Day, cashpilot_earnings::Reading)> = e_stmt
+        .query_map([platform], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<f64>>(2)?.unwrap_or(0.0),
+                r.get::<_, Option<String>>(3)?
+                    .unwrap_or_else(|| "USD".to_owned()),
+                r.get::<_, Option<f64>>(4)?,
+                r.get::<_, Option<f64>>(5)?,
+            ))
+        })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .into_iter()
+        .filter_map(|(id, date, balance, currency, fx_rate_usd, earned)| {
+            let day = cashpilot_earnings::parse_utc_day(&date)?;
+            let currency = if currency.trim().is_empty() {
+                "USD".to_owned()
+            } else {
+                currency
+            };
+            Some((
+                id,
+                day,
+                cashpilot_earnings::Reading {
+                    day,
+                    balance,
+                    currency,
+                    earned,
+                    fx_rate_usd,
+                },
+            ))
+        })
+        .collect();
+
+    let mut r_stmt = conn
+        .prepare(
+            "SELECT r.stream, r.effective, r.canonical \
+             FROM account_rules r JOIN source_accounts a ON a.id = r.stream \
+             WHERE a.platform=?1 ORDER BY r.stream, r.effective",
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let stored_rules: Vec<(String, String, String)> = r_stmt
+        .query_map([platform], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let confirmed_payouts: Vec<cashpilot_earnings::Payout> =
+        cashpilot_account_history::load_confirmed_payouts(conn, Some(platform))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
+
+    let mut max_reading_day: Option<cashpilot_earnings::Day> = None;
+    let mut loaded_streams: BTreeSet<cashpilot_earnings::Stream> = BTreeSet::new();
+    let build_ledger = |max_rule_day: Option<cashpilot_earnings::Day>,
+                        loaded: &mut BTreeSet<cashpilot_earnings::Stream>,
+                        max_day: &mut Option<cashpilot_earnings::Day>|
+     -> cashpilot_earnings::Ledger {
+        let mut ledger = cashpilot_earnings::Ledger::account_mapping();
+        for (id, day, reading) in &raw_readings {
+            if let Some((stream, _)) = accounts_by_id.get(id)
+                && ledger.upsert(stream, reading.clone()).is_ok()
             {
-                target.accrued_usd += rate * s.amount;
+                *max_day = Some(max_day.map_or(*day, |m| m.max(*day)));
+                loaded.insert(stream.clone());
             }
-            if gap {
-                target.unpriced = vec![row.platform.clone()];
+        }
+        let mut rules: Vec<(cashpilot_earnings::Stream, cashpilot_earnings::Day, String)> =
+            Vec::new();
+        for (stream_id, effective, canonical) in &stored_rules {
+            if let Some((ids, eff_str, _)) = proposed_ids
+                && ids.iter().any(|id| id == stream_id)
+                && effective.as_str() >= eff_str
+            {
+                continue;
             }
+            if let Some(day) = cashpilot_earnings::parse_utc_day(effective)
+                && max_rule_day.is_none_or(|limit| day <= limit)
+                && let Some((stream, _)) = accounts_by_id.get(stream_id)
+                && loaded.contains(stream)
+                && !canonical.trim().is_empty()
+            {
+                rules.push((stream.clone(), day, canonical.clone()));
+            }
+        }
+        if let Some((ids, eff_str, canonical)) = proposed_ids
+            && let Some(eff_day) = cashpilot_earnings::parse_utc_day(eff_str)
+            && max_rule_day.is_none_or(|limit| eff_day <= limit)
+            && !canonical.trim().is_empty()
+        {
+            for stream_id in ids {
+                if let Some((stream, _)) = accounts_by_id.get(stream_id)
+                    && loaded.contains(stream)
+                {
+                    rules.push((stream.clone(), eff_day, canonical.to_owned()));
+                }
+            }
+        }
+        let _ = ledger.restore_rules(rules);
+        for (stream, retired) in accounts_by_id.values() {
+            if *retired && loaded.contains(stream) {
+                let _ = ledger.retire(stream);
+            }
+        }
+        for payout in &confirmed_payouts {
+            let _ = ledger.add_payout(platform, payout.clone());
+        }
+        ledger
+    };
+
+    let ledger = build_ledger(None, &mut loaded_streams, &mut max_reading_day);
+    let today_day = Utc::now().timestamp().div_euclid(86_400);
+    let through = max_reading_day.map_or(today_day, |d| d.max(today_day));
+    let report = ledger.report(platform, through);
+
+    let mut total = convert_figures(&report.total, platform);
+    if max_reading_day.is_some_and(|d| d > today_day) {
+        let mut ignored_loaded = BTreeSet::new();
+        let mut ignored_max = None;
+        let current_ledger = build_ledger(Some(today_day), &mut ignored_loaded, &mut ignored_max);
+        total.balances = current_ledger.report(platform, through).total.balances;
+    }
+
+    let mut days = BTreeMap::new();
+    for (&day, fig) in &report.days {
+        if let Some(date) = format_day(day) {
+            days.insert(date, convert_figures(fig, platform));
         }
     }
 

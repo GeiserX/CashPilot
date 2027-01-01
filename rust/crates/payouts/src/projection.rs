@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use cashpilot_earnings::{Day, Report};
+use cashpilot_earnings::{CompactReport, Day, Report};
 
 use super::{Cashout, Rates, Tier, cashout_eligibility, rounded};
 
@@ -320,6 +320,34 @@ impl Progress {
             })
             .cloned()
             .unwrap_or_default();
+        let multiple = !currency.is_empty() && report.account_count > 1;
+        Self {
+            current_balance: report.latest(None),
+            largest_balance: if multiple {
+                report.largest.values().copied().reduce(f64::max)
+            } else {
+                None
+            },
+            daily_rate: if multiple {
+                None
+            } else {
+                report.daily_rate(&currency, since)
+            },
+            currency,
+        }
+    }
+
+    /// Mirror of [`Progress::from_report`] over a cached [`CompactReport`].
+    pub fn from_compact_report(report: &CompactReport, since: Day) -> Self {
+        let held = &report.total.balances;
+        let currency = report
+            .recent_currency(since)
+            .map(|recent| match held.keys().next() {
+                Some(unit) if held.len() == 1 => unit.as_str(),
+                _ => recent,
+            })
+            .unwrap_or_default()
+            .to_owned();
         let multiple = !currency.is_empty() && report.account_count > 1;
         Self {
             current_balance: report.latest(None),

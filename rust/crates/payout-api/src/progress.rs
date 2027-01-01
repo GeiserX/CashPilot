@@ -187,18 +187,73 @@ fn mapped_progress(
         .and_utc()
         .timestamp()
         .div_euclid(86_400);
-    let ledger = cashpilot_account_history::load(db).ok()?;
-    let report = ledger.report(slug, day);
-    let progress = Progress::from_report(&report, day - 30);
+    let step = cashpilot_account_history::prepare_cached(db).ok()?;
+    if !step.exact_at(day) {
+        let report = match step {
+            cashpilot_account_history::CacheStep::Miss(pending) => {
+                let report = pending.ledger().report(slug, day);
+                let _ = pending.finish();
+                report
+            }
+            cashpilot_account_history::CacheStep::Hit(_) => {
+                cashpilot_account_history::load(db).ok()?.report(slug, day)
+            }
+        };
+        let progress = Progress::from_report(&report, day - 30);
+        let meta = if report.total.balances.len() == 1
+            && let Some((holding_ccy, &bal)) = report.total.balances.iter().next()
+            && !holding_ccy.trim().is_empty()
+        {
+            let active_day = report.latest_day(holding_ccy);
+            let any_day = report.days.last_key_value().map(|(&d, _)| d);
+            let reading_day = match (active_day, any_day) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+            let recorded_rate = report.recorded_value(holding_ccy).and_then(|rec| {
+                if rec.missing_quote {
+                    return None;
+                }
+                if bal == 0.0 {
+                    rec.maximum_rate
+                } else {
+                    rec.priced_usd
+                        .map(|usd| usd / bal)
+                        .filter(|r| r.is_finite() && *r > 0.0)
+                }
+            });
+            reading_day.map(|reading_day| HoldingMeta {
+                currency: holding_ccy.clone(),
+                reading_day,
+                recorded_rate,
+            })
+        } else {
+            None
+        };
+        return Some((progress, meta));
+    }
+    let cached = step.finish();
+    let Some(report) = cached.report(slug) else {
+        return Some((
+            Progress {
+                current_balance: None,
+                currency: String::new(),
+                largest_balance: None,
+                daily_rate: None,
+            },
+            None,
+        ));
+    };
+    let progress = Progress::from_compact_report(report, day - 30);
     // When the holding has exactly one currency, use that currency even when the last
-    // reading is older than 30 days (Progress::from_report leaves currency empty then).
+    // reading is older than 30 days (Progress::from_compact_report leaves currency empty then).
     let meta = if report.total.balances.len() == 1
         && let Some((holding_ccy, &bal)) = report.total.balances.iter().next()
         && !holding_ccy.trim().is_empty()
     {
         let active_day = report.latest_day(holding_ccy);
         // Compare against the newest reading of any account of the service, retired included.
-        let any_day = report.days.last_key_value().map(|(&d, _)| d);
+        let any_day = report.max_day();
         let reading_day = match (active_day, any_day) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
