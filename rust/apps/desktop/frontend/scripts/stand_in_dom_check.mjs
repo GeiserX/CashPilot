@@ -111,7 +111,9 @@ await checkPages("stand-in DOM, all good", { none: [], notifications: ["notifica
 
 // Settings and the Runtime page of the shipped window. Opening them says nothing went wrong,
 // and offers nothing that Rust refuses.
-function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
+function page({ view, notReady, helper, docker, flip, older, setupOpen = false }) {
+  // Run the initial navigation scroll before the test scrolls to the switch.
+  if (flip) window.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 0);
   const runtime = docker ? { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" }
     : { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
   const steps = [{ id: "docker-desktop", state: "todo", title: "Install Docker Desktop", text: "", action: { kind: "elevated", op: "install-docker" } }];
@@ -121,6 +123,8 @@ function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
   const answers = {
     GetAppState: () => structuredClone(state), GetSettingsState: () => ({ environment: [], collectors: [] }),
     HostCheck: () => ({ facts: { supported: true }, runtime, runtimeNotice: null, steps, setupFinished: false }),
+    // This card above the switch loads after the page and takes up space.
+    GetImageUpdates: () => ({ settings: { mode: "notify", hour: 4 }, settleSeconds: 120, apps: [], history: [] }),
     BackgroundHelperStatus: () => helper, InstallBackgroundHelper: () => { helper = { installed: true, running: true, label: "helper", version: "4.0.0", sameVersion: true }; }, RemoveBackgroundHelper: () => { helper = { installed: false, running: false, label: "", version: "", sameVersion: false }; },
     SetupResume: () => ({ active: setupOpen, step: "a3", restarted: "no", finish: "restart" }), CancelSetup: () => { setupOpen = false; },
   };
@@ -148,9 +152,35 @@ function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
     if (view === "runtime") return { toasts, card: text(q("#runtime-card-slot")), guide: text(q("#docker-guide")), buttons: document.querySelectorAll("#docker-guide button").length, guides: document.querySelectorAll("#install-guides .guide").length };
     if (view !== "settings") return { toasts, page: text(q("main")), forms: document.querySelectorAll("main input, main select, main textarea").length, next: Boolean(q("#wizard-next")) };
     const before = card();
-    if (flip) {
-      q("#bg-helper-toggle").click();
+    if (older) {
+      // Hold the first read until the other draw has shown the installed helper.
+      let release;
+      const off = helper;
+      answers.BackgroundHelperStatus = () => new Promise((resolve) => {
+        release = () => resolve(off);
+        answers.BackgroundHelperStatus = () => helper;
+      });
+      answers.SaveSettings = answers.GetSettingsState;
+      const full = () => q("#save-settings").click();
+      const toggle = () => q("#bg-helper-toggle").click();
+      (older === "page" ? full : toggle)();
+      await wait(100);
+      (older === "page" ? toggle : full)();
+      await find("#background-card .is-on");
+      release();
       await wait(500);
+      return card();
+    }
+    if (flip) {
+      const toggle = q("#bg-helper-toggle");
+      await find("#image-updates-slot select");
+      window.scrollTo(0, document.documentElement.scrollHeight - window.innerHeight - 60);
+      toggle.focus({ preventScroll: true });
+      const top = window.scrollY;
+      toggle.click();
+      await wait(500);
+      if (top === 0 || window.scrollY !== top) throw Error(`scroll changed from ${top} to ${window.scrollY}`);
+      if (!q("#bg-helper-toggle").disabled && document.activeElement !== q("#bg-helper-toggle")) throw Error("lost switch focus");
     }
     return { toasts, ...before, after: flip ? { ...card(), sent: sent.filter((name) => name.endsWith("BackgroundHelper")) } : null };
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
@@ -176,6 +206,9 @@ await checkPages("stand-in DOM, the background helper", {
     { ...on, title: "The background helper is installed", detail: LATER, after: { ...off, off: true, title: YET, detail: LATER, sent: ["RemoveBackgroundHelper"] } }],
 }, async (_, [options, wanted]) => {
   assert.deepEqual(await openPage(page, { view: "settings", notReady: NAMES, ...options }), wanted);
+});
+await checkPages("a slower background status cannot undo the newer one", { page: "page", switch: "switch" }, async (_, older) => {
+  assert.deepEqual(await openPage(page, { view: "settings", helper: helper(false, "", false), older }), earns);
 });
 // Every variable can be changed. And no collector is known, which is not "none".
 function variables({ notReady }) {

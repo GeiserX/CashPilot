@@ -36,6 +36,9 @@ impl ProofNet for FakeNet {
     }
 }
 
+/// After the command that starts with `.1` ran `.0` more times, the command
+/// that starts with `.2` answers `.3`.
+type Later = (usize, String, String, Result<String, RunError>);
 type OnRun = Box<dyn Fn(&str)>;
 type OnFchown = Box<dyn Fn(&std::fs::File, i64, i64)>;
 
@@ -54,6 +57,8 @@ pub struct FakeHost {
     pub on_fchown: Option<OnFchown>,
     /// Every path given a new owner by name.
     pub chowned: RefCell<Vec<PathBuf>>,
+    /// Answers that change during a test.
+    pub later: RefCell<Vec<Later>>,
     net: FakeNet,
 }
 
@@ -72,6 +77,7 @@ impl FakeHost {
             on_run: None,
             on_fchown: None,
             chowned: RefCell::default(),
+            later: RefCell::default(),
             net: FakeNet,
         }
     }
@@ -103,12 +109,26 @@ impl Runner for FakeHost {
         if let Some(f) = &self.on_run {
             f(&line);
         }
-        for (p, r) in self.answers.borrow().iter() {
-            if line.starts_with(p.as_str()) {
-                return r.clone();
-            }
-        }
-        Ok(String::new())
+        let now = self
+            .answers
+            .borrow()
+            .iter()
+            .find(|(p, _)| line.starts_with(p.as_str()))
+            .map_or(Ok(String::new()), |(_, r)| r.clone());
+        self.later
+            .borrow_mut()
+            .retain_mut(|(times, after, prefix, r)| {
+                if !line.starts_with(after.as_str()) {
+                    return true;
+                }
+                *times -= 1;
+                if *times == 0 {
+                    let mut answers = self.answers.borrow_mut();
+                    answers.insert(0, (prefix.clone(), r.clone()));
+                }
+                *times > 0
+            });
+        now
     }
 }
 

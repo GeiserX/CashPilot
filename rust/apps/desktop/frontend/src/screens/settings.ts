@@ -38,6 +38,9 @@ let modeLeft: LeaveResult | null = null;
 // Moves on with every Settings draw, so an answer that arrives after the user left
 // Settings, or after a newer draw began, is dropped instead of drawn over the page.
 const settingsReads = new Reads("settings");
+const backgroundReads = new Reads("settings");
+let background: BackgroundStatus | null = null;
+let backgroundError = "";
 const restoreReads = new Reads("settings");
 const imageReads = new Reads("settings");
 // What is stored for the IP checks: undefined before the first read, null when unknown.
@@ -50,6 +53,7 @@ let noteOf = visit;
 
 export async function renderSettings(current: AppState) {
   const counts = settingsReads.begin();
+  backgroundReads.end();
   let settings: SettingsState;
   try {
     settings = await GetSettingsState();
@@ -64,16 +68,11 @@ export async function renderSettings(current: AppState) {
   // Background-helper state is derived live from the OS (not a stored preference):
   // installed = a login agent is registered, running = the service manager reports it
   // alive. Reject only if the app isn't ready yet, in which case the toggle is disabled.
-  let background: BackgroundStatus | null = null;
-  let backgroundError = "";
-  try {
-    background = await BackgroundHelperStatus();
-  } catch (error) {
-    backgroundError = String(error);
-  }
+  await readBackground();
+  if (!counts()) return;
   // A restore that did not finish holds its service; the card lists it. An error
   // reading the list is shown, never read as "none". A command that this version does
-  // not have is no error: its card says so.
+  // not have leaves just the link to the backup guide.
   let unfinished: UnfinishedRestore[] = [];
   let restoreMissing = "";
   let modeMissing = "";
@@ -155,7 +154,9 @@ export async function renderSettings(current: AppState) {
 
           ${renderRestoreCard(unfinished, restoreMissing)}
 
-          ${renderBackgroundCard(background, backgroundError, notReady(current, "backgroundHelper"))}
+          <section class="card" id="background-card">
+            ${renderBackgroundCard(background, backgroundError, notReady(current, "backgroundHelper"))}
+          </section>
 
           ${renderSupportLine()}
         </main>
@@ -187,7 +188,7 @@ function wireSettings(page: ParentNode) {
   page.querySelector<HTMLSelectElement>("#language-select")?.addEventListener("change", (event) => void chooseLanguage((event.target as HTMLSelectElement).value));
   wireSecretSettings(page);
   wireIPChecks(page);
-  page.querySelector<HTMLInputElement>("#bg-helper-toggle")?.addEventListener("change", toggleBackgroundHelper);
+  wireBackground(page);
   wireRestore(page);
   wireModeCard(page);
   wireSessionConsent(page);
@@ -519,7 +520,6 @@ function renderBackgroundCard(background: BackgroundStatus | null, backgroundErr
   // next sign-in.
   const other = !background?.running || background.sameVersion || background.version === null ? "" : background.version ? ht("notReady.helperOther", { version: background.version }) : ht("notReady.helperUnknown");
   return `
-    <section class="card" id="background-card">
       <div class="card-header">
         <div>
           <span class="card-title">${ht("main.background.title")}</span>
@@ -537,21 +537,35 @@ function renderBackgroundCard(background: BackgroundStatus | null, backgroundErr
           ${other ? `<small data-helper-version>${other}</small>` : ""}
         </div>
       </div>
-    </section>
   `;
 }
 
-// toggleBackgroundHelper installs or removes the OS login agent when the switch is
-// flipped. The page is drawn again either way, so the card shows the true OS state.
+function wireBackground(page: ParentNode) {
+  page.querySelector<HTMLInputElement>("#bg-helper-toggle")?.addEventListener("change", toggleBackgroundHelper);
+}
+
+// A page draw and a switch change can overlap. Both use the latest OS status.
+function readBackground(redrawCard = false) {
+  const keep = (status: BackgroundStatus | null, error = "") => {
+    background = status;
+    backgroundError = error;
+    if (!redrawCard) return;
+    const card = document.getElementById("background-card");
+    if (card) draw(card, renderBackgroundCard(status, error, notReady(state, "backgroundHelper")), wireBackground);
+  };
+  return backgroundReads.read(BackgroundHelperStatus, keep, (error) => keep(null, String(error)));
+}
+
 function toggleBackgroundHelper(event: Event) {
   const input = event.target as HTMLInputElement;
   const enable = input.checked;
+  backgroundReads.end();
   void send("#background-card", enable ? InstallBackgroundHelper : RemoveBackgroundHelper, () => {
     showInfoToast({scope: "background", message: enable ? t("main.background.turnedOn") : t("main.background.turnedOff")});
-    render();
+    return readBackground(true);
   }, (error) => {
     input.checked = !enable;
     showErrorToast({scope: "background", error: String(error)});
-    render();
+    return readBackground(true);
   }, { readAgain: BackgroundHelperStatus });
 }
