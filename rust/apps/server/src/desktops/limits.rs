@@ -17,7 +17,8 @@ use std::time::Duration;
 use cashpilot_desktop_instances::{DesktopInstance, InstanceId, InstanceStatus, Provider, Route};
 use cashpilot_desktop_instances_api::{
     HOUSEHOLD_ADDRESS_UNKNOWN, HOUSEHOLD_ADDRESSES_UNKNOWN, HOUSEHOLD_BROWSER, HOUSEHOLD_CONTAINER,
-    HOUSEHOLD_REFUSED, HOUSEHOLD_SAME_ADDRESS, HOUSEHOLD_SILENT, PROXY_REFUSED, RuntimeError,
+    HOUSEHOLD_REFUSED, HOUSEHOLD_SAME_ADDRESS, HOUSEHOLD_SILENT, MAX_BROWSERS, MAX_NAME,
+    PROXY_REFUSED, RuntimeError, browser_name,
 };
 use cashpilot_store_server::ServerStore;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -309,14 +310,28 @@ pub(super) fn reserve(
         let (id, extensions, proxy_id, old) = match change {
             Change::Create {
                 id,
+                name,
                 extensions,
                 route,
-                ..
             } => {
+                if browser_name(name).is_none() {
+                    let max = json!({ "max": MAX_NAME });
+                    return Err(RuntimeError::InvalidInput(
+                        say("reason.browser.name_length", max).into(),
+                    ));
+                }
                 let id = match id {
                     Some(id) if row(&tx, worker_id, id)?.is_some() => {
                         let id = json!({ "browser": id.as_str() });
                         return Err(RuntimeError::Conflict(say("api.browser_exists", id).into()));
+                    }
+                    // The worker refuses one too many as well. But until it has answered, each
+                    // request would leave a row here.
+                    _ if count(&tx, worker_id)? >= MAX_BROWSERS as i64 => {
+                        let max = json!({ "max": MAX_BROWSERS });
+                        return Err(RuntimeError::Conflict(
+                            say("reason.browser.too_many", max).into(),
+                        ));
                     }
                     Some(id) => (*id).clone(),
                     None => free_id(&tx, worker_id)?,
@@ -339,7 +354,13 @@ pub(super) fn reserve(
                 ((*id).clone(), extensions, proxy_id, old.extensions)
             }
         };
+        // Each one once, like the worker. The first unknown one ends it, so this stays short.
+        let mut wanted: Vec<String> = Vec::new();
         for slug in &extensions {
+            if wanted.contains(slug) {
+                continue;
+            }
+            wanted.push(slug.clone());
             let is_new = !old.contains(slug);
             let Some(provider) = rules(slug) else {
                 if is_new {
@@ -369,10 +390,11 @@ pub(super) fn reserve(
             token: token.clone(),
             // Twice the wait, for a worker that got the request late.
             until: now + 2 * answer_wait.as_secs() as i64,
-            extensions,
+            extensions: wanted,
             proxy_id,
         };
         if let Change::Create { name, .. } = change {
+            let name = browser_name(name);
             tx.execute(
                 "INSERT INTO desktop_instances (worker_id, instance_id, name, proxy_id)
                  VALUES (?1, ?2, ?3, ?4)",
@@ -393,6 +415,13 @@ pub(super) fn reserve(
             token,
         })
     })
+}
+
+/// The browsers of a worker, with those it has not confirmed.
+fn count(db: &Connection, worker_id: i64) -> Result<i64, RuntimeError> {
+    let sql = "SELECT count(*) FROM desktop_instances WHERE worker_id = ?1";
+    db.query_row(sql, [worker_id], |row| row.get(0))
+        .map_err(database)
 }
 
 struct Row {

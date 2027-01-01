@@ -17,6 +17,15 @@ use std::sync::Arc;
 
 /// The longest name of a browser, in letters.
 pub const MAX_NAME: usize = 64;
+/// The browsers of one worker.
+pub const MAX_BROWSERS: usize = 20;
+
+/// A name as the worker keeps it. `None` when it may not be used.
+pub fn browser_name(raw: &str) -> Option<&str> {
+    let name = raw.trim();
+    let ok = (1..=MAX_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control);
+    ok.then_some(name)
+}
 
 /// The server's answers when a provider's limits refuse a request, as keys of `app/i18n`. Each
 /// takes `name`, the provider's name.

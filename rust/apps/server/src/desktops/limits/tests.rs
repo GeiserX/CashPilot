@@ -414,3 +414,81 @@ fn a_new_browser_gets_a_free_id_and_a_taken_one_is_refused() {
     };
     refused(fleet.ask(1, &taken), "exists already");
 }
+
+/// The worker checks it too, but its answer comes after the row is written.
+#[test]
+fn a_name_the_worker_would_refuse_writes_no_row() {
+    let fleet = Fleet::new(&[Some(HOME)]);
+    let create = |name: &str| {
+        fleet.ask(
+            1,
+            &Change::Create {
+                id: None,
+                name,
+                extensions: &[],
+                route: Route::Fenced,
+            },
+        )
+    };
+    let long = "é".repeat(MAX_NAME + 1);
+    for name in ["", "  ", "two\nlines", &long] {
+        match create(name) {
+            Err(RuntimeError::InvalidInput(why)) => {
+                assert!(why.text.contains("1 to 64 characters"), "{why}");
+            }
+            other => panic!("{name:?}: {other:?}"),
+        }
+    }
+    assert!(fleet.ids(1).is_empty());
+    create(&format!(" {} ", &long[2..])).unwrap();
+    let kept: String = fleet.store.with_connection(|db| {
+        db.query_row("SELECT name FROM desktop_instances", [], |row| row.get(0))
+            .unwrap()
+    });
+    assert_eq!(kept, long[2..]);
+}
+
+#[test]
+fn a_worker_gets_twenty_browsers_and_the_unconfirmed_ones_count() {
+    let fleet = Fleet::new(&[Some(HOME), Some(AWAY)]);
+    fleet.has(1, &[], Route::Fenced);
+    for _ in 1..MAX_BROWSERS {
+        fleet.create(1, &[], Route::Fenced).unwrap();
+    }
+    let text = "at most 20 browsers";
+    refused(fleet.create(1, &[], Route::Fenced), text);
+    let id = InstanceId::new("mine").unwrap();
+    let named = Change::Create {
+        id: Some(&id),
+        name: "Chrome",
+        extensions: &[],
+        route: Route::Fenced,
+    };
+    refused(fleet.ask(1, &named), text);
+    assert_eq!(fleet.ids(1).len(), MAX_BROWSERS);
+    // Another worker has its own places, and a change to a browser that is there needs none.
+    assert!(fleet.create(2, &[], Route::Fenced).is_ok());
+    assert!(
+        fleet
+            .ask(1, &Change::Start(&InstanceId::default_id()))
+            .is_ok()
+    );
+    // The worker never made them.
+    fleet.list(1, &[], NOW + 121);
+    assert!(fleet.create(1, &[], Route::Fenced).is_ok());
+}
+
+#[test]
+fn an_extension_that_is_named_many_times_is_kept_once() {
+    let fleet = Fleet::new(&[Some(HOME)]);
+    let many: Vec<&str> = ["solo", "free"].into_iter().cycle().take(5000).collect();
+    fleet.create(1, &many, Route::Fenced).unwrap();
+    let kept: String = fleet.store.with_connection(|db| {
+        db.query_row("SELECT pending FROM desktop_instances", [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    });
+    let kept: Pending = serde_json::from_str(&kept).unwrap();
+    assert_eq!(kept.extensions, ["solo", "free"]);
+}

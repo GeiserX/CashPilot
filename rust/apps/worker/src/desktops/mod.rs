@@ -27,7 +27,8 @@ use cashpilot_desktop_instances::{
     SecurityScorecard,
 };
 use cashpilot_desktop_instances_api::{
-    CreateDesktop, DesktopRuntime, MAX_NAME, Profile, RuntimeError, UpdateDesktop, Words,
+    CreateDesktop, DesktopRuntime, MAX_BROWSERS, MAX_NAME, Profile, RuntimeError, UpdateDesktop,
+    Words, browser_name,
 };
 use cashpilot_lan_fence::{MODE_ON, NETWORK_NAME};
 use cashpilot_socket_policy::WRITE_DIR;
@@ -50,7 +51,6 @@ const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 const PROBE_WAIT: Duration = Duration::from_secs(30);
 /// Between two looks into a running browser's profile.
 const PROBE_EVERY: Duration = Duration::from_secs(5 * 60);
-const MAX_BROWSERS: usize = 20;
 
 /// What the worker knows about its browsers and does not write down.
 #[derive(Default)]
@@ -949,14 +949,10 @@ impl Runtime {
 }
 
 fn name(raw: &str) -> Result<String, RuntimeError> {
-    let name = raw.trim();
-    if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
+    browser_name(raw).map(str::to_owned).ok_or_else(|| {
         let params = json!({ "max": MAX_NAME });
-        return Err(RuntimeError::InvalidInput(
-            HeldReason::coded("reason.browser.name_length", params).into(),
-        ));
-    }
-    Ok(name.to_owned())
+        RuntimeError::InvalidInput(HeldReason::coded("reason.browser.name_length", params).into())
+    })
 }
 
 #[async_trait]
