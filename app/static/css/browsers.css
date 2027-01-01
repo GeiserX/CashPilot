@@ -9,6 +9,8 @@
 .cp-browsers { inline-size: 100%; }
 .cp-browsers .cpb-actions { align-items: baseline; }
 .cp-browsers .cpb-actions > details { max-inline-size: 100%; }
+/* These two say a whole sentence, which is long in some languages. */
+.cp-browsers .cpb-actions > details .btn { max-inline-size: 100%; block-size: auto; min-block-size: 28px; padding-block: 4px; white-space: normal; text-align: start; }
 #browser-add { inline-size: min(30rem, calc(100vw - 24px)); }
 #browser-add .form-group { margin: 0; }
 
