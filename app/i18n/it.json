@@ -6307,6 +6307,10 @@
     "text": "Principale",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Browser",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Catalogo",
     "source": "3877d14889a9"
@@ -6422,6 +6426,130 @@
   "base.wallet.title": {
     "text": "Il tuo nuovo wallet",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Poi apri nel catalogo un servizio che è un'estensione del browser e aggiungilo a questo browser.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Nome",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Aggiungi un browser",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Aggiungi un browser",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Server",
+    "source": "aef7de28d529"
+  },
+  "browsers.delete.all_text": {
+    "text": "Così esci da ogni sito in questo browser ed elimini ciò che le sue estensioni hanno salvato, per esempio un portafoglio. L'operazione non si può annullare.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Eliminare {name} e i suoi accessi?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Il browser si ferma e le sue estensioni non guadagnano più. I suoi accessi restano sul server.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Eliminare {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Ora nessun server può eseguire un browser. Serve un worker versione 4.1 o successiva che sia online.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Non è stato possibile aggiornare l'elenco. Mostra lo stato alle {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Aggiungi a questo browser",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "L'estensione è stata aggiunta. Apri il browser e accedi.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Aggiunta dell'estensione in corso. Può richiedere un minuto.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Il browser gira sul tuo server, separato da quello che usi tu.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Apri il browser",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Eseguilo in un browser sul tuo server",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} è precedente alla versione 4.1 e non può eseguire browser. Aggiornalo prima.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Torna ai browser",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Connessione al browser in corso.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "La connessione è terminata. Il browser resta in esecuzione. Una connessione termina anche quando nessuno la usa per un po'.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Schermo intero",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "I tasti vanno a questo browser finché il suo schermo è selezionato. Premi Esc due volte per tornare alla pagina.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Non è stato possibile aprire lo schermo. Un worker su un'altra macchina deve prima essere associato a questo server, altrimenti le password che digiti attraverserebbero la rete senza protezione.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Questo browser non è in esecuzione.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Invia",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Il browser si sta avviando.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Controlli dello schermo",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Digita testo",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Il testo viene digitato una sola volta nel campo selezionato nel browser. Non viene salvato.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Testo o password da digitare nel browser",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Incassa",
@@ -13482,6 +13610,10 @@
   "reason.browser.pull_failed": {
     "text": "Non è stato possibile scaricare {image} ({error}).",
     "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Questo worker non sa come questo browser deve raggiungere internet, quindi il browser resta fermo. Scegli di nuovo la sua connessione o aggiorna il worker.",
+    "source": "542d18e3d477"
   },
   "reason.browser.too_many": {
     "text": "Un worker esegue al massimo {max} browser.",

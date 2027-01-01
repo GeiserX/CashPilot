@@ -6307,6 +6307,10 @@
     "text": "メイン",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "ブラウザー",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "カタログ",
     "source": "3877d14889a9"
@@ -6422,6 +6426,130 @@
   "base.wallet.title": {
     "text": "新しいウォレット",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "その後、カタログでブラウザー拡張機能のサービスを開き、このブラウザーに追加してください。",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "名前",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "ブラウザーを追加",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "ブラウザーを追加",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "サーバー",
+    "source": "aef7de28d529"
+  },
+  "browsers.delete.all_text": {
+    "text": "このブラウザーのすべてのサイトからサインアウトし、ウォレットなど、拡張機能が保存したデータを削除します。この操作は元に戻せません。",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "{name} とそのログインを削除しますか?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "ブラウザーは停止し、拡張機能は収益を得なくなります。ログインはサーバーに残ります。",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "{name} を削除しますか?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "現在、ブラウザーを実行できるサーバーがありません。バージョン 4.1 以降のオンラインのワーカーが必要です。",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "一覧を更新できませんでした。{time} 時点の状態を表示しています。",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "このブラウザーに追加",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "拡張機能を追加しました。ブラウザーを開いてサインインしてください。",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "拡張機能を追加しています。1 分ほどかかることがあります。",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "このブラウザーは、ご自身が使うブラウザーとは別に、サーバー上で動作します。",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "ブラウザーを開く",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "サーバー上のブラウザーで実行",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} は 4.1 より古いため、ブラウザーを実行できません。先に更新してください。",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "ブラウザーの一覧に戻る",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "ブラウザーに接続しています。",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "接続が終了しました。ブラウザーは引き続き動作しています。しばらく操作がない場合も接続は終了します。",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "全画面表示",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "画面が選択されている間、キー入力はこのブラウザーに送られます。ページに戻るには Esc を 2 回押してください。",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "画面を開けませんでした。別のマシンのワーカーは、先にこのサーバーとペアリングする必要があります。そうしないと、入力したパスワードが保護されずにネットワークを通ります。",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "このブラウザーは実行されていません。",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "送信",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "ブラウザーを起動しています。",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "画面の操作",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "テキストを入力",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "テキストは、ブラウザーで選択されている欄に 1 回だけ入力されます。保存はされません。",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "ブラウザーに入力するテキストまたはパスワード",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "換金方法",
@@ -13482,6 +13610,10 @@
   "reason.browser.pull_failed": {
     "text": "{image} をダウンロードできませんでした ({error})。",
     "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "このワーカーは、このブラウザーがどの経路でインターネットに接続すべきかを認識できないため、ブラウザーは停止したままです。接続を選び直すか、ワーカーを更新してください。",
+    "source": "542d18e3d477"
   },
   "reason.browser.too_many": {
     "text": "1 つのワーカーで実行できるブラウザーは最大 {max} 個です。",
