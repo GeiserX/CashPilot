@@ -35,6 +35,8 @@ struct Docker {
     /// How many of those are read now, and how many were at once.
     reading: (usize, usize),
     fence_ok: bool,
+    /// Podman or a proxy that answers a filtered list with everything.
+    ignores_filters: bool,
     made: usize,
     log: Vec<String>,
 }
@@ -122,7 +124,7 @@ async fn list(
     docker
         .containers
         .values()
-        .filter(|c| wanted.iter().all(|label| has(c, label)))
+        .filter(|c| docker.ignores_filters || wanted.iter().all(|label| has(c, label)))
         .map(|c| {
             json!({
                 "Id": c["Id"],
@@ -677,4 +679,41 @@ async fn a_profile_that_never_ends_reads_as_unknown_and_holds_nothing_up() {
         assert_eq!(extension["auth"], "unknown", "{browser}");
     }
     assert!(worker.running());
+}
+
+/// The guard stops a browser it has no record of. An earner in the same answer is none.
+#[tokio::test]
+async fn a_list_that_was_not_filtered_stops_no_earner() {
+    let worker = Box_::new().await;
+    {
+        let mut docker = worker.docker.lock().unwrap();
+        docker.ignores_filters = true;
+        for (name, labels) in [
+            (
+                "cashpilot-honeygain",
+                json!({"cashpilot.service": "honeygain"}),
+            ),
+            ("empty", json!({"cashpilot.browser": ""})),
+            ("no-id", json!({"cashpilot.browser": "../x"})),
+            ("no-text", json!({"cashpilot.browser": 7})),
+            ("no-labels", Value::Null),
+            (
+                "cashpilot-browser-lost",
+                json!({"cashpilot.browser": "lost"}),
+            ),
+        ] {
+            let container = json!({
+                "Id": name,
+                "Name": format!("/{name}"),
+                "State": {"Status": "running", "Running": true},
+                "Config": {"Image": "some:1", "Labels": labels},
+                "HostConfig": {"NetworkMode": "bridge"},
+                "NetworkSettings": {"Networks": {"bridge": {}}}
+            });
+            docker.containers.insert(name.to_owned(), container);
+        }
+    }
+    desktops::guard(&worker.state).await;
+    let log = worker.docker.lock().unwrap().log.clone();
+    assert_eq!(log, ["stop cashpilot-browser-lost"]);
 }
