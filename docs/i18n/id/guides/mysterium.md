@@ -298,20 +298,17 @@ beberapa persen port, dan hampir tidak ada dalam rentang yang luas.
 jaringan lain, lalu menanyakan server STUN publik port mana yang dilihatnya untuk alur
 keluar dari port yang sama. Ini memerlukan mesin kedua di luar jaringan rumah Anda
 (hotspot ponsel, VPS, koneksi teman) dan beberapa menit dengan node
-dihentikan, karena node memegang setiap port dalam `UDP_PORTS`. CashPilotClub menyertakan
-script kecil untuk bagian STUN, tanpa dependensi selain Python 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+dihentikan, karena node memegang setiap port dalam `UDP_PORTS`. Image worker CashPilot Club berisi
+script kecil untuk bagian STUN, yaitu perintah `stun-ports` (sejak 4.1.0).
 Jalankan pada host Linux dengan Docker Engine: Docker Desktop (macOS, Windows) menempatkan
 NAT-nya sendiri di depan setiap kontainer, yang menulis ulang setiap port apa pun yang
 dilakukan router.
 
-1. Pada mesin node, unduh script dan image terlebih dahulu, sehingga tidak ada
+1. Pada mesin node, catat nama image worker. Image itu sudah ada di sana, sehingga tidak ada
    yang perlu diunduh saat status router masih baru:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. Pilih dua port ganjil dalam `UDP_PORTS`, misalnya `23011` dan `23021`, lalu hentikan
@@ -332,8 +329,10 @@ dilakukan router.
    jaringan host:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Jalankan node lagi dengan **Start** (Mulai) di dasbor.
@@ -351,10 +350,10 @@ sekunder. Script tetap berfungsi untuk itu, di dalam namespace jaringan node den
 node berjalan:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 Pada router yang juga memasangkan port, port genap setiap pasangan kembali ditulis ulang:

@@ -298,20 +298,17 @@ vài phần trăm số cổng, và hầu như không có cổng nào trong một
 một mạng khác, rồi hỏi máy chủ STUN công khai xem nó thấy cổng nào cho luồng
 đi ra từ chính cổng đó. Nó cần một máy thứ hai bên ngoài mạng gia đình của bạn
 (hotspot điện thoại, VPS, đường truyền của một người quen) và vài phút với nút
-đã dừng, vì nút giữ mọi cổng trong `UDP_PORTS`. CashPilotClub cung cấp sẵn một
-script nhỏ cho phần STUN, không cần phụ thuộc nào ngoài Python 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+đã dừng, vì nút giữ mọi cổng trong `UDP_PORTS`. Image worker của CashPilot Club có sẵn một
+script nhỏ cho phần STUN, lệnh `stun-ports` (từ 4.1.0).
 Chạy nó trên máy chủ Linux có Docker Engine: Docker Desktop (macOS, Windows) đặt
 NAT riêng phía trước mọi container, NAT này ghi lại mọi cổng bất kể
 router làm gì.
 
-1. Trên máy của nút, tải script và image trước, để không
+1. Trên máy của nút, ghi lại tên image của worker. Image đã có sẵn ở đó, nên không
    phải tải gì trong khi trạng thái của router còn mới:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. Chọn hai cổng lẻ trong `UDP_PORTS`, chẳng hạn `23011` và `23021`, rồi dừng
@@ -332,8 +329,10 @@ router làm gì.
    mạng máy chủ:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Khởi động lại nút bằng **Start** (Khởi động) trên bảng điều khiển.
@@ -351,10 +350,10 @@ phụ. Nó vẫn hoạt động cho mục đích đó, bên trong network namesp
 nút đang chạy:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 Trên router cũng ghép cặp cổng, cổng chẵn của mỗi cặp trả về đã bị ghi lại:

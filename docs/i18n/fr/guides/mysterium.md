@@ -298,20 +298,17 @@ que quelques pour cent des ports, et presque aucun dans une plage large.
 un autre réseau, puis à demander à un serveur STUN public quel port il voit pour un flux
 sortant depuis ce même port. Il nécessite une seconde machine extérieure à votre réseau domestique
 (un partage de connexion de téléphone, un VPS, la connexion d’un proche) et quelques minutes avec le nœud
-arrêté, car le nœud détient tous les ports de `UDP_PORTS`. CashPilotClub fournit un
-petit script pour la partie STUN, sans autre dépendance que Python 3 :
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+arrêté, car le nœud détient tous les ports de `UDP_PORTS`. L’image du worker de CashPilot Club contient un
+petit script pour la partie STUN, la commande `stun-ports` (depuis la 4.1.0).
 Exécutez-le sur un hôte Linux avec Docker Engine : Docker Desktop (macOS, Windows) place
 son propre NAT devant chaque conteneur, ce qui réécrit tous les ports, quoi que fasse
 le routeur.
 
-1. Sur la machine du nœud, récupérez d’abord le script et l’image, afin que rien
-   n’ait à être téléchargé pendant que l’état du routeur est encore frais :
+1. Sur la machine du nœud, notez le nom de l’image du worker. Elle y est déjà, donc rien
+   n’a à être téléchargé pendant que l’état du routeur est encore frais :
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. Choisissez deux ports impairs dans `UDP_PORTS`, par exemple `23011` et `23021`, puis arrêtez le
@@ -332,8 +329,10 @@ le routeur.
    le réseau de l’hôte :
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Redémarrez le nœud avec **Start** (Démarrer) sur le tableau de bord.
@@ -351,10 +350,10 @@ secondaire. Il fonctionne toujours pour cela, dans l’espace de noms réseau du
 nœud en cours d’exécution :
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 Sur un routeur qui apparie également les ports, le port pair de chaque paire revient réécrit :

@@ -289,18 +289,15 @@ docker exec cashpilot-mysterium wget -qO- \
 然后询问公共 STUN 服务器，它看到从同一个端口发出的流量使用哪个端口。
 这需要家庭网络之外的第二台机器（手机热点、VPS、朋友的线路），
 并让节点停止几分钟，因为节点会占用 `UDP_PORTS` 中的每个端口。
-CashPilotClub 附带了一个用于 STUN 部分的小脚本，除 Python 3 外没有依赖：
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py)。
+CashPilot Club 的 worker 镜像自带一个用于 STUN 部分的小脚本：`stun-ports` 命令（自 4.1.0 起）。
 请在安装了 Docker Engine 的 Linux 主机上运行它：Docker Desktop（macOS、Windows）
 会在每个容器前面放置自己的 NAT，无论路由器如何，它都会重写每个端口。
 
-1. 在节点所在机器上，先获取脚本和镜像，这样在路由器状态仍然新鲜时
+1. 在节点所在机器上，记下 worker 镜像的名称。镜像已经在那里，这样在路由器状态仍然新鲜时
    无需下载任何内容：
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. 在 `UDP_PORTS` 中选择两个奇数端口，例如 `23011` 和 `23021`，然后
@@ -320,8 +317,10 @@ CashPilotClub 附带了一个用于 STUN 部分的小脚本，除 Python 3 外�
 4. 在一分钟内，在节点所在机器上，针对两对端口在主机网络上运行脚本：
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. 通过仪表板上的 **Start** 再次启动节点。
@@ -338,10 +337,10 @@ CashPilotClub 附带了一个用于 STUN 部分的小脚本，除 Python 3 外�
 效应。它仍可用于检查这一点，在节点运行时进入节点的网络命名空间：
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 在还会配对端口的路由器上，每对中的偶数端口会返回被重写：

@@ -297,20 +297,17 @@ ng mga port ang ni-rewrite, at halos wala sa isang malawak na range.
 sa ibang network, pagkatapos itanong sa isang pampublikong STUN server kung aling port ang nakikita nito para sa isang flow
 palabas mula sa parehong port. Kailangan nito ng pangalawang makina sa labas ng home network mo
 (phone hotspot, VPS, linya ng kaibigan) at ilang minuto nang nakahinto ang node,
-dahil hinahawakan ng node ang bawat port sa `UDP_PORTS`. Nagbibigay ang CashPilotClub ng
-maliit na script para sa STUN na bahagi, na walang dependency bukod sa Python 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+dahil hinahawakan ng node ang bawat port sa `UDP_PORTS`. Nagbibigay ang May maliit na script para sa STUN na bahagi ang worker image ng CashPilot Club,
+ang command na `stun-ports` (mula 4.1.0).
 Patakbuhin ito sa Linux host na may Docker Engine: naglalagay ang Docker Desktop (macOS, Windows)
 ng sarili nitong NAT sa harap ng bawat container, na nagre-rewrite ng bawat port anuman
 ang gawin ng router.
 
-1. Sa makina ng node, kunin muna ang script at ang image, para walang
+1. Sa makina ng node, itala ang pangalan ng worker image. Naroon na ito, kaya walang
    kailangang i-download habang bago pa ang estado ng router:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. Pumili ng dalawang odd port sa `UDP_PORTS`, halimbawa `23011` at `23021`, at ihinto ang
@@ -331,8 +328,10 @@ ang gawin ng router.
    network ng host:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Simulan muli ang node gamit ang **Start** sa dashboard.
@@ -350,10 +349,10 @@ ng script. Gumagana pa rin ito para roon, sa loob ng network namespace ng node h
 tumatakbo ang node:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 Sa router na nagpapares din ng mga port, nagbabalik na na-rewrite ang even port ng bawat pares:

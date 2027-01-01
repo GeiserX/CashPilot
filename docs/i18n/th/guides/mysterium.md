@@ -296,20 +296,17 @@ docker exec cashpilot-mysterium wget -qO- \
 เครือข่ายอื่น แล้วถามเซิร์ฟเวอร์ STUN สาธารณะว่าเห็นพอร์ตใดสำหรับ flow
 ขาออกจากพอร์ตเดียวกัน ต้องใช้เครื่องที่สองนอกเครือข่ายบ้านของคุณ
 (ฮอตสปอตโทรศัพท์ VPS หรือเส้นเน็ตของเพื่อน) และต้องหยุดโหนดไว้สองสามนาที
-เพราะโหนดใช้ทุกพอร์ตใน `UDP_PORTS` CashPilotClub มี
-สคริปต์ขนาดเล็กสำหรับส่วน STUN โดยไม่มี dependencies นอกเหนือจาก Python 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py)
+เพราะโหนดใช้ทุกพอร์ตใน `UDP_PORTS` อิมเมจ worker ของ CashPilot Club มี
+สคริปต์ขนาดเล็กสำหรับส่วน STUN คือคำสั่ง `stun-ports` (ตั้งแต่ 4.1.0)
 รันบนโฮสต์ Linux ที่มี Docker Engine: Docker Desktop (macOS, Windows) ใส่
 NAT ของตัวเองไว้หน้าคอนเทนเนอร์ทุกตัว ซึ่งเขียนทุกพอร์ตใหม่ไม่ว่า
 เราเตอร์จะทำอะไร
 
-1. บนเครื่องของโหนด ให้ดาวน์โหลดสคริปต์และอิมเมจก่อน เพื่อไม่ต้อง
+1. บนเครื่องของโหนด ให้จดชื่ออิมเมจ worker ไว้ อิมเมจอยู่บนเครื่องนั้นแล้ว จึงไม่ต้อง
    ดาวน์โหลดอะไรขณะที่สถานะของเราเตอร์ยังใหม่:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. เลือกพอร์ตเลขคี่สองพอร์ตใน `UDP_PORTS` เช่น `23011` และ `23021` แล้วหยุด
@@ -330,8 +327,10 @@ NAT ของตัวเองไว้หน้าคอนเทนเนอ�
    เครือข่ายของโฮสต์:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. เริ่มโหนดอีกครั้งด้วย **Start** บนแดชบอร์ด
@@ -349,10 +348,10 @@ NAT ของตัวเองไว้หน้าคอนเทนเนอ�
 โหนดรันอยู่:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 บนเราเตอร์ที่จับคู่พอร์ตด้วย พอร์ตเลขคู่ของแต่ละคู่จะถูกเขียนใหม่:

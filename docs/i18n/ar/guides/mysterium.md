@@ -298,20 +298,17 @@ docker exec cashpilot-mysterium wget -qO- \
 شبكة أخرى، ثم سؤال خادم STUN عام عن المنفذ الذي يراه لتدفق
 خارج من المنفذ نفسه. يحتاج إلى جهاز ثانٍ خارج شبكتك المنزلية
 (نقطة اتصال هاتف، أو VPS، أو خط لدى صديق) وبضع دقائق مع إيقاف العقدة،
-لأن العقدة تحتجز كل منفذ في `UDP_PORTS`. يتضمّن CashPilotClub
-سكربتًا صغيرًا لجزء STUN، دون تبعيات سوى Python 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+لأن العقدة تحتجز كل منفذ في `UDP_PORTS`. يتضمّن تتضمّن صورة عامل CashPilot Club
+سكربتًا صغيرًا لجزء STUN، هو الأمر `stun-ports` (منذ الإصدار 4.1.0).
 شغّله على مضيف Linux مع Docker Engine: يضع Docker Desktop (macOS وWindows)
 NAT الخاص به أمام كل حاوية، مما يعيد كتابة كل منفذ أيًّا كان ما
 يفعله الموجّه.
 
-1. على جهاز العقدة، اجلب السكربت والصورة أولًا، حتى لا
+1. على جهاز العقدة، احفظ اسم صورة العامل. الصورة موجودة هناك بالفعل، فلا
    يضطر شيء إلى التنزيل بينما حالة الموجّه حديثة:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. اختر منفذين فرديين في `UDP_PORTS`، مثل `23011` و`23021`، وأوقف
@@ -332,8 +329,10 @@ NAT الخاص به أمام كل حاوية، مما يعيد كتابة كل �
    شبكة المضيف:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. أعد تشغيل العقدة بالزر **Start** (بدء) في لوحة التحكم.
@@ -351,10 +350,10 @@ NAT الخاص به أمام كل حاوية، مما يعيد كتابة كل �
 تشغيلها:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 على موجّه يزاوج المنافذ أيضًا، يعود المنفذ الزوجي من كل زوج بحالة أُعيدت كتابته:
