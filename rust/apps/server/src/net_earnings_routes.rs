@@ -122,11 +122,6 @@ fn cpu_reading(v: &Value) -> Result<Option<f64>, HistoryError> {
         .ok_or(HistoryError::InvalidHistory)
 }
 
-fn earning_platforms(tx: &rusqlite::Connection) -> rusqlite::Result<BTreeSet<String>> {
-    let mut stmt = tx.prepare("SELECT DISTINCT platform FROM main.earnings")?;
-    stmt.query_map([], |r| r.get(0))?.collect()
-}
-
 /// Build a live `cashpilot_net_earnings::Snapshot` from `ServerStore`, `Catalog`, and `LiveRates`
 /// for trailing `days` (`app/main.py:12578-12820`).
 fn build_net_snapshot(
@@ -139,84 +134,82 @@ fn build_net_snapshot(
     let through = now_day(fixed_now);
     let since = through - window_days;
 
-    let (config, earned, external_slugs, workers, readings) =
+    let (step, config, external_slugs, rows) =
         store.with_connection(|conn| -> Result<_, HistoryError> {
             let tx = rusqlite::Transaction::new_unchecked(
                 conn,
                 rusqlite::TransactionBehavior::Deferred,
             )?;
-            let ledger = cashpilot_account_history::load(&tx)?;
+            let step = cashpilot_account_history::prepare_cached(&tx)?;
             let config = {
                 let mut stmt = tx.prepare("SELECT key, value FROM config")?;
                 stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<rusqlite::Result<BTreeMap<String, String>>>()?
             };
-            let platforms = earning_platforms(&tx)?;
-
-            let mut earned = BTreeMap::new();
-            for platform in platforms {
-                let report = ledger.report(&platform, through);
-                if report.days.range(since..=through).next().is_none() {
-                    continue;
-                }
-                let mut sum = 0.0;
-                let mut measured = false;
-                for &(open_day, close_day, usd) in &report.priced_spans {
-                    if open_day >= since && close_day <= through {
-                        sum += usd;
-                        measured = true;
-                    }
-                }
-                earned.insert(
-                    platform,
-                    NetEarning {
-                        usd: Some(sum),
-                        measured,
-                    },
-                );
-            }
-
             let external_slugs = {
                 let mut stmt =
                     tx.prepare("SELECT slug FROM deployments WHERE status = 'external'")?;
                 stmt.query_map([], |r| r.get(0))?
                     .collect::<rusqlite::Result<BTreeSet<String>>>()?
             };
-
-            // 3.x `api_earnings_net`: `_get_all_worker_containers()` (online workers'
-            // containers, routed copies and Android apps) and every worker's row
-            // for its metering and draw (app/main.py:317-484,12605-12702).
             let rows = crate::placement::list_workers_read(&tx)?;
-            let readings = crate::placement::worker_containers(&rows);
-            let workers: Vec<NetWorker> = rows
-                .iter()
-                .map(|w| {
-                    let info = &w.info;
-                    NetWorker {
-                        id: w.id,
-                        client_id: w.client_id.clone().unwrap_or_default(),
-                        // power.is_metered: `bool(info["metered"])` when present, else metered.
-                        metered: info
-                            .get("metered")
-                            .filter(|v| !v.is_null())
-                            .map(|v| crate::placement::truthy(Some(v))),
-                        // `float(info.get("host_tdp_watts") or host_tdp)`.
-                        host_tdp_watts: info
-                            .get("host_tdp_watts")
-                            .filter(|v| crate::placement::truthy(Some(v)))
-                            .and_then(|v| match v {
-                                Value::Number(n) => n.as_f64(),
-                                Value::Bool(b) => Some(f64::from(u8::from(*b))),
-                                Value::String(t) => t.trim().parse::<f64>().ok(),
-                                _ => None,
-                            }),
-                    }
-                })
-                .collect();
-
             tx.commit()?;
-            Ok((config, earned, external_slugs, workers, readings))
+            Ok((step, config, external_slugs, rows))
         })?;
+
+    // Compute reports and filter outside the shared SQLite connection lock.
+    let cached = step.finish();
+    let mut earned = BTreeMap::new();
+    for (platform, report) in cached.iter() {
+        if !report.has_day_in(since, through) {
+            continue;
+        }
+        let mut sum = 0.0;
+        let mut measured = false;
+        for &(open_day, close_day, usd) in &report.priced_spans {
+            if open_day >= since && close_day <= through {
+                sum += usd;
+                measured = true;
+            }
+        }
+        earned.insert(
+            platform.to_owned(),
+            NetEarning {
+                usd: Some(sum),
+                measured,
+            },
+        );
+    }
+
+    // 3.x `api_earnings_net`: `_get_all_worker_containers()` (online workers'
+    // containers, routed copies and Android apps) and every worker's row
+    // for its metering and draw (app/main.py:317-484,12605-12702).
+    let readings = crate::placement::worker_containers(&rows);
+    let workers: Vec<NetWorker> = rows
+        .iter()
+        .map(|w| {
+            let info = &w.info;
+            NetWorker {
+                id: w.id,
+                client_id: w.client_id.clone().unwrap_or_default(),
+                // power.is_metered: `bool(info["metered"])` when present, else metered.
+                metered: info
+                    .get("metered")
+                    .filter(|v| !v.is_null())
+                    .map(|v| crate::placement::truthy(Some(v))),
+                // `float(info.get("host_tdp_watts") or host_tdp)`.
+                host_tdp_watts: info
+                    .get("host_tdp_watts")
+                    .filter(|v| crate::placement::truthy(Some(v)))
+                    .and_then(|v| match v {
+                        Value::Number(n) => n.as_f64(),
+                        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+                        Value::String(t) => t.trim().parse::<f64>().ok(),
+                        _ => None,
+                    }),
+            }
+        })
+        .collect();
 
     let cat = live_routes::load_catalog();
     let mut services = BTreeMap::new();
@@ -420,13 +413,7 @@ async fn get_income_csv(
                 conn,
                 rusqlite::TransactionBehavior::Deferred,
             )?;
-            let ledger = cashpilot_account_history::load(&tx)?;
-            let platforms = earning_platforms(&tx)?;
-            let mut reports = Vec::new();
-            for platform in platforms {
-                let report = ledger.report(&platform, win_end);
-                reports.push((platform, report));
-            }
+            let step = cashpilot_account_history::prepare_cached(&tx)?;
 
             let payouts = {
                 let mut stmt = tx.prepare(
@@ -449,12 +436,24 @@ async fn get_income_csv(
                 .collect::<rusqlite::Result<Vec<_>>>()?
             };
             tx.commit()?;
-            Ok((reports, payouts))
+            Ok((step, payouts))
         });
 
-    let Ok((reports, payout_rows)) = loaded else {
+    let Ok((step, payout_rows)) = loaded else {
         return crate::pycompat::internal_server_error();
     };
+    let cached = step.finish();
+
+    // Materialize only the requested window's export steps from the single cached
+    // full-history report, outside the DB lock and without caching per end date.
+    let reports: Vec<(String, cashpilot_earnings::Report)> = cached
+        .iter()
+        .map(|(platform, compact)| {
+            let mut report = cashpilot_earnings::Report::default();
+            report.steps = compact.export_steps(win_start, win_end);
+            (platform.to_owned(), report)
+        })
+        .collect();
 
     let cat = live_routes::load_catalog();
     let meta_for = |slug: &str| -> (&'static str, bool) {

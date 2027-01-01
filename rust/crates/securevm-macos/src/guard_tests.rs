@@ -19,6 +19,8 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod proof_tests;
+
 const TEST_MAC: &str = "5a:94:ef:e4:0c:72";
 const TEST_GW: &str = "192.168.64.1";
 const TEST_BIN: &str = "/Library/Application Support/CashPilot/SecureVM/bin";
@@ -51,6 +53,10 @@ struct Model {
     second: Option<bool>,
     cut_fails: bool,
     vm_runs: bool,
+    /// `tart stop` changes nothing.
+    stop_fails: bool,
+    /// `tart list` gives no answer until its time is over.
+    list_hangs: bool,
     verdict_stuck: bool,
     calls: Vec<String>,
 }
@@ -62,13 +68,15 @@ struct GuardHost {
     vm: String,
     /// The clock at which the daemon's loop is told to end.
     end: Option<WallTime>,
+    /// The guest's side of a whole proof; without it no proof gets far.
+    net: Option<proof_tests::GuestNet>,
 }
 
 impl Runner for GuardHost {
     fn run_input(
         &self,
-        _: &Ctx,
-        _: Option<&str>,
+        ctx: &Ctx,
+        stdin: Option<&str>,
         name: &str,
         args: &[String],
     ) -> Result<String, RunError> {
@@ -77,6 +85,11 @@ impl Runner for GuardHost {
         h.calls.push(call.clone());
         let err = |m: &str| Err(RunError::new(Some(1), m));
         let c = call.as_str();
+        if let Some(net) = &self.net
+            && let Some(out) = net.command(ctx, &self.clock, c, stdin.unwrap_or_default(), &h)
+        {
+            return Ok(out);
+        }
         if h.ps_fails && c.contains("/bin/ps ") {
             return err("ps: no answer");
         }
@@ -142,12 +155,20 @@ impl Runner for GuardHost {
             return Ok("vmenet0: flags=8963<UP>".into());
         }
         if c.starts_with("/bin/launchctl ") && c.ends_with(" list --format json") {
+            let left = ctx.remaining().expect("tart list has no time limit");
+            if h.list_hangs {
+                self.clock.advance(left);
+                return err("context deadline exceeded");
+            }
             return Ok(format!(
                 r#"[{{"Name":"{}","Running":{}}}]"#,
                 self.vm, h.vm_runs
             ));
         }
         if c.starts_with("/bin/launchctl ") && c.ends_with(&format!(" stop {}", self.vm)) {
+            if h.stop_fails {
+                return err("tart: the VM does not stop");
+            }
             h.vm_runs = false;
             if !h.other_vm_first {
                 h.second = None;
@@ -198,6 +219,14 @@ impl Runner for GuardHost {
                 .collect::<Vec<_>>()
                 .join("\n");
             h.rules = rules.to_owned();
+            return Ok(String::new());
+        }
+        if c == format!("/sbin/pfctl -a {} -F rules", self.anchor) {
+            h.rules = String::new();
+            return Ok(String::new());
+        }
+        if c == format!("/sbin/pfctl -a {} -F Tables", self.anchor) {
+            h.table = String::new();
             return Ok(String::new());
         }
         if c.starts_with("/sbin/pfctl -k ") || c == "/sbin/pfctl -s References" {
@@ -251,6 +280,9 @@ impl MacHost for GuardHost {
     /// Another VM still has bridge100 and vmenet0, so macOS makes the next.
     fn start_tart(&self, _: &Install, _: &Path, _: &Path, a: &[String]) -> Result<(), String> {
         let block = a.iter().position(|x| x == "--net-softnet-block").unwrap();
+        if let Some(net) = &self.net {
+            net.boot(a);
+        }
         let mut h = self.m.borrow_mut();
         h.second = Some(true);
         h.vm_runs = true;
@@ -292,7 +324,10 @@ impl MacHost for GuardHost {
         Ok(0)
     }
     fn proof_net(&self) -> &dyn ProofNet {
-        &crate::fake::FakeNet
+        match &self.net {
+            Some(net) => net,
+            None => &crate::fake::FakeNet,
+        }
     }
 }
 
@@ -337,6 +372,7 @@ fn fixture(dir: &Path, id: &InstanceId) -> Daemon<GuardHost> {
         anchor: n.anchor.clone(),
         vm: n.vm.clone(),
         end: None,
+        net: None,
     };
     let inst = Install {
         owner: "earnerowner".into(),
@@ -858,4 +894,74 @@ fn a_failed_second_read_does_not_cut_another_vm() {
     assert!(d.h.m.borrow().bridges_fail, "the second read did not come");
     assert_eq!(st.network, NET_OFF, "{st:?}");
     assert_no_port_touched(&d);
+}
+
+/// The report of the own public IP is asked for again once it is old, and also
+/// when its time is still to come, because the clock went back since.
+#[test]
+fn an_own_ip_report_from_the_future_counts_as_missing() {
+    let at = chrono::DateTime::parse_from_rfc3339("2026-05-01T10:00:00+02:00").unwrap();
+    for (seconds, asked) in [
+        (0, false),
+        (299, false),
+        (300, true),
+        (-1, true),
+        (-4000, true),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let n = MacNames::at(
+            &InstanceId::DEFAULT,
+            t.path().join("root"),
+            t.path().join("plist"),
+        );
+        std::fs::create_dir_all(&n.paths.state).unwrap();
+        let deny = n.paths.state.join(DENY_FILE);
+        std::fs::write(&deny, format_deny(&["203.0.113.7"])).unwrap();
+        let mut h = crate::fake::FakeHost::new();
+        h.public = Some(vec!["203.0.113.8".parse().unwrap()]);
+        h.clock = FakeClock::at(at + chrono::Duration::seconds(seconds));
+        let mut d = Daemon::new(n, h, Box::new(|_| {}));
+        d.last_own_ip = Some(at);
+        d.own_ip_changed(&Ctx::background()).unwrap();
+        let text = std::fs::read_to_string(&deny).unwrap();
+        assert_eq!(text.contains("203.0.113.8"), asked, "{seconds} s: {text}");
+    }
+}
+
+/// A Tart that does not answer and a VM that does not stop: the proof ends, its
+/// status tells that the VM may be online, and the cleanup tries one stop.
+#[test]
+fn a_tart_that_hangs_does_not_hold_up_the_end_of_a_proof() {
+    for hangs in [true, false] {
+        let t = tempfile::tempdir().unwrap();
+        let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+        another_vm_has_the_names(&d);
+        {
+            let mut h = d.h.m.borrow_mut();
+            h.vm_runs = true;
+            h.stop_fails = true;
+            h.list_hangs = hangs;
+        }
+        let stops = |d: &Daemon<GuardHost>| {
+            let end = format!(" stop {}", d.n.vm);
+            let h = d.h.m.borrow();
+            h.calls.iter().filter(|c| c.ends_with(&end)).count()
+        };
+        let pf = d.prove(&Ctx::background());
+        assert!(!pf.green, "{pf:?}");
+        let st: Status = read_json(&d.n.paths.state.join(STATUS_FILE)).unwrap();
+        assert!(!st.proving, "{st:?}");
+        assert_eq!(
+            (st.network.as_str(), st.fence.as_str()),
+            (NET_CONNECTED, FENCE_UNKNOWN),
+            "{st:?}"
+        );
+        assert_eq!(stops(&d), 1);
+        // The next pass does not give up.
+        d.pass(&Ctx::background(), false);
+        assert_eq!(stops(&d), 2);
+        d.pass(&Ctx::background(), false);
+        assert_eq!(stops(&d), 3);
+        assert_no_port_touched(&d);
+    }
 }

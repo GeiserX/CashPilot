@@ -27,6 +27,10 @@ const WAKE_GAP: Duration = Duration::from_secs(90);
 /// guard.go:24
 const OWN_IP_EVERY: Duration = Duration::from_secs(5 * 60);
 
+/// How often a pass looks again at once when the Secure VM may have started
+/// during it.
+const PASS_TRIES: usize = 3;
+
 // instances.go:27-33
 pub(crate) const COPIES_WAIT: Duration = Duration::from_secs(30);
 pub(crate) const STOP_SETTLE: Duration = Duration::from_secs(45);
@@ -107,6 +111,11 @@ pub struct Daemon<H: MacHost> {
     pub(crate) distrust: bool,
     /// This process has checked that it can write its state folder.
     state_checked: bool,
+    /// The Secure VM may have started during the pass.
+    look_again: bool,
+    /// A stop was just tried and failed, so the same cleanup does not wait for
+    /// another one.
+    pub(crate) stop_failed: bool,
     pub(crate) restart_pending: bool,
     pub(crate) restart_at: Option<WallTime>,
     pub(crate) start_err: Option<DErr>,
@@ -155,6 +164,8 @@ impl<H: MacHost> Daemon<H> {
             last_own_ip: None,
             distrust: false,
             state_checked: false,
+            look_again: false,
+            stop_failed: false,
             restart_pending: false,
             restart_at: None,
             start_err: None,
@@ -329,6 +340,16 @@ impl<H: MacHost> Daemon<H> {
         })
     }
 
+    /// Stops the Secure VM and tells whether it is confirmed off now.
+    fn stopped_now(&mut self, ctx: &Ctx, inst: &Install) -> bool {
+        if !self.stop_failed {
+            self.stop_vm(ctx, inst);
+        }
+        let off = matches!(self.running(ctx, inst), Ok(false));
+        self.stop_failed = !off;
+        off
+    }
+
     /// guard.go:139 `stopUnlocated`: no port is known to be the Secure VM's.
     ///
     /// No port is touched, because any of them can belong to another VM. The
@@ -339,11 +360,16 @@ impl<H: MacHost> Daemon<H> {
     /// rules and its softnet lists, and is reported as possibly online.
     pub(crate) fn stop_unlocated(&mut self, ctx: &Ctx, inst: &Install, st: &mut Status) -> bool {
         if let Ok(false) = self.running(ctx, inst) {
+            if !self.clear_fence(ctx, inst) {
+                return self.started_meanwhile(st);
+            }
             st.network = NET_OFF.into();
             return true;
         }
-        self.stop_vm(ctx, inst);
-        if let Ok(false) = self.running(ctx, inst) {
+        if self.stopped_now(ctx, inst) {
+            if !self.clear_fence(ctx, inst) {
+                return self.started_meanwhile(st);
+            }
             st.network = NET_OFF.into();
             st.reason = join_reason(
                 &st.reason,
@@ -358,6 +384,104 @@ impl<H: MacHost> Daemon<H> {
             "its port could not be found, and the Secure VM did not stop, so it may still be on the network",
         );
         false
+    }
+
+    /// The Secure VM was off a moment ago and may run now: `pass` looks again at
+    /// once, and until then it counts as possibly online.
+    fn started_meanwhile(&mut self, st: &mut Status) -> bool {
+        self.look_again = true;
+        st.network = NET_CONNECTED.into();
+        st.fence = FENCE_UNKNOWN.into();
+        st.reason = join_reason(
+            &st.reason,
+            "the Secure VM may have started during the check, so it may be on the network",
+        );
+        false
+    }
+
+    /// Takes the fence's rules and table out of pf once another VM has the
+    /// bridge they name. macOS gives the name of a bridge to the next VM, of
+    /// any program, and the rules would fence that one.
+    ///
+    /// The caller has just found the Secure VM off. It can still be started
+    /// outside this daemon, so that is checked again right before the flush and
+    /// once more after it. Returns false when it is not clearly off any more.
+    /// Its rules are then kept, or loaded again, and the pass must run again.
+    ///
+    /// The rules stay while nobody uses the bridge: each start loads its own
+    /// before the guest gets its port. Every command names the Secure VM's own
+    /// anchor. Rules that stay are tried again at the next pass; a table
+    /// without rules does nothing.
+    fn clear_fence(&self, ctx: &Ctx, inst: &Install) -> bool {
+        let anchor = self.n.anchor.as_str();
+        let Ok(rules) = self.run(ctx, "/sbin/pfctl", &["-a", anchor, "-sr"]) else {
+            return true;
+        };
+        if rules.trim().is_empty() {
+            return true;
+        }
+        let Ok(bs) = self.bridges(ctx) else {
+            return true;
+        };
+        let Some(taken) = bs
+            .iter()
+            .find(|b| !b.members.is_empty() && rules.contains(&format!(" on {} ", b.name)))
+        else {
+            return true;
+        };
+        if self.may_be_back(ctx, inst).is_some() {
+            self.logf("the Secure VM may have started, so its pf rules stay");
+            return false;
+        }
+        let mut cleared = true;
+        for what in ["rules", "Tables"] {
+            if let Err(e) = self.run(ctx, "/sbin/pfctl", &["-a", anchor, "-F", what]) {
+                self.logf(format!("could not clear the fence's {what}: {}", e.message));
+                cleared = false;
+                break;
+            }
+        }
+        if let Some(bridge) = self.may_be_back(ctx, inst) {
+            let bridge = bridge.unwrap_or_else(|| taken.clone());
+            self.logf(format!(
+                "the Secure VM may have started; loading its fence on {} again",
+                bridge.name
+            ));
+            let loaded = std::fs::read_to_string(self.state(DENY_FILE))
+                .map_err(|e| path_err("open", &self.state(DENY_FILE), &e))
+                .and_then(|raw| parse_deny(&raw))
+                .and_then(|deny| {
+                    let deny: Vec<IpAddr> = deny.into_iter().map(IpAddr::V4).collect();
+                    self.load_fence(ctx, &bridge, &deny, &[])
+                        .map_err(|e| e.to_string())
+                });
+            if let Err(e) = loaded {
+                self.logf(format!("could not load the fence again: {e}"));
+            }
+            return false;
+        }
+        if cleared {
+            self.logf(format!(
+                "the Secure VM is off and another one uses {}; its pf rules are cleared",
+                taken.name
+            ));
+        }
+        true
+    }
+
+    /// `None` only when the Secure VM is clearly off: it does not run, and no
+    /// bridge knows its guest. Otherwise the guest's bridge, when one has it.
+    fn may_be_back(&self, ctx: &Ctx, inst: &Install) -> Option<Option<Bridge>> {
+        let off = matches!(self.running(ctx, inst), Ok(false));
+        // Read last, because this is the quicker of the two.
+        match self.bridges(ctx) {
+            Err(_) => Some(None),
+            Ok(bs) => match guest_port(&bs, &inst.mac) {
+                Some((b, _)) => Some(Some(b)),
+                None if off => None,
+                None => Some(None),
+            },
+        }
     }
 
     /// guard.go:162 `bridges`.
@@ -426,8 +550,7 @@ impl<H: MacHost> Daemon<H> {
             "cut of {} from {} FAILED: {}; stopping {}",
             l.port, l.bridge.name, err.message, self.n.vm
         ));
-        self.stop_vm(ctx, inst);
-        if let Ok(false) = self.running(ctx, inst) {
+        if self.stopped_now(ctx, inst) {
             return (NET_OFF.into(), Ok(()));
         }
         (
@@ -468,13 +591,25 @@ impl<H: MacHost> Daemon<H> {
             boot = true;
         }
         self.last_pass = Some(now);
-        let mut st = Status {
-            version: STATUS_VERSION,
-            written_at: GoTime::at(now),
-            vm: self.n.vm.clone(),
-            ..Status::default()
+        let mut tries = 0;
+        let mut st = loop {
+            let mut st = Status {
+                version: STATUS_VERSION,
+                written_at: GoTime::at(now),
+                vm: self.n.vm.clone(),
+                ..Status::default()
+            };
+            self.look_again = false;
+            self.pass_body(ctx, boot, &mut st);
+            tries += 1;
+            if !self.look_again || tries == PASS_TRIES {
+                break st;
+            }
+            // As at boot: a VM that this daemon did not start is cut first.
+            boot = true;
         };
-        self.pass_body(ctx, boot, &mut st);
+        // The next pass tries a stop again.
+        self.stop_failed = false;
         self.write_status(&mut st);
         st
     }
@@ -754,9 +889,12 @@ impl<H: MacHost> Daemon<H> {
     }
 
     /// guard.go:558 `ownIPChanged`.
-    fn own_ip_changed(&mut self, ctx: &Ctx) -> Result<(), String> {
+    pub(crate) fn own_ip_changed(&mut self, ctx: &Ctx) -> Result<(), String> {
         let now = self.now();
-        if since(now, self.last_own_ip).is_some_and(|g| g < OWN_IP_EVERY) {
+        // A time still to come was noted before the clock went back. It says
+        // nothing about the age of the report, so it counts as none.
+        let age = self.last_own_ip.and_then(|at| (now - at).to_std().ok());
+        if age.is_some_and(|g| g < OWN_IP_EVERY) {
             return Ok(());
         }
         let ips = match self.h.public_ips(ctx) {
@@ -949,10 +1087,11 @@ impl<H: MacHost> Daemon<H> {
 
     /// start.go:47 `tartListed`.
     pub(crate) fn tart_listed(&self, ctx: &Ctx, inst: &Install) -> Result<bool, String> {
+        let ctx = ctx.with_timeout(READ_LIMIT);
         let tart = tart_exe(self.bin()).display().to_string();
         let out = self
             .as_owner(
-                ctx,
+                &ctx,
                 inst,
                 &[tart, "list".into(), "--format".into(), "json".into()],
             )

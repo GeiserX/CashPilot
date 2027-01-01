@@ -741,7 +741,9 @@ const cardArea = (slug: string) => [
 
 function sayOutput(slug: string, text: string) {
   const output = document.querySelector<HTMLPreElement>(`[data-output-slug="${slug}"]`);
-  if (output) output.textContent = text;
+  if (!output) return;
+  output.textContent = text;
+  if (text) output.scrollIntoView({ block: "center" });
 }
 
 /** An error under the card, or as a toast when the card is gone. */

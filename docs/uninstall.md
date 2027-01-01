@@ -1,6 +1,8 @@
 # Removing CashPilotClub completely { #removing-cashpilot-completely }
 
-This page removes CashPilotClub and everything it created on a machine, so that a new install starts clean. Use it to reset a test instance, or to leave for good.
+This page removes a CashPilotClub server or worker that runs in Docker, and everything it created on that machine, so that a new install starts clean. Use it to reset a test instance, or to leave for good.
+
+**You have the Desktop app?** Go to [Remove CashPilotClub Desktop](#remove-cashpilotclub-desktop). The steps before it are for Docker installs only.
 
 `docker compose down -v` is not enough on its own. It removes only CashPilotClub's own containers and their volumes. The services CashPilotClub deployed (the earners) keep running and earning. Their data, the fenced network and a firewall table also stay on the machine. The steps below remove those too.
 
@@ -120,6 +122,12 @@ sort -u cashpilot-images.txt | xargs -r docker image rm
 
 Docker refuses to remove an image that another container still uses, and prints `conflict: unable to delete`. That image is shared with something else on the machine, so leave it.
 
+The [check of a backup](backup-restore.md#verify-it-or-it-is-not-a-backup) downloads `drumsergio/cashpilot:3.7.5`, which the list does not hold. This removes it, and prints nothing if it is not there:
+
+```bash
+docker image ls --format '{{.Repository}}:{{.Tag}}' drumsergio/cashpilot:3.7.5 | xargs -r docker image rm
+```
+
 The in-app updater also pulls `docker:27.5.1-cli`. Other programs use that image too, so remove it only if nothing else on the machine does.
 
 **Step 7.** Remove the files and folders you no longer need. `cashpilot-folders.txt` lists the host folders the services used, such as the Storj or Sia storage. Read it, and delete only the folders you no longer want.
@@ -212,9 +220,132 @@ Those containers carry the same `cashpilot.managed=true` label, so step 1 and st
 
 ---
 
+## Remove CashPilotClub Desktop
+
+This section is for the app from [cashpilot.club/download](https://cashpilot.club/download/). On every system it has two ways: **for a while**, which keeps your data for a later install, and **for good**.
+
+| What | macOS | Linux | Windows |
+|---|---|---|---|
+| Settings, earnings history, saved logins | `~/Library/Application Support/com.cashpilot.desktop` | `~/.local/share/cashpilot-desktop` | `%APPDATA%\CashPilot Desktop` |
+| The keys that open the saved logins | the login keychain (Keychain Access) | the login keyring, or hidden files in the data folder if there is no keyring | Windows Credential Manager |
+
+!!! warning "The keys belong to the data"
+    The app encrypts your saved logins and proxies with the key `credential-master-key`. If you delete this key, the app does not open the data folder any more, and no copy of it. It says **CashPilotClub failed to start**. Nobody can bring the logins back. Delete the keys only together with the data, and only if you want to use no copy of them again.
+
+    The keys belong to your user account, so all data folders of the account share them. If another data folder still needs them, leave out `--delete-shared-keychain`. On Windows, keep the entries in the Credential Manager.
+
+!!! warning "Your data are in another folder?"
+    This is the case if you use `--data-dir` or `CASHPILOT_DESKTOP_DATA_DIR`, or `XDG_DATA_HOME` on Linux. Add `--data-dir "<your folder>"` to each cleanup command below. Without this option, the command uses the folder in these variables. If the terminal does not have them, it uses the folder in the table, and that can be the data of another copy.
+
+**Leaving for good:** cash out at each provider first. Your balance stays there, not in the app.
+
+**Earners in Docker:** they are containers, and they run on when you quit or remove the app. Remove each of them in the app first, or use the option `--remove-all-desktop-containers` below. It removes the containers of every CashPilotClub Desktop on this computer's Docker, and no others. Their volumes and images stay, and so do the Docker network `cashpilot-isolated` and its firewall rules.
+
+### macOS
+
+Always start with these two steps. If you only drag the app into the Trash, the background helper keeps running and stays in the login items.
+
+1. At the end of **Settings**, under **Background Earning**, turn off **Earning in the background**. It then says **Off — earners stop when you quit**.
+2. Quit the app from its icon in the menu bar: **Quit CashPilotClub Desktop**.
+
+**For a while.** Drag the app from **Applications** to the Trash. Your data and the keys stay. Install the app again later, and it finds them. Then turn background earning on again.
+
+**For good.** Open the Terminal app and run this before you delete the app:
+
+```bash
+"/Applications/cashpilot-desktop.app/Contents/MacOS/CashPilot Desktop" --uninstall-cleanup --delete-data --delete-shared-keychain
+```
+
+It removes the background helper, the data folder and the keys. Leave out `--delete-shared-keychain` if you want to keep the keys for a copy of the data. Decide now: once the data folder is gone, the command refuses this option. Add `--remove-all-desktop-containers` to remove the earners in Docker too. Then drag the app to the Trash.
+
+These small files stay. They hold no logins. Some of them are locks, and all copies of the app share them. Delete the files only when no other copy of CashPilotClub Desktop runs in your user account:
+
+```bash
+rm -rf ~/Library/Caches/com.wails.cashpilot-desktop ~/Library/WebKit/com.wails.cashpilot-desktop
+rm -f ~/Library/Preferences/com.wails.cashpilot-desktop.plist \
+  ~/Library/LaunchAgents/.cloud.cashpilot.desktop.helper.registration.lock \
+  "$HOME/Library/Application Support/com.cashpilot.desktop.keychain.lock"
+```
+
+**If the app is already in the Trash,** the background helper runs on until you sign out. After that, macOS keeps trying to start the missing app. Put the app back into **Applications**, or [download it again](https://cashpilot.club/download/). Then do the two steps at the top, or run the command for good, and remove the app again.
+
+**If the data are gone and the keys are still there,** delete the keys by hand. All items of the app have the same name in Keychain Access, so look at the account of each one:
+
+1. Open Keychain Access. Choose **login** at the left, and search for `CashPilot Desktop`.
+2. Click each item once, and read its **Account** above the list.
+3. Delete the items with the account `credential-master-key`, `fleet-api-key`, `upstream-pairing`, `upstream-pairing-alt`, `upstream-enrolment-key` or `upstream-worker-key`. The ones that start with `upstream-` exist only if the app was connected to a server.
+4. Keep the item with the account `securevm-guest-passwords` as long as you use the Secure VM. The VM needs it.
+
+### Linux
+
+Always start with these two steps. If you only delete the app, the background helper keeps running. After the next sign-in, Linux tries to start the missing file again and again.
+
+1. At the end of **Settings**, under **Background Earning**, turn off **Earning in the background**. It then says **Off — earners stop when you quit**.
+2. Quit the app from its icon in the top bar: **Quit CashPilotClub Desktop**.
+
+**For a while.** Delete the file `CashPilot Desktop` from the folder where you unpacked it. Your data and the keys stay. Unpack the app again later, and it finds them. Then turn background earning on again.
+
+**For good.** First look where the keys are. In a terminal, run:
+
+```bash
+ls ~/.local/share/cashpilot-desktop/.credential_key
+```
+
+If your data are in another folder, look for `.credential_key` there. With `XDG_DATA_HOME`, that is `$XDG_DATA_HOME/cashpilot-desktop`.
+
+Then go to the folder that holds the app, and run one of these two commands before you delete the app.
+
+If `ls` shows the file, there is no keyring, and the keys are in the data folder. This command removes both:
+
+```bash
+"./CashPilot Desktop" --uninstall-cleanup --delete-data
+```
+
+If `ls` says "No such file or directory", the keys are in the keyring. This command removes the data folder and the keys:
+
+```bash
+"./CashPilot Desktop" --uninstall-cleanup --delete-data --delete-shared-keychain
+```
+
+Add `--remove-all-desktop-containers` to remove the earners in Docker too.
+
+If the command says that it "could not confirm that the shared keychain entries were removed", the data folder is still there, but the app does not open it any more. Finish the removal:
+
+- **You have a keyring:** it can be locked. Unlock it, and run the same command again. Do not use the first command here. It deletes the folder and leaves the keys, and the option for the keys is refused after that.
+- **The computer has no keyring:** run the first command.
+
+Then delete the app. These small files stay. They hold no logins. Some of them are locks, and all copies of the app share them. Delete the files only when no other copy of CashPilotClub Desktop runs in your user account:
+
+```bash
+rm -rf ~/.local/share/com.wails.cashpilot-desktop ~/.config/cashpilot-desktop
+rm -f ~/.config/systemd/user/.cashpilot-helper.service.registration.lock \
+  ~/.config/systemd/user/cashpilot-helper.service.reload-pending.lock
+```
+
+### Windows
+
+We have not walked through these steps on Windows ourselves. They follow the uninstaller's own description.
+
+If you used the setup: open **Settings > Apps > Installed apps**, find CashPilotClub Desktop, and click **Uninstall**. It closes the app and removes the background helper. It then asks what else to remove:
+
+- **For a while:** leave **Delete my CashPilotClub data** empty. A new install finds your data again.
+- **For good:** tick **Delete my CashPilotClub data**. Tick **Stop and remove the earning apps CashPilotClub Desktop started** too, unless they should run on. The keys stay in Windows. To delete them, open **Credential Manager > Windows Credentials** and remove the entries that start with `CashPilot Desktop:`. Keep the one with `securevm-guest-passwords` in its name as long as you have a Secure VM. Keep all of them if another data folder still needs them.
+
+The uninstaller does not know a folder that you gave with `--data-dir`. In that case, leave **Delete my CashPilotClub data** empty, and delete your folder by hand after the uninstall.
+
+If you use the app as one file without the setup, turn off **Earning in the background** at the end of **Settings** and quit it first. For good, run this in PowerShell, in the folder that holds the file, and then delete the file:
+
+```powershell
+& ".\CashPilot-Desktop-windows-amd64.exe" --uninstall-cleanup --delete-data --delete-shared-keychain 2>&1 | Out-Host
+```
+
+On a PC with an Arm processor the file is `CashPilot-Desktop-windows-arm64.exe`.
+
+---
+
 ## Check that nothing is left
 
-Each command prints nothing on a clean machine:
+These checks are for a Docker install. Each command prints nothing on a clean machine:
 
 ```bash
 docker ps -a --filter name=cashpilot --format '{{.Names}}'
@@ -251,7 +382,7 @@ CashPilotClub does not create these. Some pages in these docs suggest them. Chec
 
 | What | Where it came from | How to check |
 |---|---|---|
-| Backups of the UI and workers | [Backing up and restoring](backup-restore.md) | Check where you ran the copies for `cashpilot-backup-*`, unfinished `.part` folders, `cashpilot-worker-backup-*`, `cashpilot-host-backup/.fleet_key.saved` and any other saved key files. Check other drives and remote copies too. |
+| Backups of the UI and workers | [Backing up and restoring](backup-restore.md) | Check where you ran the copies for `cashpilot-backup-*`, unfinished `.part` folders, `cashpilot-settings-*` in your home folder, `cashpilot-worker-backup-*`, `cashpilot-host-backup/.fleet_key.saved` and any other saved key files. Check other drives and remote copies too. |
 | Router port forwards for Mysterium, Storj, Sia or Anyone | the service guides | your router's port forwarding page |
 | A daily update entry in cron | [Getting started](getting-started.md#automating-updates-optional) | `crontab -l` |
 | Firewall rules for `cp-isolated`, and a boot hook that adds them (`earner-fence.service`, Unraid `go` file) | [Protecting your home network](home-network-security.md), [Test your isolation](isolation-check.md) | `sudo iptables -S DOCKER-USER`, `systemctl status earner-fence` |

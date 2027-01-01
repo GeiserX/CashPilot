@@ -15,7 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use cashpilot_earnings::{Day, Ledger, Reading, Stream};
+use cashpilot_earnings::Day;
 use cashpilot_fleet::worker::{Account, Heartbeat, Registry};
 use cashpilot_fleet_tls::FleetPeer;
 use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller as HeartbeatCaller};
@@ -1380,41 +1380,6 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
 /// The trailing window of the heartbeat earnings (`app/main.py:15759`, `days: int = 30`).
 const HEARTBEAT_EARNINGS_DAYS: Day = 30;
 
-fn parse_earnings_day(date: &str) -> Option<Day> {
-    let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
-    Some(
-        day.and_hms_opt(0, 0, 0)?
-            .and_utc()
-            .timestamp()
-            .div_euclid(86_400),
-    )
-}
-
-/// Same stream mapping as `store_bridge::stream_from_row`: a tagged account id that is not
-/// a UUID v4 maps to a stable synthetic UUID v4, so rules and retirements still match it.
-fn earnings_stream(platform: &str, source: &str, account_id: &str) -> Option<Stream> {
-    if account_id.is_empty() {
-        return Stream::new(platform, source, None).ok();
-    }
-    if let Ok(stream) = Stream::new(platform, source, Some(account_id)) {
-        return Some(stream);
-    }
-    let digest = ring::digest::digest(&ring::digest::SHA256, account_id.as_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&digest.as_ref()[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let synthetic = format!(
-        "{}-{}-{}-{}-{}",
-        hex::encode(&bytes[0..4]),
-        hex::encode(&bytes[4..6]),
-        hex::encode(&bytes[6..8]),
-        hex::encode(&bytes[8..10]),
-        hex::encode(&bytes[10..16]),
-    );
-    Stream::new(platform, source, Some(&synthetic)).ok()
-}
-
 /// Port of the data half of `_earnings_for_worker` (`app/main.py:15788-15835`).
 ///
 /// `measured_usd[slug]` is the USD the platform earned over the trailing 30 days
@@ -1424,171 +1389,69 @@ fn earnings_stream(platform: &str, source: &str, account_id: &str) -> Option<Str
 /// that more than one worker reports in its apps or containers. `None` when the store
 /// cannot be read, so the reply leaves `earnings` out as 3.x does.
 fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
-    store.with_connection(|conn| {
-        let mut ledger = Ledger::account_mapping();
-        let mut platforms: BTreeSet<String> = BTreeSet::new();
-        let mut loaded: BTreeSet<Stream> = BTreeSet::new();
-        let mut stmt = conn
-            .prepare(
-                "SELECT platform, date, balance, currency, fx_rate_usd, earned, \
-                        COALESCE(source, 'server'), COALESCE(account_id, '') \
-                 FROM earnings ORDER BY date, id",
-            )
-            .ok()?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, f64>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, Option<f64>>(4)?,
-                    r.get::<_, Option<f64>>(5)?,
-                    r.get::<_, String>(6)?,
-                    r.get::<_, String>(7)?,
-                ))
-            })
-            .ok()?;
-        for row in rows {
-            let (platform, date, balance, currency, fx_rate_usd, earned, source, account_id) =
-                row.ok()?;
-            if let Some(day) = parse_earnings_day(&date)
-                && let Some(stream) = earnings_stream(&platform, &source, &account_id)
-                && ledger
-                    .upsert(
-                        &stream,
-                        Reading {
-                            day,
-                            balance,
-                            currency,
-                            earned,
-                            fx_rate_usd,
-                        },
-                    )
-                    .is_ok()
-            {
-                platforms.insert(platform);
-                loaded.insert(stream);
-            }
-        }
-
-        let mut rules: Vec<(Stream, Day, String)> = Vec::new();
-        let mut rstmt = conn
-            .prepare(
-                "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical \
-                 FROM account_rules r \
-                 JOIN source_accounts a ON a.id = r.stream \
-                 ORDER BY a.platform, r.effective, r.stream",
-            )
-            .ok()?;
-        let rrows = rstmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                ))
-            })
-            .ok()?;
-        for row in rrows {
-            let (platform, source, account_id, effective, canonical) = row.ok()?;
-            if let Some(day) = parse_earnings_day(&effective)
-                && let Some(stream) = earnings_stream(&platform, &source, &account_id)
-                && loaded.contains(&stream)
-                && !canonical.trim().is_empty()
-            {
-                rules.push((stream, day, canonical));
-            }
-        }
-        ledger.restore_rules(rules).ok()?;
-
-        let mut ret_stmt = conn
-            .prepare("SELECT platform, source, account_id FROM source_accounts WHERE retired != 0")
-            .ok()?;
-        let ret_rows = ret_stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })
-            .ok()?;
-        for row in ret_rows {
-            let (platform, source, account_id) = row.ok()?;
-            if let Some(stream) = earnings_stream(&platform, &source, &account_id)
-                && loaded.contains(&stream)
-            {
-                let _ = ledger.retire(&stream);
-            }
-        }
-
-        // Which platforms run on more than one worker, counted across the fleet
-        // (`app/main.py:15806-15815`): each worker counts a slug once.
-        let mut running_on: BTreeMap<String, usize> = BTreeMap::new();
+    let (step, worker_rows) = store.with_connection(|conn| {
+        let step = cashpilot_account_history::prepare_lenient_cached(conn).ok()?;
         let mut wstmt = conn
             .prepare("SELECT COALESCE(apps, '[]'), COALESCE(containers, '[]') FROM workers")
             .ok()?;
-        let wrows = wstmt
+        let wrows: Vec<(String, String)> = wstmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .ok()?
+            .collect::<rusqlite::Result<_>>()
             .ok()?;
-        for row in wrows {
-            let (apps, containers) = row.ok()?;
-            let mut seen: BTreeSet<String> = BTreeSet::new();
-            for raw in [apps, containers] {
-                let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(&raw) else {
-                    continue;
-                };
-                for entry in entries {
-                    let slug = entry
-                        .get("slug")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .unwrap_or("");
-                    if !slug.is_empty() && seen.insert(slug.to_owned()) {
-                        *running_on.entry(slug.to_owned()).or_default() += 1;
-                    }
-                }
-            }
-        }
+        Some((step, wrows))
+    })?;
 
-        let cutoff = today - HEARTBEAT_EARNINGS_DAYS;
-        let mut measured_usd: BTreeMap<String, Option<f64>> = BTreeMap::new();
-        for slug in platforms {
-            let report = ledger.report(&slug, today);
-            // 3.x selects only readings inside the window, so a delta whose opening
-            // reading predates the window earns nothing there and measures nothing:
-            // a day priced only by such a delta stays unknown.
-            // 3.x marks a platform measured on any priced delta with both readings
-            // in the window, a zero gain included (database.py:5617-5632).
-            let measured = report
-                .priced_spans
-                .iter()
-                .any(|&(since, day, _)| since >= cutoff && day >= cutoff);
-            let mut usd = 0.0;
-            for &(since, day, amount) in &report.priced_spans {
-                if day >= cutoff && since < cutoff {
-                    usd -= amount;
+    // Compute reports and filter outside the shared SQLite connection lock.
+    let cached = step.finish();
+    // Which platforms run on more than one worker, counted across the fleet
+    // (`app/main.py:15806-15815`): each worker counts a slug once.
+    let mut running_on: BTreeMap<String, usize> = BTreeMap::new();
+    for (apps, containers) in worker_rows {
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for raw in [apps, containers] {
+            let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            for entry in entries {
+                let slug = entry
+                    .get("slug")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if !slug.is_empty() && seen.insert(slug.to_owned()) {
+                    *running_on.entry(slug.to_owned()).or_default() += 1;
                 }
             }
-            for figures in report.days.range(cutoff..).map(|(_, figures)| figures) {
-                if let Some(amount) = figures.accrued_usd {
-                    usd += amount;
-                }
-            }
-            measured_usd.insert(slug, measured.then_some(usd.max(0.0)));
         }
-        let shared = running_on
-            .into_iter()
-            .filter(|(_, workers)| *workers > 1)
-            .map(|(slug, _)| slug)
-            .collect();
-        Some(Account {
-            measured_usd,
-            shared,
-        })
+    }
+
+    let cutoff = today - HEARTBEAT_EARNINGS_DAYS;
+    let mut measured_usd: BTreeMap<String, Option<f64>> = BTreeMap::new();
+    for (slug, report) in cached.iter() {
+        // 3.x selects only readings inside the window, so a delta whose opening
+        // reading predates the window earns nothing there and measures nothing:
+        // a day priced only by such a delta stays unknown.
+        // 3.x marks a platform measured on any priced delta with both readings
+        // in the window, a zero gain included (database.py:5617-5632).
+        let mut measured = false;
+        let mut usd = 0.0;
+        for &(since, day, amount) in &report.priced_spans {
+            if since >= cutoff && day >= cutoff && day <= today {
+                measured = true;
+                usd += amount;
+            }
+        }
+        measured_usd.insert(slug.to_owned(), measured.then_some(usd.max(0.0)));
+    }
+    let shared = running_on
+        .into_iter()
+        .filter(|(_, workers)| *workers > 1)
+        .map(|(slug, _)| slug)
+        .collect();
+    Some(Account {
+        measured_usd,
+        shared,
     })
 }
 

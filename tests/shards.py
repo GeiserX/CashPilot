@@ -24,6 +24,15 @@ from pathlib import Path
 SHARD_ENV = "CASHPILOT_TEST_SHARD"
 REPORT_ENV = "CASHPILOT_TEST_SHARD_REPORT"
 
+# The split counts tests, and a usual test takes about 0.06 s in CI. These
+# modules take about 11 and 9 minutes with far fewer tests, so each counts as
+# many usual tests. Without this, both can land in one shard, which then
+# reaches the time limit of its job.
+SLOW = {
+    "tests/test_cashpilot_vm.py": 10_000,
+    "tests/test_desktop_publish.py": 8_000,
+}
+
 
 def parse_shard(value: str) -> tuple[int, int]:
     """``"2/4"`` -> ``(2, 4)``. Anything else is an error, never "run it all"."""
@@ -56,8 +65,9 @@ def assign(weights: dict[str, int], count: int) -> dict[str, int]:
 
 def select(nodeids: list[str], index: int, count: int) -> list[bool]:
     """For each test, whether shard ``index`` of ``count`` runs it."""
-    weights = Counter(module_of(n) for n in nodeids)
-    shard_of = assign(dict(weights), count)
+    tests = Counter(module_of(n) for n in nodeids)
+    weights = {module: max(n, SLOW.get(module, 0)) for module, n in tests.items()}
+    shard_of = assign(weights, count)
     return [shard_of[module_of(n)] == index for n in nodeids]
 
 
