@@ -1174,7 +1174,9 @@ async fn a_connection_that_only_imported_earnings_ends_with_its_worker() {
 async fn a_worker_that_retires_gets_its_answer_and_its_other_connections_end() {
     let server = Server::new().await;
     let (worker, id) = server.pinned("a").await;
-    let mut idle = open_connection(&server, &worker).await;
+    let body = json!({"client_id": worker.cid, "readings": []});
+    let path = "/api/workers/earnings-import";
+    let mut idle = open_connection_with(&server, &worker, path, &body).await;
     server.sql(
         "UPDATE workers SET system_info = '{\"os\":\"linux\",\"secure_vm\":{\"active\":true}}' \
          WHERE id = ?1",
