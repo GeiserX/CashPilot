@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "你可以以所选币种向一个公开地址挖矿，无需创建账户。"
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock 是一个 DePIN（Decentralized Physical Infrastructure Network，去中心化物理基础设施网络）平台，让你通过共享网络连接赚取加密货币。它是更广泛的 Web3 生态的一部分。有社区 Docker 镜像，但没有官方镜像。浏览器扩展是主要的使用方式。\n"
-  source: "10af70251bd4"
+  text: "Uprock 是一个 DePIN（Decentralized Physical Infrastructure Network，去中心化物理基础设施网络）平台，让你通过共享网络连接赚取加密货币。它是更广泛的 Web3 生态的一部分。有社区 Docker 镜像，但没有官方镜像。它以应用形式运行于 Windows、macOS、Linux、Android 和 iOS，也可以作为 npm 上的 uprock 命令行程序运行。\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "DePIN 网络共享 - 加密货币付款，以浏览器扩展为主"
-  source: "8a2d46191a56"
+  text: "DePIN 网络共享 - 加密货币付款，提供桌面和手机应用"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "基于加密货币/代币的收益。没有官方 Docker 镜像 — 浏览器扩展是主要客户端。"
-  source: "efc9c728dbb6"
+  text: "基于加密货币/代币的收益。没有官方 Docker 镜像。它以应用形式运行于 Windows、macOS、Linux、Android 和 iOS，也可以作为 npm 上的 uprock 命令行程序运行。"
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

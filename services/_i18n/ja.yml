@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "アカウントを作らずに、選んだコインの公開アドレス宛てにマイニングできます。"
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock は、インターネット回線を共有して暗号資産を獲得できる DePIN(Decentralized Physical Infrastructure Network)プラットフォームです。より広い Web3 エコシステムの一部です。コミュニティ製の Docker イメージはありますが、公式のイメージはありません。主なインターフェースはブラウザ拡張機能です。\n"
-  source: "10af70251bd4"
+  text: "Uprock は、インターネット回線を共有して暗号資産を獲得できる DePIN(Decentralized Physical Infrastructure Network)プラットフォームです。より広い Web3 エコシステムの一部です。コミュニティ製の Docker イメージはありますが、公式のイメージはありません。Windows、macOS、Linux、Android、iOS のアプリとして、または npm のコマンドラインプログラム uprock として動作します。\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "DePIN インターネット共有 - 暗号資産で支払い、主にブラウザ拡張機能"
-  source: "8a2d46191a56"
+  text: "DePIN インターネット共有 - 暗号資産で支払い、デスクトップとスマートフォンのアプリ"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "収益は暗号資産/トークンベースです。公式の Docker イメージはありません — 主なクライアントはブラウザ拡張機能です。"
-  source: "efc9c728dbb6"
+  text: "収益は暗号資産/トークンベースです。公式の Docker イメージはありません。Windows、macOS、Linux、Android、iOS のアプリとして、または npm のコマンドラインプログラム uprock として動作します。"
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

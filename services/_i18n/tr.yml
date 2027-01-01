@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "Hesap oluşturmadan, seçtiğiniz coin'de herkese açık bir adrese madencilik yapabilirsiniz."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock, internet bağlantınızı paylaşarak kripto para kazanmanızı sağlayan bir DePIN (Merkeziyetsiz Fiziksel Altyapı Ağı) platformudur. Daha geniş Web3 ekosisteminin bir parçasıdır. Topluluk Docker imajları mevcuttur ancak resmi bir imaj yoktur. Ana arayüz tarayıcı eklentisidir.\n"
-  source: "10af70251bd4"
+  text: "Uprock, internet bağlantınızı paylaşarak kripto para kazanmanızı sağlayan bir DePIN (Merkeziyetsiz Fiziksel Altyapı Ağı) platformudur. Daha geniş Web3 ekosisteminin bir parçasıdır. Topluluk Docker imajları mevcuttur ancak resmi bir imaj yoktur. Windows, macOS, Linux, Android ve iOS üzerinde uygulama olarak ya da npm'deki uprock komut satırı programı olarak çalışır.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "DePIN internet paylaşımı - kripto ödeme, ana istemci tarayıcı eklentisi"
-  source: "8a2d46191a56"
+  text: "DePIN internet paylaşımı - kripto ödeme, masaüstü ve telefon uygulamaları"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "Kripto/token tabanlı kazanç. Resmi Docker imajı yoktur; ana istemci tarayıcı eklentisidir."
-  source: "efc9c728dbb6"
+  text: "Kripto/token tabanlı kazanç. Resmi Docker imajı yoktur. Windows, macOS, Linux, Android ve iOS üzerinde uygulama olarak ya da npm'deki uprock komut satırı programı olarak çalışır."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

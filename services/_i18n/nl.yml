@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "Je kunt naar een openbaar adres minen in de munt die je kiest, zonder een account aan te maken."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock is een DePIN-platform (Decentralized Physical Infrastructure Network) waarmee je cryptocurrency verdient door je internetverbinding te delen. Onderdeel van het bredere Web3-ecosysteem. Er zijn Docker-images uit de community beschikbaar, maar geen officiële image. De browserextensie is de belangrijkste interface.\n"
-  source: "10af70251bd4"
+  text: "Uprock is een DePIN-platform (Decentralized Physical Infrastructure Network) waarmee je cryptocurrency verdient door je internetverbinding te delen. Onderdeel van het bredere Web3-ecosysteem. Er zijn Docker-images uit de community beschikbaar, maar geen officiële image. Draait als app op Windows, macOS, Linux, Android en iOS, of als het opdrachtregelprogramma uprock van npm.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "DePIN, internet delen - uitbetaling in crypto, vooral via browserextensie"
-  source: "8a2d46191a56"
+  text: "DePIN, internet delen - uitbetaling in crypto, apps voor computer en telefoon"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "Inkomsten in crypto/tokens. Geen officiële Docker-image — de browserextensie is de belangrijkste client."
-  source: "efc9c728dbb6"
+  text: "Inkomsten in crypto/tokens. Geen officiële Docker-image. Draait als app op Windows, macOS, Linux, Android en iOS, of als het opdrachtregelprogramma uprock van npm."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

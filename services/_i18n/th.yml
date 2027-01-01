@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "ขุดเข้าที่อยู่สาธารณะเป็นเหรียญที่เลือกได้โดยไม่ต้องสร้างบัญชี"
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock เป็นแพลตฟอร์ม DePIN (Decentralized Physical Infrastructure Network) ที่ให้รับคริปโตจากการแชร์การเชื่อมต่ออินเทอร์เน็ต เป็นส่วนหนึ่งของระบบนิเวศ Web3 ที่กว้างกว่า มีอิมเมจ Docker จากชุมชนแต่ไม่มีอิมเมจทางการ ส่วนขยายเบราว์เซอร์เป็นอินเทอร์เฟซหลัก\n"
-  source: "10af70251bd4"
+  text: "Uprock เป็นแพลตฟอร์ม DePIN (Decentralized Physical Infrastructure Network) ที่ให้รับคริปโตจากการแชร์การเชื่อมต่ออินเทอร์เน็ต เป็นส่วนหนึ่งของระบบนิเวศ Web3 ที่กว้างกว่า มีอิมเมจ Docker จากชุมชนแต่ไม่มีอิมเมจทางการ ทำงานเป็นแอปบน Windows, macOS, Linux, Android และ iOS หรือเป็นโปรแกรมบรรทัดคำสั่ง uprock จาก npm\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "แชร์อินเทอร์เน็ต DePIN - จ่ายเป็นคริปโต ส่วนขยายเบราว์เซอร์เป็นหลัก"
-  source: "8a2d46191a56"
+  text: "แชร์อินเทอร์เน็ต DePIN - จ่ายเป็นคริปโต มีแอปสำหรับคอมพิวเตอร์และโทรศัพท์"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "รายได้เป็นคริปโต/โทเค็น ไม่มีอิมเมจ Docker อย่างเป็นทางการ — ส่วนขยายเบราว์เซอร์เป็นไคลเอนต์หลัก"
-  source: "efc9c728dbb6"
+  text: "รายได้เป็นคริปโต/โทเค็น ไม่มีอิมเมจ Docker อย่างเป็นทางการ ทำงานเป็นแอปบน Windows, macOS, Linux, Android และ iOS หรือเป็นโปรแกรมบรรทัดคำสั่ง uprock จาก npm"
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

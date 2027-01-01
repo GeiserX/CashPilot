@@ -138,9 +138,10 @@ check("RULE 4: a phone-only app is not", !needsSessionConsent(service({ platform
 check("RULE 4: an Android-only app is not", !needsSessionConsent(service({ platforms: ["android"] })));
 check("RULE 4: a hardware device the catalog marks as hardware is not", !needsSessionConsent(service({ platforms: ["hardware"] })));
 check("RULE 4: the platform names are read in any case", !needsSessionConsent(service({ platforms: ["Android", "iOS"] })));
-// The real catalog: Teneo and UpRock ship a Windows app but list only these.
+// The real catalog: Teneo ships a Windows app but lists only this.
 check("RULE 4: a browser extension is asked (Teneo's list)", needsSessionConsent(service({ slug: "teneo", platforms: ["browser-extension"] })));
-check("RULE 4: a browser extension with a phone app is asked (UpRock's list)", needsSessionConsent(service({ slug: "uprock", platforms: ["browser-extension", "android"] })));
+check("RULE 4: a browser extension with a phone app is asked", needsSessionConsent(service({ platforms: ["browser-extension", "android"] })));
+check("RULE 4: desktop apps with phone apps are asked (UpRock's list)", needsSessionConsent(service({ slug: "uprock", platforms: ["windows", "macos", "linux", "android", "ios"] })));
 check("RULE 4: a phone app with any other platform is asked", needsSessionConsent(service({ platforms: ["android", "windows"] })));
 check("RULE 4: an empty platform list is asked", needsSessionConsent(service({ platforms: [] })));
 check("RULE 4: a missing platform list is asked", needsSessionConsent(service({ platforms: null })) && needsSessionConsent(service({ platforms: undefined })));

@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "Bạn có thể đào vào một địa chỉ công khai bằng đồng coin bạn chọn mà không cần tạo tài khoản."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock là một nền tảng DePIN (Mạng Hạ tầng Vật lý Phi tập trung) cho phép bạn kiếm tiền mã hóa bằng cách chia sẻ kết nối internet. Là một phần của hệ sinh thái Web3 rộng lớn hơn. Có image Docker cộng đồng nhưng không có image chính thức. Tiện ích trình duyệt là giao diện chính.\n"
-  source: "10af70251bd4"
+  text: "Uprock là một nền tảng DePIN (Mạng Hạ tầng Vật lý Phi tập trung) cho phép bạn kiếm tiền mã hóa bằng cách chia sẻ kết nối internet. Là một phần của hệ sinh thái Web3 rộng lớn hơn. Có image Docker cộng đồng nhưng không có image chính thức. Chạy dưới dạng ứng dụng trên Windows, macOS, Linux, Android và iOS, hoặc dưới dạng chương trình dòng lệnh uprock từ npm.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "Chia sẻ internet DePIN - thanh toán crypto, chủ yếu qua tiện ích trình duyệt"
-  source: "8a2d46191a56"
+  text: "Chia sẻ internet DePIN - thanh toán crypto, ứng dụng cho máy tính và điện thoại"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "Thu nhập dựa trên crypto/token. Không có image Docker chính thức — tiện ích trình duyệt là client chính."
-  source: "efc9c728dbb6"
+  text: "Thu nhập dựa trên crypto/token. Không có image Docker chính thức. Chạy dưới dạng ứng dụng trên Windows, macOS, Linux, Android và iOS, hoặc dưới dạng chương trình dòng lệnh uprock từ npm."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

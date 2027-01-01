@@ -7,8 +7,9 @@ description: >
   Uprock is a DePIN (Decentralized Physical Infrastructure Network) platform that
   lets you earn cryptocurrency by sharing your internet connection. Part of the
   broader Web3 ecosystem. Community Docker images available but no official image.
-  Browser extension is the primary interface.
-short_description: DePIN internet sharing - crypto payout, browser extension primary
+  It runs as an app on Windows, macOS, Linux, Android and iOS, or as the uprock
+  command line program from npm.
+short_description: DePIN internet sharing - crypto payout, desktop and phone apps
 
 referral:
   signup_url: "https://link.uprock.com/i/33e8492e"
@@ -19,7 +20,7 @@ referral:
 
 docker:
   image: ""
-  platforms: [browser-extension, android]
+  platforms: []
   env: []
   ports: []
   volumes: []
@@ -45,7 +46,7 @@ earnings:
   monthly_high: 5
   currency: USD
   per: "device"
-  notes: "Crypto/token-based earnings. No official Docker image — browser extension is the primary client."
+  notes: "Crypto/token-based earnings. No official Docker image. It runs as an app on Windows, macOS, Linux, Android and iOS, or as the uprock command line program from npm."
 
 cashout:
   method: manual
@@ -53,11 +54,14 @@ cashout:
   currency: UPT
   notes: "Withdraw in the UpRock app, under Wallet, then Withdraw. UPT tokens go to a Solana wallet from 250 UPT, with two-factor authentication on. A withdrawal fee applies."
 
-platforms: [browser-extension, android]
+# help.uprock.com/en/articles/1694780: "iOS (iPhone & iPad), Android, Desktop (Windows,
+# Linux and MacOS)". The npm package uprock runs on Windows, macOS and Linux. The Chrome
+# Web Store has no UpRock extension (all checked 2027-01-01).
+platforms: [windows, macos, linux, android, ios]
 
 collector:
   type: manual
-  notes: "No official Docker image or public API."
+  notes: "No official Docker image, and no public API for the balance. Read it in the UpRock app."
 
 payout:
   model: unknown
