@@ -936,7 +936,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const link = w.link;
       if (!link) return '';
       const warn = (text) => `<div class="cell-sub text-warn">${esc(text)}</div>`;
-      const id = (value) => `<div class="cell-sub">${esc(t('fleet.link.id'))} <code class="worker-id">${brk(value)}</code></div>`;
+      const id = (value) => `<div class="cell-sub">${esc(t('fleet.link.id'))} <code class="link-id">${brk(value)}</code></div>`;
       let lines = link.copy_from ? warn(t('fleet.link.copy', { address: link.copy_from })) : '';
       if (link.state === 'plain_again') lines += warn(t('fleet.link.plain_again_note'));
       if (!link.presented_id) return lines + (link.id ? id(link.id) : '');
