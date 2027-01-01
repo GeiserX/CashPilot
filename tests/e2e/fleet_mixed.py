@@ -34,9 +34,9 @@ from fleet_stack import IMAGES, Failed, Page, Stack, docker, run, wait
 
 # The release that the next one follows. Take the newest 4.0.x before a release.
 RELEASED = {
-    "server": "drumsergio/cashpilot:4.0.6",
-    "worker": "drumsergio/cashpilot-worker:4.0.6",
-    "socket-proxy": "drumsergio/cashpilot-socket-proxy:4.0.6",
+    "server": "drumsergio/cashpilot:4.0.7",
+    "worker": "drumsergio/cashpilot-worker:4.0.7",
+    "socket-proxy": "drumsergio/cashpilot-socket-proxy:4.0.7",
 }
 CLOCK = "trap 'exit 0' TERM; while :; do date +%s; sleep 1; done"
 QUIET, MANAGED, PROXY = "cashpilot-honeygain", "cashpilot-earnapp", "cashpilot-socket-proxy"
