@@ -123,14 +123,16 @@ def test_late_initial_summary_cannot_overwrite_approved_total(page, demo_url):  
         };
     """)
     card, _ = open_mapping(page, demo_url)
-    page.wait_for_function("typeof window.finishInitialSummary === 'function'")
+    # Every wait_for_function here takes a function. Playwright runs a bare expression
+    # through eval() again at each check, and the page's security policy blocks that.
+    page.wait_for_function("() => typeof window.finishInitialSummary === 'function'")
     for name in ("Studio", "Cabin"):
         card.get_by_role("checkbox", name=name).check()
     card.get_by_role("radio", name="Include").check()
     card.get_by_role("button", name="Preview").click()
     card.get_by_role("button", name="Approve").click()
     card.get_by_text("Saved", exact=False).wait_for()
-    page.wait_for_function("document.getElementById('topbar-total').textContent === CP.formatCurrency(12)")
+    page.wait_for_function("() => document.getElementById('topbar-total').textContent === CP.formatCurrency(12)")
     page.evaluate("window.finishInitialSummary()")
     assert page.locator("#topbar-total").inner_text() == page.evaluate("CP.formatCurrency(12)")
 
@@ -199,10 +201,10 @@ def test_late_preview_cannot_restore_approval_after_an_edit(page, demo_url):  # 
     page.route(f"**{API}/preview", hold)
     preview = card.get_by_role("button", name="Preview")
     preview.click()
-    page.wait_for_function("window.heldPreviews === 1")
+    page.wait_for_function("() => window.heldPreviews === 1")
     card.get_by_role("radio", name="Include").check()
     preview.click()
-    page.wait_for_function("window.heldPreviews === 2")
+    page.wait_for_function("() => window.heldPreviews === 2")
     response = dict(
         token="current",
         before=totals(24, 4),
