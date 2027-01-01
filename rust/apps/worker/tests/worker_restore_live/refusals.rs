@@ -334,9 +334,9 @@ async fn an_empty_helper_goes_before_the_next_restore_and_one_that_stays_refuses
 
 #[tokio::test]
 async fn a_restore_shows_the_socket_proxys_reason_and_never_dockers_words() {
-    for (method, part) in [
-        (Method::POST, "/containers/create"),
-        (Method::PUT, "/archive"),
+    for (method, part, refused) in [
+        (Method::POST, "/containers/create", StatusCode::FORBIDDEN),
+        (Method::PUT, "/archive", StatusCode::CONFLICT),
     ] {
         let b = a_box(|_| {}).await;
         b.refuse(
@@ -353,7 +353,7 @@ async fn a_restore_shows_the_socket_proxys_reason_and_never_dockers_words() {
         let reason = "this request is not allowlisted";
         b.refuse(method, part, StatusCode::FORBIDDEN, sockguard(reason));
         let (st, got) = b.restore("w2").await;
-        assert!(!st.is_success(), "{part}: {got}");
+        assert_eq!(st, refused, "{part}: {got}");
         let text = got["detail"].as_str().unwrap();
         assert!(text.contains(reason), "{part}: {text}");
     }
