@@ -2508,7 +2508,6 @@ dependencies = [
  "cashpilot-securevm-core",
  "chrono",
  "hex",
- "if-addrs",
  "libc",
  "regex",
  "serde",
