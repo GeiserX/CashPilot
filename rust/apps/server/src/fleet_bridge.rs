@@ -1072,8 +1072,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     )
                     .map_err(|_| PersistErr::Internal)?;
                 if changed == 0 {
-                    return Err(PersistErr::Unauthorized(
-                        INVALID_WORKER_KEY));
+                    return Err(PersistErr::Unauthorized(INVALID_WORKER_KEY));
                 }
                 Ok((row_id, None))
             }
@@ -1094,8 +1093,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     )
                     .map_err(|_| PersistErr::Internal)?;
                 if changed == 0 {
-                    return Err(PersistErr::Unauthorized(
-                        INVALID_WORKER_KEY));
+                    return Err(PersistErr::Unauthorized(INVALID_WORKER_KEY));
                 }
                 Ok((row_id, Some(key)))
             }
