@@ -1142,6 +1142,7 @@ mod tests {
     /// failed start too. A user's choice counts from the moment the app is ready.
     #[test]
     fn the_language_is_known_before_the_start_and_comes_from_the_app_after_it() {
+        let _language = secrets_test::in_language("en");
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path();
         let save = |text: &str| std::fs::write(dir.join("config.json"), text).unwrap();

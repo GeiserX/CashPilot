@@ -1,7 +1,7 @@
 //! The end of the app while a command or the save dialog is open.
 
 use super::*;
-use crate::gui::secrets_test::lead_with;
+use crate::gui::secrets_test::{in_language, lead_with};
 use cashpilot_desktop_backup::importers::ImportFile;
 use std::time::Duration;
 
@@ -24,6 +24,7 @@ fn import() -> ImportApplyRequest {
 /// The import waits for another save here, and the user quits. The store closes after it.
 #[test]
 fn closing_waits_for_an_import_and_refuses_the_next_change() {
+    let _language = in_language("en");
     let dir = tempfile::tempdir().unwrap();
     let money = lead_with(dir.path(), Default::default());
     let app = Arc::clone(money.earnings.app());

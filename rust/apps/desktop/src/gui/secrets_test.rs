@@ -247,6 +247,30 @@ pub(super) fn engines(keychain: Arc<FakeKeychain>) -> Engines {
     }
 }
 
+/// The language of the messages is one for the whole process, and the tests run side by side. A test
+/// that needs a language or changes it holds this. At its end the language is as it was before.
+pub(crate) struct InLanguage {
+    before: String,
+    _alone: MutexGuard<'static, ()>,
+}
+
+pub(crate) fn in_language(code: &str) -> InLanguage {
+    static ALONE: Mutex<()> = Mutex::new(());
+    let alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+    let before = i18n::current();
+    i18n::set_current(code);
+    InLanguage {
+        before,
+        _alone: alone,
+    }
+}
+
+impl Drop for InLanguage {
+    fn drop(&mut self) {
+        i18n::set_current(&self.before);
+    }
+}
+
 /// An app whose start is not over. Nothing in it reaches this computer.
 pub(super) fn app_that_waits() -> DesktopApp {
     app_that_tells(Arc::new(RecordingEventSink::new()))
@@ -933,6 +957,7 @@ fn read_logs(dir: &Path, seen: &mut Seen) {
 }
 
 fn every_command_without_a_secret(master: &str) {
+    let _language = in_language("en");
     let dir = tempfile::TempDir::new().unwrap();
     let keychain = Arc::new(FakeKeychain::default());
     every_secret(dir.path(), &keychain, master);
@@ -1489,6 +1514,7 @@ fn the_language_before_the_start_is_all_that_leaves_the_settings() {
 /// The started app gives a language and no other text either, and it leaves the file alone.
 #[test]
 fn the_language_after_the_start_is_all_that_leaves_the_settings() {
+    let _language = in_language("en");
     let dir = tempfile::TempDir::new().unwrap();
     let keychain = Arc::new(FakeKeychain::default());
     let start = || {
