@@ -10,6 +10,66 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [4.0.5] - 2027-01-01
+
+### CI
+
+- Show how many known CVEs each pinned earner image carries, refreshed every week (#1619)
+
+### Dependencies
+
+- Move the Docker socket proxy to sockguard 3.6.3, the supported release line (#1617)
+
+### Documentation
+
+- Help Mac users check before the Desktop update, and 3.7 users find the security fix (#1630)
+- Plan browser earners in containers, Linux desktop apps and Kubernetes (#1629)
+- Say when Titan's Android app was last checked, like the other discontinued services (#1620)
+- Count the two new HeroMiners pools in the translated start pages
+- Regenerate the counts, ratings and English texts for the HeroMiners pools
+
+### Fixes
+
+- Clear up the false alarms and confusing texts a new user meets in 4.0.4 (#1641)
+- Install the rebuilt XMRig, Anyone Protocol, KRig and SRBMiner-Multi images (#1642)
+- Show the real cause after an update, not a wrong or unclear warning (#1638)
+- Use CashPilot Club in user-facing UI, README, and top docs (#1628)
+- Remove known security problems from the XMRig, Anyone Protocol, KRig and SRBMiner-Multi images (#1636)
+- Record Honeygain automated suspension incident and update payouts research (#1625)
+- Update CashPilot Club logo and banner to solid black plane (#1627)
+- Say that the metrics page needs the key and stays on this computer (#1622)
+- Install the refreshed builds of our five earner images (#1623)
+- Give Docker and Podman commands that work on a clean Linux (#1621)
+- Hide the whole payout address of another pool when part of it looks like a Quantus one
+- Hide a HeroMiners payout address that has other text attached to it
+- Retry a dropped HeroMiners connection in the Rust server
+- Keep the HeroMiners payout address out of logs and errors when the pool repeats it
+- Read HeroMiners Pearl and Quantus balances in the Desktop app
+- Read HeroMiners Quantus balances in the Rust server
+- Correct the HeroMiners payout and address-privacy texts for Pearl and Quantus
+- Track HeroMiners Quantus balances
+- Refuse a mistyped HeroMiners address before the request
+- Track HeroMiners Pearl balances
+- Update the CashFactory, URnetwork and Kryptex pages in 19 languages, so none shows old text (#1612)
+- Update the start pages in 19 languages, so none shows old text (#1613)
+- Update the app and catalog text in 19 languages, so none shows old text (#1614)
+- Show setup advice that fits the services you install yourself (#1616)
+- Update the export, on-chain and migration pages in 19 languages, so none shows old text (#1611)
+
+### Maintenance
+
+- Leave the translated service counts out until the review is done
+
+### Other
+
+- List CapaCloud, a marketplace that rents out whole NVIDIA GPUs (#1618)
+
+### Testing
+
+- Tell the comparison with the 3.x server about the two new HeroMiners readers
+- Record the companion answers with the HeroMiners pools
+- Fail the replay when a newer source lost a collector
+
 ## [4.0.4] - 2026-12-31
 
 ### CI
