@@ -13607,6 +13607,10 @@
     "text": "El navegador no puede ejecutarse ahora, y este worker no pudo detenerlo ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "El proxy del socket de Docker de este equipo rechazó esto, muy probablemente porque es más antiguo que este worker. Descarga la nueva imagen cashpilot-socket-proxy, vuelve a crear su contenedor e inténtalo de nuevo. Su respuesta: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "No se pudo descargar {image} ({error}).",
     "source": "c20bcf57c0d0"

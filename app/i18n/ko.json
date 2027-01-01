@@ -13607,6 +13607,10 @@
     "text": "브라우저는 지금 실행되면 안 되지만 이 워커가 중지하지 못했습니다({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "이 머신의 Docker 소켓 프록시가 이 작업을 거부했습니다. 이 워커보다 오래된 버전이기 때문일 가능성이 큽니다. 새 cashpilot-socket-proxy 이미지를 가져와 컨테이너를 다시 만든 다음 다시 시도하십시오. 프록시의 응답: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "{image}을(를) 다운로드하지 못했습니다({error}).",
     "source": "c20bcf57c0d0"

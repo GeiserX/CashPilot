@@ -13607,6 +13607,10 @@
     "text": "Der Browser darf jetzt nicht laufen, und dieser Worker konnte ihn nicht stoppen ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "Der Docker-Socket-Proxy auf diesem Rechner hat das abgelehnt, höchstwahrscheinlich, weil er älter ist als dieser Worker. Lade das neue Image cashpilot-socket-proxy und erstelle seinen Container neu. Versuche es dann noch einmal. Seine Antwort: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "{image} konnte nicht heruntergeladen werden ({error}).",
     "source": "c20bcf57c0d0"

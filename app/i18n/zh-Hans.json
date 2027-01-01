@@ -13607,6 +13607,10 @@
     "text": "浏览器现在不应运行，但此工作节点无法将其停止（{error}）。",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "这台机器上的 Docker 套接字代理拒绝了此操作，很可能是因为它的版本比此工作节点旧。请拉取新的 cashpilot-socket-proxy 镜像并重新创建其容器，然后重试。它的回复：{error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "无法下载 {image}（{error}）。",
     "source": "c20bcf57c0d0"

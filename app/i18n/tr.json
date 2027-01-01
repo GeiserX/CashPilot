@@ -13607,6 +13607,10 @@
     "text": "Tarayıcı şu anda çalışmamalı, ancak bu worker onu durduramadı ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "Bu makinedeki Docker soket proxy'si bunu reddetti; büyük olasılıkla bu worker'dan daha eski. Yeni cashpilot-socket-proxy imajını çekin ve konteynerini yeniden oluşturun, sonra tekrar deneyin. Yanıtı: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "{image} indirilemedi ({error}).",
     "source": "c20bcf57c0d0"

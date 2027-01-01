@@ -13607,6 +13607,10 @@
     "text": "Trình duyệt hiện không được phép chạy, và worker này không dừng được nó ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "Docker socket proxy trên máy này đã từ chối việc này, rất có thể vì nó cũ hơn worker này. Hãy tải image cashpilot-socket-proxy mới và tạo lại container của nó, rồi thử lại. Phản hồi của nó: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "Không tải xuống được {image} ({error}).",
     "source": "c20bcf57c0d0"
