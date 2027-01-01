@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = "app/proxy_tunnel.py"
-TESTS = ["tests/test_proxy_shared_tunnel.py", "tests/test_proxy_tunnel.py"]
+TESTS = ["tests/test_proxy_shared_tunnel.py"]
 
 MUTANTS: list[tuple[str, str, str]] = [
     (

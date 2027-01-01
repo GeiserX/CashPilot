@@ -378,7 +378,7 @@ What this cannot cover: someone who starts a tunnel container by hand
 (`docker start`), or a second CashPilotClub worker on the same Docker daemon,
 which does not share the lock. The check after the start then stops an
 earner that joined the new run, but packets it sent before that check have
-left. The tests in `tests/test_proxy_tunnel_real_docker.py` show the rest on
+left. The tests in `rust/apps/worker/tests/tunnel_race_real_docker.rs` show the rest on
 a real daemon: a tunnel killed while an earner starts many times over, with
 no packet leaving outside a proved run, and the same test with Docker's
 restart policy back on, and the worker's refusal to start an earner in such
