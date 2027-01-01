@@ -332,8 +332,8 @@ impl Home {
 
 impl Drop for Home {
     fn drop(&mut self) {
-        // Setup can fail before Desktop creates its database. Preserve the original panic.
-        if std::thread::panicking() && !self.path().join("data/cashpilot-desktop.db").exists() {
+        // Setup can end before Desktop creates its database. No program has started yet.
+        if !self.path().join("data/cashpilot-desktop.db").is_file() {
             return;
         }
         if let Some((runtime, _, pid)) = self.row()
@@ -342,6 +342,13 @@ impl Drop for Home {
             kill(&pid);
         }
     }
+}
+
+#[test]
+fn an_unopened_home_needs_no_database_at_teardown() {
+    let home = Home::new();
+    assert!(!home.path().join("data").exists());
+    drop(home);
 }
 
 fn digest(data: &[u8]) -> String {
