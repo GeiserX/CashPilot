@@ -270,7 +270,11 @@ jobs:
           persist-credentials: false
           ref: 7812c7bb63c58851cec1fda2b69435745d28d4ee
           path: catalog-reference
-          sparse-checkout: services
+          # routes_with_catalog reads the messages next to this services tree.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /services/
+            /app/i18n/*.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: runner.os == 'Linux'

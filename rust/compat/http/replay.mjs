@@ -247,7 +247,10 @@ function execute(suite,batch) {
       timeout:90000,maxBuffer:32*1024*1024,input:prepare(suite,batch,source),
     });
     if (result.error) throw result.error;
-    assert.equal(result.status,0,program+" failed");
+    if (result.status !== 0) {
+      const tail = result.stderr.toString("utf8").trim().split("\n").slice(-3).join("\n").slice(-512);
+      throw new Error(program+" failed ("+(result.signal ?? result.status)+")\n"+tail);
+    }
     return new TextDecoder("utf-8",{fatal:true}).decode(result.stdout);
   } finally { rmSync(dir,{recursive:true,force:true}); }
 }
