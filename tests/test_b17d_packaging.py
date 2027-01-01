@@ -160,8 +160,7 @@ def test_casaos_and_runtipi_contrib_templates() -> None:
     assert "cashpilot-migrate" not in tipi["services"]
     assert tipi["services"]["cashpilot-socket-proxy"]["image"].startswith("drumsergio/cashpilot-socket-proxy:")
     assert (
-        "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-}"
-        in tipi["services"]["cashpilot-worker"]["environment"]
+        "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-}" in tipi["services"]["cashpilot-worker"]["environment"]
     )
 
 
