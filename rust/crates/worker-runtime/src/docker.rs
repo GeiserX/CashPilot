@@ -286,6 +286,14 @@ impl DockerClient {
         path_and_query: &str,
         json_body: Option<&Value>,
     ) -> Result<DockerResponse, DockerError> {
+        // Every JSON request passes here. Only `create_browser` goes round it.
+        if method == Method::POST
+            && path_and_query.starts_with("/containers/create")
+            && let Some(body) = json_body
+        {
+            cashpilot_browser_runtime::refuse_browser_profile(body)
+                .map_err(|err| DockerError::Protocol(err.to_string()))?;
+        }
         let (payload, content_type) = if let Some(val) = json_body {
             (
                 Bytes::from(serde_json::to_vec(val).unwrap_or_default()),
@@ -615,6 +623,28 @@ impl DockerClient {
             format!("/containers/create?{encoded}")
         };
         let raw_resp = self.request(Method::POST, &path, Some(body)).await?;
+        Self::created(raw_resp, name)
+    }
+
+    /// Create a browser's container. The only create that may carry the browser's system call
+    /// filter, so it takes the browser's description and not a body.
+    pub async fn create_browser(
+        &self,
+        spec: &cashpilot_browser_runtime::BrowserSpec,
+    ) -> Result<String, DockerError> {
+        let invalid = |err: &dyn std::fmt::Display| DockerError::Protocol(err.to_string());
+        let body = cashpilot_browser_runtime::create_body(spec).map_err(|err| invalid(&err))?;
+        let body = serde_json::to_vec(&body).map_err(|err| invalid(&err))?;
+        let name = cashpilot_browser_runtime::container_name(&spec.id);
+        let path = format!("/containers/create?name={}", encode_path_segment(&name));
+        let create = self.send_raw_once(Method::POST, &path, body.into(), Some("application/json"));
+        let answer = timeout(self.timeout, create)
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        Self::created(answer, &name)
+    }
+
+    fn created(raw_resp: DockerResponse, name: &str) -> Result<String, DockerError> {
         if raw_resp.status == 404 {
             // Preserve Docker/proxy error text on create 404 so callers can distinguish
             // a missing image ("No such image" / sockguard "could not resolve image") from other 404s.

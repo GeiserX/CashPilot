@@ -2643,6 +2643,9 @@ dependencies = [
  "cashpilot-dashboard-store",
  "cashpilot-demo",
  "cashpilot-deployment-api",
+ "cashpilot-desktop-instances",
+ "cashpilot-desktop-instances-api",
+ "cashpilot-desktop-stream-api",
  "cashpilot-earning-accounts-api",
  "cashpilot-earnings",
  "cashpilot-earnings-api",
@@ -3077,13 +3080,18 @@ dependencies = [
 name = "cashpilot-worker"
 version = "4.0.1"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "bytes",
  "cashpilot-backup",
+ "cashpilot-browser-probe",
+ "cashpilot-browser-runtime",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-config",
+ "cashpilot-desktop-instances",
+ "cashpilot-desktop-instances-api",
  "cashpilot-enrollment-api",
  "cashpilot-health",
  "cashpilot-i18n",
@@ -3178,6 +3186,7 @@ version = "4.0.1"
 dependencies = [
  "axum",
  "bytes",
+ "cashpilot-browser-runtime",
  "cashpilot-config",
  "cashpilot-socket-policy",
  "cashpilot-store-worker",

@@ -226,6 +226,7 @@ pub struct WorkerState {
     pub health: Mutex<HealthTracker>,
     pub isolation: Mutex<IsolationState>,
     pub fence: crate::lan_fence::FenceRuntime,
+    pub desktops: crate::desktops::Desktops,
     pub layers: LayersCache,
     /// Cached full status rows (`orchestrator._status_cache`, 600 s max age).
     pub status_cache: Mutex<Option<(Instant, Vec<Value>)>>,
@@ -486,6 +487,7 @@ impl WorkerState {
             health: Mutex::new(HealthTracker::default()),
             isolation: Mutex::new(IsolationState::default()),
             fence: crate::lan_fence::FenceRuntime::default(),
+            desktops: crate::desktops::Desktops::default(),
             layers: LayersCache::default(),
             status_cache: Mutex::new(None),
             identity_values: Mutex::new(HashMap::new()),
@@ -1068,6 +1070,9 @@ impl WorkerState {
         }
         let key_path = self.data_dir.join(".worker_key");
         heartbeat::write_secret_file_atomic(&key_path, trimmed)?;
+        // This worker's own write: without a new seal, the next start takes it for an older
+        // worker's change and replaces the `pre-4.1.0` snapshot with one that has this key.
+        cashpilot_store_worker::reseal_existing(&self.data_dir);
         auth.worker_key = Some(Secret::new(trimmed));
         auth.key_pending = true;
         Ok(true)
@@ -1101,6 +1106,7 @@ impl WorkerState {
                 return false;
             }
         }
+        cashpilot_store_worker::reseal_existing(&self.data_dir);
         let mut auth = self.auth.write().unwrap_or_else(|e| e.into_inner());
         auth.worker_key = None;
         auth.key_pending = false;
@@ -1140,9 +1146,10 @@ impl WorkerState {
             .list_containers_with_filters(true, Some(&filters))
             .await;
         self.record_docker_result(&res);
-        let Ok(containers) = res else {
+        let Ok(mut containers) = res else {
             return;
         };
+        containers.retain(|c| !crate::desktops::is_browser(c));
         let outside: Vec<Value> = match target {
             Some(net) => containers
                 .into_iter()
@@ -1332,5 +1339,42 @@ mod shutdown_cleanup_tests {
             *rx.borrow(),
             "receivers subscribed after shutdown must observe the latched shutdown state"
         );
+    }
+
+    /// An enrolment is this worker's own write. If the next start took it for an older worker's,
+    /// a rollback to 4.0.x would bring back the new key instead of the one 4.0.x had.
+    #[test]
+    fn a_new_worker_key_keeps_the_rollback_snapshot() {
+        use cashpilot_store_worker::WorkerStore;
+
+        let dir = tempfile::tempdir().unwrap();
+        let key_file = dir.path().join(".worker_key");
+        std::fs::write(&key_file, "key-4.0").unwrap();
+        drop(WorkerStore::open(dir.path(), "box", false).unwrap());
+        let snapshot = dir.path().join("backups/pre-4.1.0/.worker_key");
+
+        let mut state = WorkerState::new(
+            WorkerAuthConfig {
+                worker_key: Some(Secret::new("key-4.0")),
+                fleet_key: Some(Secret::new("fleet")),
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            },
+            DockerClient::new(DockerEndpoint::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: 1,
+            }),
+        );
+        state.data_dir = dir.path().to_path_buf();
+
+        assert!(state.discard_worker_key("test"));
+        assert!(!key_file.exists());
+        drop(WorkerStore::open(dir.path(), "box", false).unwrap());
+        assert_eq!(std::fs::read_to_string(&snapshot).unwrap(), "key-4.0");
+
+        assert!(state.adopt_worker_key("key-new").unwrap());
+        drop(WorkerStore::open(dir.path(), "box", false).unwrap());
+        assert_eq!(std::fs::read_to_string(&snapshot).unwrap(), "key-4.0");
     }
 }

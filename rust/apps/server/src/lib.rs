@@ -16,6 +16,7 @@ pub mod custom_services_routes;
 pub mod demo;
 pub mod deployed;
 pub mod deployment_forget;
+pub mod desktops;
 pub mod detached;
 pub mod eligibility;
 pub mod fleet_admin_routes;

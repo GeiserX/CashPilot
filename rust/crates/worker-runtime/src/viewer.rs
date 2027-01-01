@@ -258,10 +258,10 @@ mod tests {
     #[tokio::test]
     async fn an_answer_that_is_not_an_upgrade_is_an_error() {
         let (client, _server) = docker(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
-        assert!(matches!(
-            client.exec_stream("browser", &["relay"]).await,
-            Err(DockerError::Protocol(_))
-        ));
+        match client.exec_stream("browser", &["relay"]).await {
+            Err(DockerError::Protocol(why)) => assert!(why.contains("two-way stream"), "{why}"),
+            _ => panic!("a plain answer was taken as a stream"),
+        }
         let (client, _server) =
             docker(b"HTTP/1.1 409 Conflict\r\nContent-Length: 2\r\n\r\n{}").await;
         assert!(client.exec_stream("browser", &["relay"]).await.is_err());
