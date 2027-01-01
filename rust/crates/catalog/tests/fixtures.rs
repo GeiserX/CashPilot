@@ -599,3 +599,54 @@ fn a_link_that_is_not_a_web_address_goes_and_its_service_stays() {
         assert_eq!(catalog.diagnostics().len(), usize::from(!stays), "{url}");
     }
 }
+
+/// Whether the catalogue takes a service with this `docker` block.
+fn loads(docker: &str) -> bool {
+    let dir = tempdir().unwrap();
+    let data = service("ok", "active", "").replace("docker: {}", &format!("docker: {{{docker}}}"));
+    write(dir.path(), "ok.yml", &data);
+    let catalog = Catalog::load(dir.path()).unwrap();
+    assert_eq!(
+        catalog.get("ok").is_none(),
+        !catalog.diagnostics().is_empty()
+    );
+    catalog.get("ok").is_some()
+}
+
+#[test]
+fn a_service_that_may_change_the_firewall_is_pinned_fenced_and_off_the_hosts_network() {
+    for cap in ["NET_ADMIN", "CAP_SYS_ADMIN"] {
+        let caps = format!("cap_add: [{cap}]");
+        assert!(
+            loads(&format!("image: '{NEW_PIN}', fence_gated: true, {caps}")),
+            "the control: {cap}"
+        );
+        for (wrong, docker) in [
+            (
+                "the host's network",
+                format!("image: '{NEW_PIN}', fence_gated: true, network_mode: host, {caps}"),
+            ),
+            (
+                "no digest",
+                format!("image: 'acme/node:2', fence_gated: true, {caps}"),
+            ),
+            ("no fence", format!("image: '{NEW_PIN}', {caps}")),
+        ] {
+            assert!(!loads(&docker), "{cap} with {wrong}");
+        }
+    }
+}
+
+#[test]
+fn a_udp_range_needs_a_range_setting_and_at_most_300_ports() {
+    let range = |setting: &str, max: u32| {
+        format!(
+            "image: '{NEW_PIN}', \
+             env: [{{key: UDP_PORTS, label: Ports, default: '23000:23029'{setting}}}], \
+             udp_port_range: {{env: UDP_PORTS, max_ports: {max}}}"
+        )
+    };
+    assert!(loads(&range(", port_range: true", 300)), "the control");
+    assert!(!loads(&range("", 300)), "a setting that is no range");
+    assert!(!loads(&range(", port_range: true", 301)), "above the limit");
+}

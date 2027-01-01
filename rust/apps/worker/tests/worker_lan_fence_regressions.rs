@@ -54,6 +54,28 @@ struct MockDocker {
     exec_outputs: HashMap<String, (i64, String)>,
     archive_files: HashMap<(String, String), Vec<u8>>,
     last_helper_env: Vec<String>,
+    /// Faults of one test, each named where it is read.
+    faults: Vec<&'static str>,
+    /// What Docker answers the start of an earner with.
+    start_error: String,
+    /// The worker's record of stops, read at the moment Docker is asked to stop something.
+    stopped_record: Option<std::path::PathBuf>,
+}
+
+impl MockDocker {
+    fn faulty(&self, name: &str) -> bool {
+        self.faults.contains(&name)
+    }
+
+    fn take_fault(&mut self, name: &str) -> bool {
+        match self.faults.iter().position(|f| *f == name) {
+            Some(at) => {
+                self.faults.remove(at);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 fn err_500(msg: &str) -> Response {
@@ -164,12 +186,20 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
         )
         .route(
             "/networks",
-            get(|State(m): State<SharedMock>| async move {
+            get(|State(m): State<SharedMock>, Query(q): Q| async move {
                 let g = m.lock().unwrap();
                 if g.nets_500 {
                     return err_500("networks busy");
                 }
-                Json(json!(g.networks)).into_response()
+                let labeled = q
+                    .get("filters")
+                    .is_some_and(|f| f.contains("cashpilot.isolation=managed"));
+                let found: Vec<&Value> = g
+                    .networks
+                    .iter()
+                    .filter(|n| !labeled || n["Labels"]["cashpilot.isolation"] == "managed")
+                    .collect();
+                Json(json!(found)).into_response()
             }),
         )
         .route(
@@ -221,9 +251,14 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
         .route(
             "/networks/{id}/connect",
             post(
-                |State(m): State<SharedMock>, AxumPath(id): AxumPath<String>| async move {
-                    m.lock().unwrap().log.push(format!("net-connect {id}"));
-                    StatusCode::OK
+                |State(m): State<SharedMock>, AxumPath(id): AxumPath<String>, Json(b): Json<Value>| async move {
+                    let mut g = m.lock().unwrap();
+                    let who = b["Container"].as_str().unwrap_or("").to_owned();
+                    g.log.push(format!("net-connect {id} {who}"));
+                    if who == "refused-by-docker" {
+                        return err_500("connect refused");
+                    }
+                    StatusCode::OK.into_response()
                 },
             ),
         )
@@ -287,7 +322,8 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                         tokio::time::sleep(Duration::from_millis(delay)).await;
                     }
                     let mut g = m.lock().unwrap();
-                    if g.containers.iter().any(|c| cname(c) == name) {
+                    let raced = name == "cashpilot-fence" && g.take_fault("helper name taken");
+                    if raced || g.containers.iter().any(|c| cname(c) == name) {
                         return (
                             StatusCode::CONFLICT,
                             Json(json!({"message": format!("Conflict. The container name \"/{name}\" is already in use")})),
@@ -351,6 +387,20 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                 |State(m): State<SharedMock>, AxumPath(id): AxumPath<String>| async move {
                     let mut g = m.lock().unwrap();
                     let no_ip = g.start_no_ip;
+                    let helper = id.contains("cashpilot-fence");
+                    if !helper && g.faulty("another deploy takes the name") {
+                        let mut other = old_mysterium(true);
+                        other["Id"] = json!("other-deploy");
+                        g.containers.retain(|c| c["Id"] != id.as_str());
+                        g.containers.push(other);
+                        return err_500("container is not running");
+                    }
+                    if !helper && !g.start_error.is_empty() && !id.starts_with("old-") {
+                        return err_500(&g.start_error);
+                    }
+                    if !helper && g.faulty("unreadable once started") {
+                        g.inspect_500 = id.clone();
+                    }
                     let Some(c) = find_mut(&mut g.containers, &id) else {
                         return err_404();
                     };
@@ -379,6 +429,28 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                     c["State"] = json!({"Status": "exited", "Running": false});
                     let entry = format!("stop {}", cname(c));
                     g.log.push(entry);
+                    if let Some(path) = &g.stopped_record {
+                        let text = std::fs::read_to_string(path).unwrap_or_default();
+                        g.log.push(format!("on record: {}", text.trim()));
+                    }
+                    if g.faulty("stops but says it did not") {
+                        return err_500("tried to kill container, but did not receive an exit event");
+                    }
+                    StatusCode::NO_CONTENT.into_response()
+                },
+            ),
+        )
+        .route(
+            "/containers/{id}/restart",
+            post(
+                |State(m): State<SharedMock>, AxumPath(id): AxumPath<String>| async move {
+                    let mut g = m.lock().unwrap();
+                    let Some(c) = find_mut(&mut g.containers, &id) else {
+                        return err_404();
+                    };
+                    c["State"] = json!({"Status": "running", "Running": true});
+                    let entry = format!("restart {}", cname(c));
+                    g.log.push(entry);
                     StatusCode::NO_CONTENT.into_response()
                 },
             ),
@@ -394,6 +466,9 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                     let entry = format!("rename {} {}", cname(c), q["name"]);
                     c["Name"] = json!(format!("/{}", q["name"]));
                     g.log.push(entry);
+                    if g.take_fault("renames but times out") {
+                        return err_500("read timed out");
+                    }
                     StatusCode::NO_CONTENT.into_response()
                 },
             ),
@@ -1957,3 +2032,8 @@ async fn a_node_put_back_by_hand_after_a_failed_deploy_is_stopped_and_says_what_
     assert_eq!(node["held"], json!(why));
     assert_eq!(node["held_reason"]["code"], "reason.held.failed_deploy");
 }
+
+#[path = "worker_lan_fence_regressions/fence.rs"]
+mod fence;
+#[path = "worker_lan_fence_regressions/gated_node.rs"]
+mod gated_node;
