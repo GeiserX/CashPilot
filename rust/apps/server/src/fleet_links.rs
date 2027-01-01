@@ -8,6 +8,7 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, OnceLock},
+    time::Instant,
 };
 
 use axum::{
@@ -52,7 +53,8 @@ fn owner(worker_id: i64) -> String {
 struct Links {
     /// Folder of the server's own key pair.
     data_dir: PathBuf,
-    started: DateTime<Utc>,
+    /// Not the wall clock: that one can be set back.
+    started: Instant,
     /// Requests and streams from this server to its workers.
     out: Connections,
     /// Upgraded streams that run over plain HTTP. They end when their worker gets pinned.
@@ -79,7 +81,7 @@ fn links_of(conn: &Connection) -> Arc<Links> {
                     .and_then(|p| std::path::Path::new(p).parent())
                     .map(PathBuf::from)
                     .unwrap_or_default(),
-                started: Utc::now(),
+                started: Instant::now(),
                 out: Connections::default(),
                 plain_streams: Connections::default(),
                 peers: Mutex::default(),
@@ -109,11 +111,13 @@ struct Row {
     refused_run: Option<String>,
     refused_addr: Option<String>,
     refused_at: Option<String>,
+    /// Whether the worker finished its enrolment.
+    joined: bool,
 }
 
 impl Row {
     fn read(conn: &Connection, worker_id: i64) -> rusqlite::Result<Self> {
-        Ok(conn
+        let mut row = conn
             .query_row(
                 "SELECT endpoint_id, approved_id, approved_until, presented_id, presented_at, \
                  run_id, run_addr, previous_run, refused_run, refused_addr, refused_at \
@@ -132,11 +136,39 @@ impl Row {
                         refused_run: r.get(8)?,
                         refused_addr: r.get(9)?,
                         refused_at: r.get(10)?,
+                        joined: false,
                     })
                 },
             )
             .optional()?
-            .unwrap_or_default())
+            .unwrap_or_default();
+        row.joined = joined(conn, worker_id)?;
+        Ok(row)
+    }
+
+    /// Read the row to decide about a request. An approval never has more time left than it got:
+    /// it would after the server's clock was set back.
+    fn read_for_request(
+        conn: &Connection,
+        worker_id: i64,
+        now: DateTime<Utc>,
+    ) -> rusqlite::Result<Self> {
+        let mut row = Self::read(conn, worker_id)?;
+        let most = now
+            + if row.joined {
+                PAIR_WINDOW
+            } else {
+                enrol_window()
+            };
+        let until = row.approved_until.as_deref().and_then(parse_utc_timestamp);
+        if until.is_some_and(|until| until > most) {
+            row.approved_until = Some(stamp(most));
+            conn.execute(
+                "UPDATE worker_identities SET approved_until = ?2 WHERE worker_id = ?1",
+                params![worker_id, row.approved_until],
+            )?;
+        }
+        Ok(row)
     }
 
     /// The approved id, while its window is open.
@@ -144,6 +176,11 @@ impl Row {
         let until = parse_utc_timestamp(self.approved_until.as_deref()?)?;
         self.approved.as_deref().filter(|_| now < until)
     }
+}
+
+/// How long an enrolment admits the key pair that enrolled.
+fn enrol_window() -> Duration {
+    Duration::seconds(crate::fleet_bridge::WORKER_KEY_CONFIRM_WINDOW_SECS)
 }
 
 /// Another worker that has `id` as its pin, or as an approval that is still open.
@@ -278,11 +315,23 @@ pub(crate) fn admit_own_key(
     worker_id: i64,
     caller: &Caller<'_>,
     now: DateTime<Utc>,
-) -> rusqlite::Result<Result<Option<&'static str>, Refusal>> {
+) -> rusqlite::Result<Admitted> {
+    let uptime = Duration::from_std(links(store).started.elapsed()).unwrap_or(Duration::MAX);
+    admit_own_key_at(store, worker_id, caller, now, uptime)
+}
+
+/// [`admit_own_key`] of a server that runs for `uptime`.
+fn admit_own_key_at(
+    store: &ServerStore,
+    worker_id: i64,
+    caller: &Caller<'_>,
+    now: DateTime<Utc>,
+    uptime: Duration,
+) -> rusqlite::Result<Admitted> {
     let (links, admitted, changed) = store.with_connection_mut(|conn| {
         let links = links_of(conn);
         let (admitted, changed) =
-            immediate(conn, |conn| own_key(conn, &links, worker_id, caller, now))?;
+            immediate(conn, |conn| own_key(conn, worker_id, caller, now, uptime))?;
         Ok::<_, rusqlite::Error>((links, admitted, changed))
     })?;
     if admitted == Err(Refusal::PinnedOnly) {
@@ -310,12 +359,12 @@ type Admitted = Result<Option<&'static str>, Refusal>;
 /// The two tables of section 7.3 for the worker's own key. The second value: a pin was replaced.
 fn own_key(
     conn: &Connection,
-    links: &Links,
     worker_id: i64,
     caller: &Caller<'_>,
     now: DateTime<Utc>,
+    uptime: Duration,
 ) -> rusqlite::Result<(Admitted, bool)> {
-    let row = Row::read(conn, worker_id)?;
+    let row = Row::read_for_request(conn, worker_id, now)?;
     let approved = row.open_approval(now);
     let Some(id) = caller.id() else {
         let refused = row.pin.is_some() || (approved.is_some() && !joined(conn, worker_id)?);
@@ -329,7 +378,7 @@ fn own_key(
         ));
     };
     if row.pin.as_deref() == Some(id) {
-        let run = holds_row(conn, links, worker_id, &row, caller, now)?;
+        let run = holds_row(conn, worker_id, &row, caller, now, uptime)?;
         return Ok((run.map(|()| Some("pinned")), false));
     }
     if approved == Some(id) {
@@ -366,11 +415,11 @@ fn joined(conn: &Connection, worker_id: i64) -> rusqlite::Result<bool> {
 /// Section 8.6: two processes with one key pair, one key and one `client_id`.
 fn holds_row(
     conn: &Connection,
-    links: &Links,
     worker_id: i64,
     row: &Row,
     caller: &Caller<'_>,
     now: DateTime<Utc>,
+    uptime: Duration,
 ) -> rusqlite::Result<Result<(), Refusal>> {
     let Some(run) = caller.run else {
         return Ok(Ok(()));
@@ -416,8 +465,14 @@ fn holds_row(
         [worker_id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let last = last.as_deref().and_then(parse_utc_timestamp);
-    let silent = now - last.map_or(links.started, |last| last.max(links.started)) >= HOLDER_SILENT;
+    // A report from the future was stamped before the clock was set back. It says nothing about
+    // the silence, and no refused report replaces it. The time since the start of the server does.
+    let since_last = last
+        .as_deref()
+        .and_then(parse_utc_timestamp)
+        .map(|last| now - last)
+        .filter(|since| *since >= Duration::zero());
+    let silent = since_last.map_or(uptime, |since| since.min(uptime)) >= HOLDER_SILENT;
     let proven_copy = row.refused_run.as_deref() == Some(run) && row.refused_at.is_some();
     let restart = row.run_addr == addr && url.as_deref().unwrap_or("") == caller.url;
     if silent || (restart && !proven_copy) {
@@ -453,7 +508,7 @@ pub(crate) fn admit_shared_key(
     peer: Option<&FleetPeer>,
     now: DateTime<Utc>,
 ) -> rusqlite::Result<Result<SharedKey, Refusal>> {
-    let row = Row::read(conn, worker_id)?;
+    let row = Row::read_for_request(conn, worker_id, now)?;
     let approved = row.open_approval(now);
     let id = peer.and_then(|peer| peer.endpoint_id.as_deref());
     if let Some(id) = id
@@ -486,7 +541,7 @@ pub(crate) fn token_may_reissue(
     peer: Option<&FleetPeer>,
     now: DateTime<Utc>,
 ) -> rusqlite::Result<Result<(), Refusal>> {
-    let row = Row::read(conn, worker_id)?;
+    let row = Row::read_for_request(conn, worker_id, now)?;
     let id = peer.and_then(|peer| peer.endpoint_id.as_deref());
     let approved = row.open_approval(now);
     Ok(
@@ -531,8 +586,7 @@ pub(crate) fn enrolled(
     let Some(id) = peer.and_then(|peer| peer.endpoint_id.as_deref()) else {
         return Ok(());
     };
-    let window = Duration::seconds(crate::fleet_bridge::WORKER_KEY_CONFIRM_WINDOW_SECS);
-    approve(conn, worker_id, id, now + window)
+    approve(conn, worker_id, id, now + enrol_window())
 }
 
 /// Whether the worker's own key may be used by this caller on a route other than the heartbeat.
@@ -651,7 +705,8 @@ pub(crate) fn annotate(
         return Ok(());
     }
     let now = Utc::now();
-    let recent = |at: DateTime<Utc>| now - at < RECENT;
+    // A time in the future is from before the clock was set back.
+    let recent = |at: DateTime<Utc>| at <= now && now - at < RECENT;
     let still = |at: Option<&str>| at.and_then(parse_utc_timestamp).is_some_and(recent);
     let row = Row::read(conn, worker_id)?;
     // A worker shows its key pair with every heartbeat, so an old one is somebody else's try.
@@ -832,7 +887,7 @@ mod tests {
             let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
             let fleet = Self {
                 _dir: dir,
-                started: links(&store).started,
+                started: Utc::now(),
                 store,
                 listed: Connections::default(),
             };
@@ -851,6 +906,11 @@ mod tests {
 
         /// A heartbeat `at` seconds after the server started.
         fn beat(&self, run: &str, host: &str, at: i64) -> Admitted {
+            self.beat_after(run, host, at, at)
+        }
+
+        /// A heartbeat when the clock says `at` and the server runs for `up` seconds.
+        fn beat_after(&self, run: &str, host: &str, at: i64, up: i64) -> Admitted {
             let now = self.started + Duration::seconds(at);
             let ip = if host == "home" { 20 } else { 99 };
             let peer = FleetPeer {
@@ -864,7 +924,8 @@ mod tests {
                 run: Some(run),
                 url: &url,
             };
-            let admitted = admit_own_key(&self.store, 1, &caller, now).unwrap();
+            let admitted =
+                admit_own_key_at(&self.store, 1, &caller, now, Duration::seconds(up)).unwrap();
             if admitted.is_ok() {
                 // What the heartbeat route stores.
                 self.store.with_connection(|conn| {
@@ -916,6 +977,64 @@ mod tests {
     }
 
     #[test]
+    fn a_clock_that_is_set_back_locks_no_restarted_worker_out() {
+        // The server's clock was an hour ahead, and then it was corrected.
+        let fleet = Fleet::new("one");
+        assert_eq!(fleet.beat("one", "home", 3600), Ok(Some("pinned")));
+        assert_eq!(
+            fleet.beat_after("two", "away", 10, 3610),
+            Ok(Some("pinned"))
+        );
+        assert!(!fleet.warned());
+
+        // The same, and the server restarts too. The first process still gets its 90 seconds.
+        let fleet = Fleet::new("one");
+        assert_eq!(fleet.beat("one", "home", 3600), Ok(Some("pinned")));
+        assert_eq!(fleet.beat_after("two", "away", 10, 10), Err(Refusal::Held));
+        assert_eq!(fleet.beat_after("two", "away", 80, 80), Err(Refusal::Held));
+        assert_eq!(
+            fleet.beat_after("two", "away", 140, 140),
+            Ok(Some("pinned"))
+        );
+    }
+
+    #[test]
+    fn a_clock_that_is_set_back_keeps_no_old_try_on_the_page() {
+        let fleet = Fleet::new("one");
+        fleet.store.with_connection(|conn| {
+            let state = |at| {
+                record_presented(conn, 1, &"b".repeat(64), at).unwrap();
+                let mut worker = json!({"system_info": {}});
+                annotate(conn, 1, &mut worker).unwrap();
+                worker["link"]["state"].clone()
+            };
+            assert_eq!(state(Utc::now()), "new_key");
+            assert_eq!(state(Utc::now() + Duration::hours(1)), "pinned");
+        });
+    }
+
+    #[test]
+    fn a_clock_that_is_set_back_gives_an_approval_no_extra_time() {
+        let fleet = Fleet::new("one");
+        let other = "b".repeat(64);
+        fleet.store.with_connection(|conn| {
+            let ahead = fleet.started + Duration::hours(1);
+            approve(conn, 1, &other, ahead + PAIR_WINDOW).unwrap();
+        });
+        let open = |at| {
+            let now = fleet.started + Duration::minutes(at);
+            fleet.store.with_connection(|conn| {
+                let row = Row::read(conn, 1).unwrap();
+                row.open_approval(now).is_some()
+            })
+        };
+        // The next report of the worker sees the corrected clock.
+        assert_eq!(fleet.beat("one", "home", 0), Ok(Some("pinned")));
+        assert!(open(29));
+        assert!(!open(31));
+    }
+
+    #[test]
     fn a_copy_is_named_only_after_the_first_process_reports_again() {
         let fleet = Fleet::new("one");
         assert_eq!(fleet.beat("copy", "away", 30), Err(Refusal::Held));
@@ -950,8 +1069,8 @@ mod tests {
                 run: None,
                 url: "",
             };
-            let links = links_of(conn);
-            let (admitted, _) = own_key(conn, &links, 2, &caller, fleet.started).unwrap();
+            let (admitted, _) =
+                own_key(conn, 2, &caller, fleet.started, Duration::zero()).unwrap();
             assert_eq!(admitted, Err(Refusal::Copy));
             assert!(!pinned(conn, 2).unwrap());
         });
