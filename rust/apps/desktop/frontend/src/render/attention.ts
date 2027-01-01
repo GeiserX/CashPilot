@@ -237,13 +237,15 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       });
       continue;
     }
-    if (record.errorKind === "earlier_version") {
-      // An old reading of a version that could not do it. The login was never tried.
+    if (record.errorKind === "transient" || record.errorKind === "earlier_version") {
+      // Neither kind of failure means the provider rejected the login.
       items.push({
         level: "warn",
         tag: t("attention.tag.noReading"),
         what: nameOf(record.platform),
-        why: escapeHtml(record.error),
+        why: record.errorKind === "transient"
+          ? ht("wizard.credentialCheck.unreachable", { name: nameOf(record.platform) })
+          : escapeHtml(record.error),
         actions: retry,
       });
       continue;

@@ -301,7 +301,13 @@ const earlier = reading("Your earlier version could not read it.", "earlier_vers
 check("a reading that an earlier version could not take offers Retry, not Fix credentials", String(offers(earlier)) === "true,false", JSON.stringify(earlier));
 check("and it does not say that this version could not read it", earlier.why === "Your earlier version could not read it.", earlier.why);
 check("a rejected login offers Retry and Fix credentials", String(offers(reading("401 Unauthorized", "auth"))) === "true,true");
-check("a timeout offers Retry", offers(reading("timed out", "transient"))[0]);
+const refused = "Connection refused (os error 61)";
+for (const error of [refused, "timed out", "503"]) {
+  const failure = reading(error, "transient");
+  check("a connection failure explains the retry without exposing the system error",
+    failure.why === "Could not reach Earn.fm. Check the connection and try again." && String(offers(failure)) === "true,false", JSON.stringify(failure));
+}
+check("the error text alone never hides Fix credentials", String(offers(reading(refused, "unknown"))) === "true,true");
 const shapeError = attentionItems({ runtime: runtimeOk, services, deployments: [], earnings: [{ platform: "mysterium", error: "IdlePay blocked the automatic sign-in with a verification check.", errorKind: "shape" }] });
 check("a shape error offers Retry and does not offer Fix credentials",
   shapeError.length === 1 && /data-row-action="collect"/.test(shapeError[0].actions) && !/data-open-service/.test(shapeError[0].actions), JSON.stringify(shapeError));
