@@ -82,6 +82,7 @@ async fn owner_navigation_tracks_the_current_page_and_preserves_tab_order() {
                 "/",
                 "/fleet",
                 "/catalog",
+                "/browsers",
                 "/payouts",
                 "/activity",
                 "/settings"

@@ -1,0 +1,13 @@
+<section class="sd-block sd-browser" aria-labelledby="sd-browser-title">
+  <h4 class="sd-h" id="sd-browser-title">{{ t('browsers.target.title') }}</h4>
+  {{ panel }}
+  {% if can_pick %}
+  <p class="form-hint">{{ t('browsers.target.hint') }}</p>
+  <div class="sd-actions">
+    <button type="button" class="btn btn-primary" data-action="addToBrowser" data-a1="{{ slug }}">{{ t('browsers.target.add') }}</button>
+  </div>
+  {% else %}
+  <p class="muted">{{ t('browsers.no_worker') }}</p>
+  {% endif %}
+  <p id="sd-browser-result" class="sd-browser-result" role="status"></p>
+</section>

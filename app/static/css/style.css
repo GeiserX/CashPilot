@@ -3306,3 +3306,13 @@ body.gate { display: flex; flex-direction: column; }
   .api-sum { flex-basis: 100%; }
   .api-op-body { padding-left: 0; }
 }
+
+/* ----- A browser as the place for an extension, in the service window ----- */
+.sd-browser { display: grid; gap: 10px; }
+.sd-browser > *, .cpb-terms > * { margin: 0; }
+.cpb-terms { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.sd-browser .cpb-warning { color: var(--warning); }
+.sd-browser .cpb-muted { color: var(--text-secondary); }
+.cpb-target { display: grid; gap: 4px; font-size: var(--fs-2); color: var(--text-secondary); }
+.cpb-target select { inline-size: 100%; height: 30px; padding: 0 8px; font: inherit; font-size: var(--fs-3); color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-light); border-radius: 2px; }
+.sd-browser-result:empty { display: none; }

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}{{ t('base.nav.browsers') }}{% endblock %}
+{% block page %}browsers{% endblock %}
+
+{% block head %}
+<style>{{ css }}</style>
+<link rel="stylesheet" href="{{ base }}/static/css/browsers.css?v={{ app_version() }}">
+{% endblock %}
+
+{% block main %}
+<div class="browsers-page">
+  <p class="inline-note inline-note-warn" id="browsers-stale" role="status" hidden></p>
+  {# browsers.js puts a fresh copy of this part in place of the old one. #}
+  <div id="browsers-live">
+    {% if problem %}<main class="cp-browsers"><h1>{{ t('base.nav.browsers') }}</h1><p class="cpb-warning" role="alert">{{ problem }}</p></main>{% endif %}
+    {{ panel }}
+    {% for worker in old %}<p class="browsers-old">{{ t('browsers.too_old', worker=worker) }}</p>{% endfor %}
+  </div>
+</div>
+{% if can_manage %}
+<dialog class="ask-dialog" id="browser-add" aria-labelledby="browser-add-title">
+  <form class="ask-form" method="dialog">
+    <h2 class="ask-title" id="browser-add-title">{{ t('browsers.add.title') }}</h2>
+    {% if hosts %}
+    <div class="form-group">
+      <label class="form-label" for="browser-add-name">{{ t('browsers.add.name') }}</label>
+      <input class="form-input" type="text" id="browser-add-name" name="name" maxlength="60" required autocomplete="off" value="Chrome">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="browser-add-worker">{{ t('browsers.add.worker') }}</label>
+      <select class="form-input" id="browser-add-worker" name="worker">
+        {% for host in hosts %}<option value="{{ host.id }}">{{ host.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="browser-add-route">{{ t('app.route.label') }}</label>
+      <select class="form-input" id="browser-add-route" name="route">
+        <option value="">{{ t('app.route.direct') }}</option>
+      </select>
+    </div>
+    <p class="form-hint">{{ t('browsers.add.hint') }} <a href="{{ base }}/catalog">{{ t('base.nav.catalog') }}</a></p>
+    <p class="cpb-error" id="browser-add-error" role="alert" hidden></p>
+    {% else %}
+    <p class="ask-text">{{ t('browsers.no_worker') }}</p>
+    {% endif %}
+    <div class="ask-actions">
+      <button type="button" class="btn btn-ghost" data-browser-add="close">{{ t('base.close') }}</button>
+      {% if hosts %}<button type="submit" class="btn btn-primary">{{ t('browsers.add.submit') }}</button>{% endif %}
+    </div>
+  </form>
+</dialog>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}<script src="{{ base }}/static/js/browsers.js?v={{ app_version() }}"></script>{% endblock %}
