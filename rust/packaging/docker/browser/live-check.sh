@@ -51,7 +51,7 @@ for _ in $(seq 60); do
     sleep 2
 done
 [ -n "$line" ] || fail "no healthy browser after two minutes: $(docker exec "$name" /usr/local/bin/cashpilot-browser-check 2>&1)"
-[[ "$line" =~ ^cashpilot-browser\ display=1\ browser=[1-9][0-9]*\ renderers=[1-9][0-9]*\ unsandboxed=0\ debugging=0\ listeners=[0-9]+$ ]] ||
+[[ "$line" =~ ^cashpilot-browser\ display=1\ browser=[1-9][0-9]*\ renderers=[1-9][0-9]*\ unsandboxed=0\ debugging=0\ listeners=0$ ]] ||
     fail "unexpected health line: $line"
 echo "ok      $line"
 

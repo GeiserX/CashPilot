@@ -31,6 +31,8 @@ for p in /proc/[0-9]*; do
 done
 display=0
 [ -S /run/cashpilot/vnc/display.sock ] && display=1
-listeners=$(cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$4 == "0A"' | wc -l)
+# Only what this user opened: Docker's own DNS listens here too, and inside a tunnel so does the
+# sidecar. Both belong to root, and nothing in this container can become root.
+listeners=$(cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v me="$(id -u)" '$4 == "0A" && $8 == me' | wc -l)
 echo "cashpilot-browser display=$display browser=$browser renderers=$renderers unsandboxed=$unsandboxed debugging=$debugging listeners=$((listeners))"
-[ "$display" = 1 ] && [ "$browser" -ge 1 ] && [ "$unsandboxed" = 0 ] && [ "$debugging" = 0 ]
+[ "$display" = 1 ] && [ "$browser" -ge 1 ] && [ "$unsandboxed" = 0 ] && [ "$debugging" = 0 ] && [ "$((listeners))" = 0 ]

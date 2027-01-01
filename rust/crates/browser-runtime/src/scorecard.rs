@@ -97,6 +97,15 @@ pub fn scorecard(
                 Unfenced,
                 "Chrome runs with remote control on.".into(),
             );
+        } else if health.listeners > 0 {
+            add(
+                CheckId::RemoteControl,
+                Degraded,
+                format!(
+                    "{} network ports are open inside the browser's container.",
+                    health.listeners
+                ),
+            );
         } else if health.browser > 0 {
             add(
                 CheckId::RemoteControl,
@@ -138,6 +147,8 @@ struct Health {
     renderers: u32,
     unsandboxed: u32,
     debugging: u32,
+    /// Ports that the browser's user opened. None is expected.
+    listeners: u32,
 }
 
 impl Health {
@@ -167,8 +178,8 @@ impl Health {
             renderers: number("renderers")?,
             unsandboxed: number("unsandboxed")?,
             debugging: number("debugging")?,
+            listeners: number("listeners")?,
         };
-        number("listeners")?;
         words.next().is_none().then_some(read)
     }
 }

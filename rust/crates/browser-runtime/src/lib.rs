@@ -20,6 +20,8 @@ pub const PROFILE_DIR: &str = "/data/profile";
 /// Gate 0 ran the browser with this much, and no swap on top.
 pub const MIN_MEMORY_MB: u32 = 850;
 
+/// The image's own start command, said again in the body so that [`drift`] can compare it.
+const ENTRYPOINT: [&str; 3] = ["/usr/bin/tini", "--", "/usr/local/bin/cashpilot-browser"];
 const EXTENSIONS_FILE: &str = "extensions-policy.json";
 const WEB_STORE: &str = "https://clients2.google.com/service/update2/crx";
 const TMPFS: [(&str, &str); 4] = [
@@ -111,6 +113,7 @@ pub fn create_body(spec: &BrowserSpec) -> Result<Value, SpecError> {
     let memory = u64::from(spec.memory_mb) << 20;
     let mut host = json!({
         "NetworkMode": spec.network.mode()?,
+        "IpcMode": "private",
         "CapDrop": ["ALL"],
         "SecurityOpt": ["no-new-privileges:true", format!("seccomp={BROWSER_SECCOMP_PROFILE}")],
         "Privileged": false,
@@ -135,6 +138,7 @@ pub fn create_body(spec: &BrowserSpec) -> Result<Value, SpecError> {
     let mut body = json!({
         "Image": spec.image,
         "User": "1000:1000",
+        "Entrypoint": ENTRYPOINT,
         "Labels": {
             "cashpilot.managed": "true",
             "cashpilot.deployed-by": "worker",
