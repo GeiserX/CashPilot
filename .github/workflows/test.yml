@@ -340,6 +340,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the source build against the release Dockerfiles
+        run: |
+          set -o pipefail
+          docker compose -f docker-compose.build.yml config --no-path-resolution --format json |
+            bash .github/scripts/check-compose-build.sh
+
       - name: Install Docker Compose 2.20.1 beside the runner's own
         run: |
           curl -fsSL --retry 3 -o "$COMPOSE_2_20_1" \

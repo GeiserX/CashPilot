@@ -339,7 +339,7 @@ You can walk these journeys without our test kit.
 1. Choose one published version, or one commit. Write it down with the date.
 2. Start a fresh server on a Docker host with nothing of CashPilotClub on it. Use a separate host for the self-hoster journeys, because their removal checks look at the whole host.
     - For a published version, follow the README Quick Start.
-    - For a commit, build it from source with `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`, and check that the running UI container matches that commit.
+    - For a commit, follow the [source build instructions](https://github.com/GeiserX/CashPilot/blob/main/rust/packaging/docker/README.md#build-from-source-with-compose) on the Linux host. Check that the running UI container matches that commit.
 3. Give the tester, a person or an agent, only the persona, the goal, the starting state, the done condition, the entry point and the budget. The "Sign-in and account recovery" rows have no brief here. Do not give steps, screen names or known issues.
 4. Tell the tester to use made-up logins only, and to run an earner only when it needs no provider account, for a few minutes at most.
 5. For each step, the tester logs the action, what they expected, and what they saw, with the exact text.
