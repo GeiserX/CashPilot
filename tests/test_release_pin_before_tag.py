@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.test_release_assets import FAKE_GH, _calls, _git, _jobs, _publishes, _run, _ship, _step
 
@@ -28,6 +29,7 @@ SCRIPT = ROOT / ".github/scripts/release_pins.py"
 COMPOSE = ("docker-compose.yml", "docker-compose.worker.yml")
 UNRAID = ("unraid/cashpilot.xml", "unraid/cashpilot-worker.xml", "unraid/cashpilot-socket-proxy.xml")
 VM = "scripts/cashpilot-vm"
+CHART = "charts/cashpilot/Chart.yaml"
 PIN = re.compile(r"drumsergio/cashpilot(?:-worker|-socket-proxy)?:([0-9]+\.[0-9]+)")
 
 
@@ -194,12 +196,40 @@ class TestThePinCommits:
         _git(tmp_path, "checkout", "-q", "--detach", build)
         assert _pin(tmp_path, "v7.3.0") == first
 
-    def test_a_patch_release_on_the_same_series_only_moves_unraid(self, tmp_path):
+    def test_a_patch_release_before_helm_only_moves_unraid(self, tmp_path):
         build = _old_series_repo(tmp_path, series="7.3")
         out = _pin(tmp_path, "v7.3.4")
         assert out["tag"] == out["main"] != build
         changed = _git(tmp_path, "diff", "--name-only", build, out["tag"]).split()
         assert sorted(changed) == sorted(UNRAID)
+
+    def test_chart_matches_the_tag_desktop_and_the_retry_on_main(self, tmp_path):
+        _old_series_repo(tmp_path, series="7.3")
+        chart = tmp_path / CHART
+        chart.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / CHART, chart)
+        _git(tmp_path, "add", CHART)
+        _git(tmp_path, "commit", "-qm", "add the chart")
+        original = chart.read_bytes()
+        out = _pin(tmp_path, "v7.3.4")
+        tagged = _show(tmp_path, out["tag"], CHART)
+        metadata = yaml.safe_load(tagged)
+        assert metadata["version"] == metadata["appVersion"] == "7.3.4"
+        assert _git(tmp_path, "status", "--porcelain") == ""
+        for args in (("bump", "v7.3.4", *COMPOSE), ("chart", "v7.3.4")):
+            chart.write_bytes(original)
+            subprocess.run([sys.executable, SCRIPT, *args], cwd=tmp_path, check=True)
+            assert chart.read_text().strip() == tagged
+        assert _pin(tmp_path, "v7.3.4")["tag"] == out["tag"]
+
+    @pytest.mark.parametrize("bad", ["version: 1.0.0\n", "version: 1.0.0\nappVersion: 1.0.0\nappVersion: 1.0.1\n"])
+    def test_invalid_chart_never_gets_half_a_version_update(self, tmp_path, bad):
+        chart = tmp_path / CHART
+        chart.parent.mkdir(parents=True)
+        chart.write_text(bad)
+        result = subprocess.run([sys.executable, SCRIPT, "chart", "v7.3.4"], cwd=tmp_path, capture_output=True)
+        assert result.returncode == 1 and b"expected one appVersion" in result.stdout
+        assert chart.read_text() == bad
 
     def test_a_failed_pin_aborts_the_release_and_restores_the_checkout(self, tmp_path):
         build = _old_series_repo(tmp_path)
