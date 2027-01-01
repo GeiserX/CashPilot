@@ -705,6 +705,17 @@ async fn a_closed_fleet_port_never_makes_a_new_or_paired_worker_use_http() {
     assert_eq!(server.worker().await["link"]["state"], "closed");
     worker.stop().await;
 
+    // Without the address of the fleet port it does the same, for another reason.
+    let no_url = Links {
+        key: Some(&key),
+        fleet_url: None,
+        plain_url: &plain_url,
+    };
+    let worker = Worker::start(dir.path(), docker, no_url).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert_eq!(server.worker().await["link"]["state"], "no_fleet_url");
+    worker.stop().await;
+
     // Another key on the fleet port is not a closed port: nothing goes out.
     let other = Server::new().await;
     let imposter_url = other.fleet_url();
@@ -922,6 +933,14 @@ async fn taking_the_settings_out_does_not_unpair_a_worker() {
         let before = server.plain_beats.load(Ordering::SeqCst);
         assert!(link::is_pinned(&worker.state));
         assert_eq!(worker.beat().await, outcome);
+        if outcome == HeartbeatOutcome::Refused {
+            // It names what is missing, and not a setting that is not there.
+            let error = worker.error();
+            assert!(!error.contains("CASHPILOT_UI_KEY is set"), "{error}");
+            assert!(error.contains("This worker is paired"), "{error}");
+            assert!(error.contains("CASHPILOT_UI_FLEET_URL"), "{error}");
+            assert!(error.contains("cashpilot unpair"), "{error}");
+        }
         assert_eq!(server.plain_beats.load(Ordering::SeqCst), before);
         let status = worker.ask(&plain_client(), "http", "/api/status").await;
         assert_eq!(status, Some(426));

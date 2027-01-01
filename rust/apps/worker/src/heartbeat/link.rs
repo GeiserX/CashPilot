@@ -118,6 +118,7 @@ pub enum Route {
 /// What `system_info.fleet_link` says when this worker had to use plain HTTP.
 pub const CLOSED: &str = "closed";
 const NO_KEY_PAIR: &str = "no_key_pair";
+const NO_FLEET_URL: &str = "no_fleet_url";
 
 impl FleetLink {
     /// Read the pin, load this worker's key pair and prepare both directions.
@@ -226,6 +227,13 @@ impl FleetLink {
                 };
             }
             (Some(broken), _, _) => broken.clone(),
+            // Its owner took the settings out: the pin alone keeps it paired.
+            _ if !self.wanted => "This worker is paired with its server, but \
+                  CASHPILOT_UI_FLEET_URL is not an https:// address. Copy the CASHPILOT_UI_KEY and \
+                  CASHPILOT_UI_FLEET_URL lines from the Fleet page and recreate this container. To \
+                  use plain HTTP instead, press Back to Legacy on the Fleet page, then run \
+                  `cashpilot unpair` in this container."
+                .to_owned(),
             _ => "CASHPILOT_UI_KEY is set, but CASHPILOT_UI_FLEET_URL is not an https:// address. \
                   Copy both lines from the Fleet page and recreate this container."
                 .to_owned(),
@@ -241,7 +249,7 @@ impl FleetLink {
             because: Some(if self.broken.is_some() {
                 NO_KEY_PAIR
             } else {
-                CLOSED
+                NO_FLEET_URL
             }),
         }
     }
