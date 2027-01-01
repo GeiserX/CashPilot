@@ -401,6 +401,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
   const _uiKey = {{ (fid.endpoint_id or '')|tojson }};
   const _fleetOpen = {{ (fid.state == 'running')|tojson }};
   const _fleetPort = {{ (fid.port or 8443)|tojson }};
+  // Empty when the port is off or its setting is not valid: then there is no number to name.
+  const _serverPort = {{ (fid.port or '')|tojson }};
   const _fleetUrl = `https://${_loopback ? '<this-server-address>' : window.location.hostname}:${_fleetPort}`;
   const _fleetUrlEl = document.getElementById('env-fleet-url');
   if (_fleetUrlEl) _fleetUrlEl.textContent = _fleetUrl;
@@ -926,7 +928,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         new_key: ['warn', t('fleet.link.new_key'), t('fleet.link.new_key_note')],
         unknown: ['warn', t('fleet.link.unknown'), t('fleet.link.unknown_note')],
         closed: ['warn', t('fleet.link.closed', port), t('fleet.link.closed_tip', port)],
-        closed_server: ['warn', t('fleet.link.closed', port), t('fleet.link.closed_server_tip')],
+        closed_server: ['warn', t('fleet.link.closed', { port: _serverPort }).replace('  ', ' '), t('fleet.link.closed_server_tip')],
         no_key_pair: ['warn', t('fleet.link.no_key_pair'), t('fleet.link.no_key_pair_tip')],
         no_fleet_url: ['warn', t('fleet.link.legacy'), t('fleet.link.legacy_tip')],
         waiting: ['plain', t('fleet.link.waiting'), t('fleet.link.waiting_note')],

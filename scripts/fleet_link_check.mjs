@@ -15,11 +15,11 @@ const t = (key, values = {}) => {
 };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const flag = (cls, title, text) => `[${text}]`;
-const render = (link, {owner = true, open = true} = {}) => {
+const render = (link, {owner = true, open = true, port = 8443} = {}) => {
   const {linkFlag, linkLines, linkButtons} = new Function(
-    't', 'esc', 'brk', 'flag', '_isOwner', '_fleetOpen', '_fleetPort',
+    't', 'esc', 'brk', 'flag', '_isOwner', '_fleetOpen', '_fleetPort', '_serverPort',
     `${html.slice(start, end)}; return {linkFlag, linkLines, linkButtons};`,
-  )(t, esc, esc, flag, owner, open, 8443);
+  )(t, esc, esc, flag, owner, open, port || 8443, port);
   const w = {id: 7, name: 'box <1>', link};
   return {flag: linkFlag(w), lines: linkLines(w), buttons: linkButtons(w)};
 };
@@ -32,6 +32,9 @@ const cases = [
   [undefined, {}, '', '', ''],
   [{state: 'legacy', id: null}, {}, '[Legacy (unpinned HTTP)]', '', ''],
   [{state: 'legacy', id: null}, {open: false}, '[Not pinned: port 8443 closed]', '', ''],
+  // CASHPILOT_FLEET_PORT is off or not valid, so there is no port to name.
+  [{state: 'legacy', id: null}, {open: false, port: ''}, '[Not pinned: port closed]', '', ''],
+  [{state: 'closed', id: null}, {open: false, port: ''}, '[Not pinned: port closed]', 'Add a box, on this page, shows why', ''],
   // Set up for the pinned link, but still on plain HTTP: the row itself says why and what to do.
   [{state: 'closed', id: null}, {}, '[Not pinned: port 8443 closed]', 'so it reports over plain HTTP. Publish port 8443', ''],
   [{state: 'closed', id: null}, {open: false}, '[Not pinned: port 8443 closed]', 'The fleet port of this server is not open', ''],
