@@ -13579,10 +13579,6 @@
     "text": "이름이 {name}인 컨테이너가 있으며, 이 워커가 만든 것이 아닙니다.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "이 워커에 CASHPILOT_PROXIED_ONLY가 설정되어 있으므로 브라우저에 프록시가 필요합니다.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "브라우저가 네트워크 주소 없이 시작되었습니다.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "이 워커는 개발 빌드이므로 사용할 수 있는 브라우저 이미지가 없습니다.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "이 버전에서는 브라우저를 프록시 뒤에서 실행할 수 없습니다. 프록시 없이 브라우저를 추가하십시오.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "이 워커에는 이 브라우저의 기록이 없습니다.",
@@ -13607,6 +13607,10 @@
     "text": "브라우저는 지금 실행되면 안 되지만 이 워커가 중지하지 못했습니다({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "이 워커에 CASHPILOT_PROXIED_ONLY가 설정되어 있으므로 여기서는 브라우저가 실행되지 않습니다. 이 버전에서는 브라우저가 프록시를 사용할 수 없습니다.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "이 머신의 Docker 소켓 프록시가 이 작업을 거부했습니다. 이 워커보다 오래된 버전이기 때문일 가능성이 큽니다. 새 cashpilot-socket-proxy 이미지를 가져와 컨테이너를 다시 만든 다음 다시 시도하십시오. 프록시의 응답: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "워커 하나는 브라우저를 최대 {max}개까지 실행합니다.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "이 워커에서 해당 프록시의 터널이 실행되고 있지 않습니다.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "해당 프록시의 터널이 준비되지 않았습니다.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "브라우저가 시작되는 동안 해당 프록시의 터널이 다시 시작되었습니다.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "이 워커가 해당 프록시의 터널을 읽지 못했습니다({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "이름이 {name}인 볼륨이 있으며, 이 워커가 만든 것이 아닙니다. 먼저 이름을 바꾸거나 제거하십시오.",

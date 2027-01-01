@@ -33,12 +33,6 @@
         {% for host in hosts %}<option value="{{ host.id }}">{{ host.name }}</option>{% endfor %}
       </select>
     </div>
-    <div class="form-group">
-      <label class="form-label" for="browser-add-route">{{ t('app.route.label') }}</label>
-      <select class="form-input" id="browser-add-route" name="route">
-        <option value="">{{ t('app.route.direct') }}</option>
-      </select>
-    </div>
     <p class="form-hint">{{ t('browsers.add.hint') }} <a href="{{ base }}/catalog">{{ t('base.nav.catalog') }}</a></p>
     <p class="cpb-error" id="browser-add-error" role="alert" hidden></p>
     {% else %}

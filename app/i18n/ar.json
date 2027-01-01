@@ -13579,10 +13579,6 @@
     "text": "توجد حاوية باسم {name}، ولم ينشئها هذا العامل.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "تم ضبط CASHPILOT_PROXIED_ONLY على هذا العامل، لذلك يحتاج المتصفح إلى وكيل.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "بدأ المتصفح دون عنوان شبكة.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "هذا العامل إصدار تطوير، لذلك لا توجد له صورة متصفح.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "في هذا الإصدار، لا يمكن تشغيل متصفح خلف وكيل. أضف المتصفح بدون وكيل.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "لا يوجد لدى هذا العامل سجل لهذا المتصفح.",
@@ -13607,6 +13607,10 @@
     "text": "لا يجوز أن يعمل المتصفح الآن، وتعذّر على هذا العامل إيقافه ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "تم ضبط CASHPILOT_PROXIED_ONLY على هذا العامل، لذلك لا يعمل عليه أي متصفح. في هذا الإصدار، لا يمكن للمتصفح استخدام وكيل.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "رفض وكيل مقبس Docker على هذه الآلة هذا، والأرجح أن السبب هو أنه أقدم من هذا العامل. اسحب صورة cashpilot-socket-proxy الجديدة وأعد إنشاء حاويتها، ثم حاول مرة أخرى. ردّه: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "الحد الأقصى لعدد المتصفحات على العامل الواحد هو {max}.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "لا يعمل على هذا العامل أي نفق لذلك الوكيل.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "نفق ذلك الوكيل غير جاهز.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "أُعيد تشغيل نفق ذلك الوكيل أثناء بدء تشغيل المتصفح.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "تعذّر على هذا العامل قراءة نفق ذلك الوكيل ({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "توجد وحدة تخزين باسم {name}، ولم ينشئها هذا العامل. أعد تسميتها أو أزلها أولًا.",

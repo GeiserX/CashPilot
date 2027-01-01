@@ -148,7 +148,6 @@
 
   // ---- Add a browser ----
   const form = dialog?.querySelector('form');
-  let routesRead = false;
 
   function openAdd() {
     if (!dialog) return;
@@ -156,18 +155,6 @@
     if (error) error.hidden = true;
     dialog.showModal();
     form.elements.name?.select?.();
-    // Only the owner may read the proxies, and the others get the box's own line.
-    if (routesRead || window._userRole !== 'owner' || !form.elements.route) return;
-    routesRead = true;
-    CP.api('/api/proxies').then((data) => {
-      for (const proxy of data?.proxies || []) {
-        const name = proxy.name || t('app.route.proxy_n', { id: proxy.id });
-        form.elements.route.append(new Option(t('app.route.through', { name }), proxy.id));
-      }
-    }).catch((err) => {
-      routesRead = false;
-      form.elements.route.title = t('app.route.load_failed', { error: err.message });
-    });
   }
 
   if (dialog) {
@@ -179,15 +166,13 @@
       const error = document.getElementById('browser-add-error');
       const submit = form.querySelector('[type="submit"]');
       const fields = form.elements;
-      const route = fields.route.value
-        ? { via: 'proxy', proxy_id: Number(fields.route.value) } : { via: 'fenced' };
       error.hidden = true;
       submit.disabled = true;
       busy += 1;
       let made = null;
       try {
         made = await CP.api(`/api/workers/${fields.worker.value}/desktops`, {
-          method: 'POST', body: { name: fields.name.value.trim(), route },
+          method: 'POST', body: { name: fields.name.value.trim(), route: { via: 'fenced' } },
         });
       } catch (err) {
         error.textContent = err.message;

@@ -12,7 +12,8 @@ the container is replaced.
   worker can prove that the fence works, and it stops when that proof is lost. A bridge of your
   own (`CASHPILOT_CONTAINER_NETWORK`) does not count, because the worker cannot know what your
   firewall does.
-- Instead of the fence, a [proxy](proxies.md) whose tunnel already runs on that worker.
+- No proxy. In this version, a browser uses only the connection of the machine it runs on, so
+  none runs on a worker with `CASHPILOT_PROXIED_ONLY=true`.
 - For the picture: a worker that is [paired](fleet.md) with the server, or one in the same
   Compose project. Over plain HTTP between two machines, somebody on the way could read the
   passwords you type, so there the browser does not open.
@@ -35,8 +36,6 @@ A household is one public address, the one each worker reports
 | IPv6 addresses in two /64 networks | Two households |
 | One IPv4 and one IPv6 address | One household, because they cannot be compared |
 | No address, for one of them | One household, because it is not known |
-
-A browser that uses a proxy belongs to the household of the machine it runs on.
 
 **If two homes count as one,** set `CASHPILOT_EGRESS_IP` on the worker without an IPv4 address to
 the public IPv4 address of its home, and restart that worker. The refusal names the worker. This

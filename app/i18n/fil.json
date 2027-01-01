@@ -13579,10 +13579,6 @@
     "text": "May container na pinangalanang {name}, at hindi ito ginawa ng worker na ito.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "Nakatakda ang CASHPILOT_PROXIED_ONLY sa worker na ito, kaya kailangan ng browser ng proxy.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "Nagsimula ang browser nang walang network address.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "Development build ang worker na ito, kaya walang image ng browser para dito.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Sa bersyong ito, hindi puwedeng tumakbo ang browser sa likod ng proxy. Idagdag ang browser nang walang proxy.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "Walang tala ang worker na ito tungkol sa browser na ito.",
@@ -13607,6 +13607,10 @@
     "text": "Hindi dapat tumakbo ngayon ang browser, at hindi ito mapahinto ng worker na ito ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "Nakatakda ang CASHPILOT_PROXIED_ONLY sa worker na ito, kaya walang browser na tumatakbo rito. Sa bersyong ito, hindi puwedeng gumamit ng proxy ang browser.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "Tinanggihan ito ng Docker socket proxy sa makinang ito, malamang dahil mas luma ito kaysa sa worker na ito. I-pull ang bagong cashpilot-socket-proxy image at gawing muli ang container nito, saka subukang muli. Ang sagot nito: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "Hanggang {max} browser lang ang pinapatakbo ng isang worker.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "Walang tunnel para sa proxy na iyon na tumatakbo sa worker na ito.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "Hindi pa handa ang tunnel ng proxy na iyon.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "Nag-restart ang tunnel ng proxy na iyon habang nagsisimula ang browser.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "Hindi mabasa ng worker na ito ang tunnel ng proxy na iyon ({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "May volume na pinangalanang {name}, at hindi ito ginawa ng worker na ito. Palitan muna ang pangalan nito o alisin ito.",

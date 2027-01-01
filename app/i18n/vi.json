@@ -13579,10 +13579,6 @@
     "text": "Có một container tên {name} không do worker này tạo.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "CASHPILOT_PROXIED_ONLY được đặt trên worker này, nên trình duyệt cần có proxy.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "Trình duyệt đã khởi động mà không có địa chỉ mạng.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "Worker này là bản dựng phát triển, nên không có image trình duyệt cho nó.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Trong phiên bản này, trình duyệt không thể chạy sau proxy. Hãy thêm trình duyệt không dùng proxy.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "Worker này không có bản ghi nào về trình duyệt này.",
@@ -13607,6 +13607,10 @@
     "text": "Trình duyệt hiện không được phép chạy, và worker này không dừng được nó ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "CASHPILOT_PROXIED_ONLY được đặt trên worker này, nên không có trình duyệt nào chạy trên đó. Trong phiên bản này, trình duyệt không thể dùng proxy.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "Docker socket proxy trên máy này đã từ chối việc này, rất có thể vì nó cũ hơn worker này. Hãy tải image cashpilot-socket-proxy mới và tạo lại container của nó, rồi thử lại. Phản hồi của nó: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "Một worker chạy tối đa {max} trình duyệt.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "Không có đường hầm nào cho proxy đó đang chạy trên worker này.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "Đường hầm của proxy đó chưa sẵn sàng.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "Đường hầm của proxy đó đã khởi động lại trong khi trình duyệt khởi động.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "Worker này không đọc được đường hầm của proxy đó ({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "Có một volume tên {name} không do worker này tạo. Hãy đổi tên hoặc xóa nó trước.",

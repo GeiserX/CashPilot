@@ -445,9 +445,9 @@ mod tests {
         let setup = Setup::new().await;
         let mut held = running();
         held["status"] = "held".into();
-        held["status_reason"] = json!({"code": "reason.browser.tunnel_missing", "params": {}});
+        held["status_reason"] = json!({"code": "reason.browser.no_proxy", "params": {}});
         let not_running = say("api.browser_not_running", json!({}));
-        let mut looks = vec![(held, say("reason.browser.tunnel_missing", json!({})))];
+        let mut looks = vec![(held, say("reason.browser.no_proxy", json!({})))];
         for (status, why) in [
             ("stopped", &not_running),
             ("error", &not_running),

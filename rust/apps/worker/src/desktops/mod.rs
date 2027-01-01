@@ -2,8 +2,8 @@
 //!
 //! What the owner asked for is in [`saved`]. [`converge`] makes one browser match it, and
 //! [`guard`] looks at all of them on every guard pass: a browser runs only while this worker can
-//! prove its way out, so without a proven fence (or tunnel) it does not start, and it stops when
-//! the proof is lost.
+//! prove its way out, so without a proven fence it does not start, and it stops when the proof is
+//! lost.
 
 mod saved;
 mod stream;
@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 
 use crate::guards::{id_of, label, name_of, status_of};
 use crate::lan_fence;
-use crate::proxy_tunnel::{gate, sidecar};
+use crate::proxy_tunnel::sidecar;
 use crate::state::{HeldReason, LABEL_DEPLOYED_BY, WorkerState};
 
 /// The most memory one browser gets. It takes only what it needs.
@@ -196,7 +196,7 @@ fn fence_unread(error: String) -> HeldReason {
 /// worker cannot know what its firewall does.
 async fn proven_fence(state: &WorkerState) -> Result<Network, HeldReason> {
     if state.proxied_only {
-        return Err(HeldReason::coded("reason.browser.needs_proxy", json!({})));
+        return Err(HeldReason::coded("reason.browser.proxied_only", json!({})));
     }
     let mode = lan_fence::resolve_mode(state).await.map_err(fence_unread)?;
     if mode != MODE_ON {
@@ -223,45 +223,11 @@ async fn proven_fence(state: &WorkerState) -> Result<Network, HeldReason> {
     })
 }
 
-fn tunnel_not_ready() -> HeldReason {
-    HeldReason::coded("reason.browser.tunnel_not_ready", json!({}))
-}
-
-/// The proxy's shared tunnel, up and with its exit read through it. A browser never makes a
-/// tunnel: the proxy's login is not here.
-async fn proven_tunnel(state: &WorkerState, proxy_id: i64) -> Result<Value, HeldReason> {
-    let name = cashpilot_tunnel_spec::shared_tunnel_name(proxy_id, None);
-    let found = sidecar::get_container(state, &name).await.map_err(|err| {
-        HeldReason::coded(
-            "reason.browser.tunnel_unread",
-            json!({ "error": err.to_string() }),
-        )
-    })?;
-    let Some(tunnel) = found.filter(|c| sidecar::is_tunnel_for(Some(c), proxy_id, None)) else {
-        return Err(HeldReason::coded(
-            "reason.browser.tunnel_missing",
-            json!({}),
-        ));
-    };
-    if sidecar::ready_run(state, id_of(&tunnel), true)
-        .await
-        .is_none()
-    {
-        return Err(tunnel_not_ready());
-    }
-    Ok(tunnel)
-}
-
 async fn proven_way_out(state: &WorkerState, route: Route) -> Result<Network, HeldReason> {
     match route {
         Route::Fenced => proven_fence(state).await,
-        Route::Proxy { proxy_id } => {
-            proven_tunnel(state, proxy_id)
-                .await
-                .map(|tunnel| Network::Tunnel {
-                    container_id: id_of(&tunnel).to_owned(),
-                })
-        }
+        // Not before a browser gets a tunnel of its own.
+        Route::Proxy { .. } => Err(HeldReason::coded("reason.browser.no_proxy", json!({}))),
         // A later version saved it.
         Route::Unknown => Err(HeldReason::coded("reason.browser.route_unknown", json!({}))),
     }
@@ -442,7 +408,7 @@ async fn converge(state: &WorkerState, id: &InstanceId) -> Result<(), RuntimeErr
         .put_archive(&cid, WRITE_DIR, policy.into())
         .await
         .map_err(docker)?;
-    start(state, &cid, &spec.network).await
+    start(state, &cid).await
 }
 
 fn is_our_volume(volume: &Value, id: &InstanceId) -> bool {
@@ -495,36 +461,12 @@ async fn create(
 }
 
 /// Starts the container, and stops it again when it did not come up on its network.
-async fn start(state: &WorkerState, cid: &str, network: &Network) -> Result<(), RuntimeError> {
-    let tunnel_run = match network {
-        Network::Tunnel { container_id } => Some((
-            container_id,
-            sidecar::ready_run(state, container_id, true)
-                .await
-                .ok_or_else(|| not_fenced(tunnel_not_ready()))?,
-        )),
-        Network::Fenced { .. } => None,
-    };
+async fn start(state: &WorkerState, cid: &str) -> Result<(), RuntimeError> {
     let started = state.docker.start_container(cid).await;
     state.record_docker_result(&started);
-    let problem = match (&started, &tunnel_run) {
-        (Err(err), _) => Some(docker(err.clone())),
-        (Ok(()), Some((tunnel, run))) => {
-            let same = sidecar::same_run(state, tunnel, run).await
-                && match sidecar::get_container(state, tunnel).await {
-                    Ok(Some(t)) => {
-                        !gate::is_isolated(Some(&t)) || gate::gate_serves(state, &t, true).await
-                    }
-                    _ => false,
-                };
-            (!same).then(|| {
-                not_fenced(HeldReason::coded(
-                    "reason.browser.tunnel_restarted",
-                    json!({}),
-                ))
-            })
-        }
-        (Ok(()), None) => lan_fence::started_unattached_reason(state, cid, Some(MODE_ON))
+    let problem = match started {
+        Err(err) => Some(docker(err)),
+        Ok(()) => lan_fence::started_unattached_reason(state, cid, Some(MODE_ON))
             .await
             .map(|reason| {
                 let wire = reason.wire.unwrap_or_default();
@@ -636,7 +578,7 @@ pub async fn guard(state: &Arc<WorkerState>) {
     if listed.is_empty() && saved.as_ref().is_ok_and(BTreeMap::is_empty) {
         return;
     }
-    // One look for every browser of this pass. Each proxy has its own tunnel.
+    // One look for every browser of this pass.
     let mut ways: Vec<(Route, Result<Network, HeldReason>)> = Vec::new();
     let mut running: Vec<InstanceId> = Vec::new();
 

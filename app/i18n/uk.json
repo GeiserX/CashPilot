@@ -13579,10 +13579,6 @@
     "text": "Контейнер із назвою {name} існує, і створив його не цей воркер.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "На цьому воркері задано CASHPILOT_PROXIED_ONLY, тому браузеру потрібен проксі.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "Браузер запустився без мережевої адреси.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "Цей воркер — збірка для розробки, тому образу браузера для нього немає.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "У цій версії браузер не може працювати через проксі. Додайте браузер без проксі.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "Цей воркер не має запису про цей браузер.",
@@ -13607,6 +13607,10 @@
     "text": "Браузер зараз не повинен працювати, але цьому воркеру не вдалося його зупинити ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "На цьому воркері задано CASHPILOT_PROXIED_ONLY, тому браузери на ньому не працюють. У цій версії браузер не може використовувати проксі.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "Проксі сокета Docker на цій машині відхилив це, найімовірніше тому, що він старіший за цей воркер. Завантажте новий образ cashpilot-socket-proxy і створіть його контейнер заново, а потім спробуйте ще раз. Його відповідь: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "Найбільша кількість браузерів на одному воркері: {max}.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "На цьому воркері не запущено тунель для цього проксі.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "Тунель цього проксі не готовий.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "Тунель цього проксі перезапустився під час запуску браузера.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "Цьому воркеру не вдалося прочитати тунель цього проксі ({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "Том із назвою {name} існує, і створив його не цей воркер. Спершу перейменуйте або видаліть його.",

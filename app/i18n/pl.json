@@ -13579,10 +13579,6 @@
     "text": "Istnieje kontener o nazwie {name}, którego ten worker nie utworzył.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "Na tym workerze ustawiono CASHPILOT_PROXIED_ONLY, więc przeglądarka wymaga proxy.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "Przeglądarka uruchomiła się bez adresu sieciowego.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "Ten worker to wersja deweloperska, więc nie ma dla niego obrazu przeglądarki.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "W tej wersji przeglądarka nie może działać za proxy. Dodaj przeglądarkę bez proxy.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "Ten worker nie ma żadnego wpisu o tej przeglądarce.",
@@ -13607,6 +13607,10 @@
     "text": "Przeglądarka nie może teraz działać, a ten worker nie mógł jej zatrzymać ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "Na tym workerze ustawiono CASHPILOT_PROXIED_ONLY, więc nie działa na nim żadna przeglądarka. W tej wersji przeglądarka nie może używać proxy.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "Proxy gniazda Docker na tej maszynie odrzuciło to, najprawdopodobniej dlatego, że jest starsze niż ten worker. Pobierz nowy obraz cashpilot-socket-proxy i utwórz ponownie jego kontener, a potem spróbuj jeszcze raz. Jego odpowiedź: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "Liczba przeglądarek na jednym workerze to najwyżej {max}.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "Na tym workerze nie działa żaden tunel dla tego proxy.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "Tunel tego proxy nie jest gotowy.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "Tunel tego proxy uruchomił się ponownie podczas uruchamiania przeglądarki.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "Ten worker nie mógł odczytać tunelu tego proxy ({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "Istnieje wolumin o nazwie {name}, którego ten worker nie utworzył. Najpierw zmień jego nazwę albo go usuń.",

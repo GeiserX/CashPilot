@@ -13579,10 +13579,6 @@
     "text": "{name} नाम का कंटेनर मौजूद है, और उसे इस वर्कर ने नहीं बनाया।",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "इस वर्कर पर CASHPILOT_PROXIED_ONLY सेट है, इसलिए ब्राउज़र को प्रॉक्सी चाहिए।",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "ब्राउज़र बिना नेटवर्क पते के शुरू हुआ।",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "यह वर्कर एक डेवलपमेंट बिल्ड है, इसलिए इसके लिए कोई ब्राउज़र इमेज नहीं है।",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "इस संस्करण में ब्राउज़र प्रॉक्सी के पीछे नहीं चल सकता। ब्राउज़र को बिना प्रॉक्सी के जोड़ें।",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "इस वर्कर के पास इस ब्राउज़र का कोई रिकॉर्ड नहीं है।",
@@ -13607,6 +13607,10 @@
     "text": "ब्राउज़र को अभी नहीं चलना चाहिए, और यह वर्कर उसे रोक नहीं सका ({error})।",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "इस वर्कर पर CASHPILOT_PROXIED_ONLY सेट है, इसलिए इस पर कोई ब्राउज़र नहीं चलता। इस संस्करण में ब्राउज़र प्रॉक्सी का उपयोग नहीं कर सकता।",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "इस मशीन के Docker सॉकेट प्रॉक्सी ने इसे अस्वीकार कर दिया, सबसे अधिक संभावना है कि वह इस वर्कर से पुराना है। नई cashpilot-socket-proxy इमेज पुल करें और उसका कंटेनर फिर से बनाएँ, फिर दोबारा कोशिश करें। उसका जवाब: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "एक वर्कर अधिकतम {max} ब्राउज़र चलाता है।",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "इस वर्कर पर उस प्रॉक्सी का कोई टनल नहीं चल रहा है।",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "उस प्रॉक्सी का टनल तैयार नहीं है।",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "ब्राउज़र शुरू होते समय उस प्रॉक्सी का टनल फिर से शुरू हो गया।",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "यह वर्कर उस प्रॉक्सी का टनल नहीं पढ़ सका ({error})।",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "{name} नाम का वॉल्यूम मौजूद है, और उसे इस वर्कर ने नहीं बनाया। पहले उसका नाम बदलें या उसे हटाएँ।",

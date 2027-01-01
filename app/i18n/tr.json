@@ -13579,10 +13579,6 @@
     "text": "{name} adlı bir konteyner var ve onu bu worker oluşturmadı.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "Bu worker'da CASHPILOT_PROXIED_ONLY ayarlı, bu yüzden bir tarayıcının proxy'ye ihtiyacı var.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "Tarayıcı bir ağ adresi olmadan başladı.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "Bu worker bir geliştirme derlemesi, bu yüzden onun için bir tarayıcı imajı yok.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Bu sürümde bir tarayıcı proxy arkasında çalışamaz. Tarayıcıyı proxy olmadan ekleyin.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "Bu worker'da bu tarayıcıya ait bir kayıt yok.",
@@ -13607,6 +13607,10 @@
     "text": "Tarayıcı şu anda çalışmamalı, ancak bu worker onu durduramadı ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "Bu worker'da CASHPILOT_PROXIED_ONLY ayarlı, bu yüzden üzerinde hiçbir tarayıcı çalışmaz. Bu sürümde bir tarayıcı proxy kullanamaz.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "Bu makinedeki Docker soket proxy'si bunu reddetti; büyük olasılıkla bu worker'dan daha eski. Yeni cashpilot-socket-proxy imajını çekin ve konteynerini yeniden oluşturun, sonra tekrar deneyin. Yanıtı: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "Bir worker en fazla {max} tarayıcı çalıştırır.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "Bu worker'da o proxy için çalışan bir tünel yok.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "O proxy'nin tüneli hazır değil.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "Tarayıcı başlarken o proxy'nin tüneli yeniden başladı.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "Bu worker, o proxy'nin tünelini okuyamadı ({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "{name} adlı bir birim var ve onu bu worker oluşturmadı. Önce adını değiştirin veya onu kaldırın.",

@@ -13579,10 +13579,6 @@
     "text": "Er bestaat een container met de naam {name} die deze worker niet heeft gemaakt.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "CASHPILOT_PROXIED_ONLY is ingesteld op deze worker, dus een browser heeft een proxy nodig.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "De browser is gestart zonder netwerkadres.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "Deze worker is een ontwikkelversie, dus er is geen browserimage voor.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "In deze versie kan een browser niet achter een proxy draaien. Voeg de browser toe zonder proxy.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "Deze worker heeft geen gegevens over deze browser.",
@@ -13607,6 +13607,10 @@
     "text": "De browser mag nu niet draaien, en deze worker kon hem niet stoppen ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "CASHPILOT_PROXIED_ONLY is ingesteld op deze worker, dus er draait geen browser op. In deze versie kan een browser geen proxy gebruiken.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "De Docker-socketproxy op deze machine heeft dit geweigerd, hoogstwaarschijnlijk omdat hij ouder is dan deze worker. Haal de nieuwe image cashpilot-socket-proxy op, maak de container ervan opnieuw aan en probeer het dan nog eens. Zijn antwoord: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "Een worker draait hoogstens {max} browsers.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "Er draait geen tunnel voor die proxy op deze worker.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "De tunnel van die proxy is niet klaar.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "De tunnel van die proxy is opnieuw gestart terwijl de browser startte.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "Deze worker kon de tunnel van die proxy niet lezen ({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "Er bestaat een volume met de naam {name} dat deze worker niet heeft gemaakt. Hernoem of verwijder het eerst.",

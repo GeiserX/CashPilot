@@ -13579,10 +13579,6 @@
     "text": "Ada kontainer bernama {name} yang tidak dibuat oleh worker ini.",
     "source": "1580f6625ebe"
   },
-  "reason.browser.needs_proxy": {
-    "text": "CASHPILOT_PROXIED_ONLY diatur di worker ini, jadi browser memerlukan proxy.",
-    "source": "1b83c47a0fdb"
-  },
   "reason.browser.no_address": {
     "text": "Browser dimulai tanpa alamat jaringan.",
     "source": "c305a5cb7ec8"
@@ -13590,6 +13586,10 @@
   "reason.browser.no_image": {
     "text": "Worker ini adalah build pengembangan, jadi tidak ada image browser untuknya.",
     "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Dalam versi ini, browser tidak dapat berjalan di belakang proxy. Tambahkan browser tanpa proxy.",
+    "source": "9e2bba0d4c3f"
   },
   "reason.browser.no_record": {
     "text": "Worker ini tidak memiliki catatan tentang browser ini.",
@@ -13607,6 +13607,10 @@
     "text": "Browser tidak boleh berjalan sekarang, dan worker ini tidak dapat menghentikannya ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxied_only": {
+    "text": "CASHPILOT_PROXIED_ONLY diatur di worker ini, jadi tidak ada browser yang berjalan di sini. Dalam versi ini, browser tidak dapat memakai proxy.",
+    "source": "74e52de8dfe7"
+  },
   "reason.browser.proxy_refused": {
     "text": "Proxy soket Docker di mesin ini menolak ini, kemungkinan besar karena versinya lebih lama daripada worker ini. Tarik image cashpilot-socket-proxy yang baru dan buat ulang kontainernya, lalu coba lagi. Jawabannya: {error}",
     "source": "e839cb2c9e16"
@@ -13622,22 +13626,6 @@
   "reason.browser.too_many": {
     "text": "Satu worker menjalankan paling banyak {max} browser.",
     "source": "09170939bb9b"
-  },
-  "reason.browser.tunnel_missing": {
-    "text": "Tidak ada terowongan untuk proxy itu yang berjalan di worker ini.",
-    "source": "c81927d51c0d"
-  },
-  "reason.browser.tunnel_not_ready": {
-    "text": "Terowongan proxy itu belum siap.",
-    "source": "cc73cc8b259b"
-  },
-  "reason.browser.tunnel_restarted": {
-    "text": "Terowongan proxy itu dimulai ulang saat browser sedang dimulai.",
-    "source": "df0de84555e8"
-  },
-  "reason.browser.tunnel_unread": {
-    "text": "Worker ini tidak dapat membaca terowongan proxy itu ({error}).",
-    "source": "7d213d4efeb4"
   },
   "reason.browser.volume_taken": {
     "text": "Ada volume bernama {name} yang tidak dibuat oleh worker ini. Ganti namanya atau hapus dulu.",
