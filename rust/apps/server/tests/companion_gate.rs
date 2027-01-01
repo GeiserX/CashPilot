@@ -195,7 +195,11 @@ async fn real_companion_operations_satisfy_3x_parity() {
         }
         if path.starts_with("/api/workers") {
             // 4.1 says how each Docker worker is linked. 3.x has no such field.
-            for worker in actual_body.as_array_mut().into_iter().flatten() {
+            let workers = match &mut actual_body {
+                Value::Array(list) => list.iter_mut().collect(),
+                one => vec![one],
+            };
+            for worker in workers {
                 let link = worker.as_object_mut().unwrap().remove("link").unwrap();
                 assert_eq!(link, json!({"state": "legacy", "id": null}), "{path}");
             }
