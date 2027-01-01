@@ -1,15 +1,8 @@
 # Docker install compatibility
 
-Use Python 3.12 with PyYAML 6. From the CashPilot root, run the pinned comparison with local sibling repositories.
-
-```sh
-rust/compat/install/check.py --source . --revision c3c833f4 \
-  --umbrel ../umbrel-app-store --umbrel-revision 657a6c5 \
-  --ha ../cashpilotclub-ha-addons --ha-revision eb7d191
-rust/compat/install/check.py --self-test
-```
-
-Without arguments the checker reads the CashPilot checkout containing this script and skips downstreams. Each SHA independently switches a source from checkout files to Git objects. The checker never imports the application, reads a dotenv file, resolves substitutions or contacts Docker. Differences print field paths only. Exit 0 means the supplied sources match, 1 means drift and 2 means an input or extraction error. The separate self-test runs 22 synthetic checks.
+[reference.yml](reference.yml) records the 3.x installation interfaces. The
+Rust tests in [config](../../crates/config/tests/lint.rs) check current image
+pins, Compose hashes, environment names and Umbrel routes.
 
 ## Reading the reference
 

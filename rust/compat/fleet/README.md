@@ -1,25 +1,9 @@
 # Offline fleet protocol fixtures
 
-Run from the CashPilot root. Python 3.10+ and local Git objects suffice.
-
-```sh
-rust/compat/fleet/check.py --source . --revision c3c833f4 --desktop ../CashPilot-Desktop
-```
-
-The default root is three directories above this folder. The web revision defaults to c3c833f4. Omit `--desktop` to skip the Desktop repository check. [sources.json](sources.json) records both full revisions and the Git blob IDs of the implementations and tests read at those revisions. The check uses Git tree objects, so stale working files do not affect the result. A change anywhere in a pinned file requires review, even if its protocol stays the same.
-
-[traces.json](traces.json) contains synthetic stimuli. [expected.json](expected.json) contains separately specified observations. The default check replays a small Python model against these observations. It runs neither application nor its tests. A pass alone says nothing about an untested candidate.
-
-## Candidate replay
-
-Use a local offline adapter with fake stores, a deterministic clock and an injected transport. Supply it the single JSON object from `--emit`. Return one JSON object with the exact keys and shapes in [expected.json](expected.json). Order matters for arrays. Missing fields, nulls, zero and false are distinct. The checker needs no server or candidate executable and opens no sockets.
-
-```sh
-set -o pipefail
-rust/compat/fleet/check.py --emit | ./offline-candidate-adapter | rust/compat/fleet/check.py --actual -
-```
-
-The middle command represents the candidate's own adapter. Alternatively, pass a saved observation file to `--actual PATH` or import [check.py](check.py) and call `replay(transport)` with a callable from stimuli to observations. Treat all methods, paths and URLs as data only. Simulate acknowledgments and timeouts in memory. Never forward a command, dial a host, or operate a real worker. Each top-level trace starts from a clean state. There is no authentication, enrollment, session, real balance, container or privileged operation in this harness.
+Run `cargo test -p cashpilot-fleet` from `rust/`. The replay uses
+[traces.json](traces.json) and compares all twelve groups with
+[expected.json](expected.json). The pinned source revisions and file IDs
+are in [sources.json](sources.json). Each group starts with a fresh store.
 
 ## Observations and evidence
 

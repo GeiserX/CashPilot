@@ -1,6 +1,10 @@
 use cashpilot_catalog::{Catalog, LOCALES, Overlay};
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../services");
 
@@ -86,24 +90,52 @@ fn compare(path: &str, actual: &Value, expected: &Value) {
     }
 }
 
+// Keep object order and JSON types. Encode floats by their IEEE bits because
+// serializers disagree on exponent padding and when to switch to scientific notation.
+fn fingerprint(value: &Value) -> [u8; 32] {
+    fn normalize(value: &mut Value) {
+        match value {
+            Value::Number(n) if n.is_f64() => {
+                *value = json!({"$f64": format!("{:016x}",n.as_f64().unwrap().to_bits())});
+            }
+            Value::Object(map) => map.values_mut().for_each(normalize),
+            Value::Array(array) => array.iter_mut().for_each(normalize),
+            _ => {}
+        }
+    }
+    let mut record = value.clone();
+    normalize(&mut record);
+    Sha256::digest(serde_json::to_vec(&record).unwrap()).into()
+}
+
 #[test]
-#[ignore = "requires Python 3.12+ with PyYAML and MarkupSafe, see README"]
+fn catalog_fingerprint_detects_reordering_and_changed_numbers() {
+    let original = fingerprint(&json!({"a": 1.0, "b": true}));
+    assert_ne!(original, fingerprint(&json!({"b": true, "a": 1.0})));
+    assert_ne!(original, fingerprint(&json!({"a": 1, "b": true})));
+    assert_ne!(original, fingerprint(&json!({"a": 1.1, "b": true})));
+}
+
+#[test]
+#[ignore = "CI checks out the 4.0.7 service inputs"]
 fn python_parity() {
-    let output = Command::new(std::env::var_os("PYTHON").unwrap_or_else(|| "python3".into()))
-        .args(["-B", "tests/reference.py"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let mut reference = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Value>();
+    let root = PathBuf::from(
+        std::env::var_os("CASHPILOT_407_ASSETS")
+            .expect("set CASHPILOT_407_ASSETS to the 4.0.7 checkout"),
+    )
+    .join("services");
+    assert!(root.is_dir(), "missing 4.0.7 services");
+    let hashes = include_bytes!("catalog-407.sha256.bin");
+    assert_eq!(hashes.len(), 1787 * 32);
+    let mut reference = hashes.chunks_exact(32);
     let mut check = |name: &str, actual: &Value| {
-        compare(name, actual, &reference.next().unwrap().unwrap());
+        assert_eq!(
+            fingerprint(actual).as_slice(),
+            reference.next().unwrap(),
+            "{name}"
+        );
     };
-    let catalog = Catalog::load(ROOT).unwrap();
+    let catalog = Catalog::load(&root).unwrap();
     assert_eq!(catalog.diagnostics(), []);
     let services = catalog.services();
     check(
@@ -132,7 +164,7 @@ fn python_parity() {
     }
     check("locales", &json!(LOCALES));
     for locale in LOCALES {
-        let overlay = Overlay::load(ROOT, locale).unwrap();
+        let overlay = Overlay::load(&root, locale).unwrap();
         for s in services {
             check(&format!("{locale}.{}", s.slug()), &overlay.localized(s));
         }
