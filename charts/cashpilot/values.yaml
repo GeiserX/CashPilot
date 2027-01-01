@@ -3,7 +3,9 @@
 # Leave empty to generate both on install. Back up the Secret with the data.
 existingSecret: ""
 
-# Enable only when the server accepts requests exclusively from your proxy.
+# Enable only when all requests pass through exactly one trusted proxy.
+# The server uses the last X-Forwarded-For address. If a load balancer and
+# the Ingress both append to the header, that address is the load balancer's.
 trustedProxy: false
 
 # A digest takes precedence over the tag. Use it only for its own server release.

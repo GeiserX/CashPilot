@@ -68,11 +68,15 @@ ingress:
 ```
 
 By default, users behind the same Ingress address share one sign-in limit
-of 30 attempts per five minutes. Set `trustedProxy: true` at the top level of `club.yaml` only
-when **all requests must pass through your trusted proxy**. Block direct
-access to the Service and pod, including from other workloads in the cluster.
+of 30 attempts per five minutes. Set `trustedProxy: true` at the top level
+of `club.yaml` only when **all requests pass through exactly one trusted proxy**.
+Block direct access to the Service and pod, including from other workloads
+in the cluster.
 The proxy must set `X-Forwarded-For` and `X-Forwarded-Proto` from the actual
-connection. The chart sets `CASHPILOT_TRUSTED_PROXY` to `false` unless you opt in.
+connection. The server uses the last address in `X-Forwarded-For` as the
+user's address. If a load balancer and the Ingress both append to that
+header, the server sees the load balancer's address. In that setup, leave
+`CASHPILOT_TRUSTED_PROXY` at its default of `false`.
 
 Use the HTTPS address for the dashboard and for each worker's
 `CASHPILOT_UI_URL`, here `https://club.example.org`. Workers send heartbeats to
