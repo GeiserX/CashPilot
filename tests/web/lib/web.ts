@@ -30,7 +30,9 @@ export function cut(src: string, start: string, end: string): string {
 
 /** One function of an indented script, by name. */
 export function functionSource(src: string, name: string): string {
-  return `${cut(src, `  function ${name}(`, '\n  }\n')}\n  }\n`;
+  const head = ['  function ', '  async function '].map(kind => `${kind}${name}(`).find(line => src.includes(`\n${line}`));
+  if (!head) throw new Error(`no function ${name}`);
+  return `${cut(src, head, '\n  }\n')}\n  }\n`;
 }
 
 /** Runs `code` with `globals` in place of the page's, and returns the `names` it declares. */
@@ -49,3 +51,20 @@ export const { t, CPI18N } = loadI18n();
 
 export const escapeHtml = (s: unknown) => String(s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/** Runs `body` with the page in another time zone. */
+export function inZone<T>(zone: string, body: () => T): T {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    return body();
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+}
+
+/** Lets every promise that is ready run. */
+export async function settle() {
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+}
