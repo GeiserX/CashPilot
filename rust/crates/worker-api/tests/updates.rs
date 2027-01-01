@@ -408,6 +408,7 @@ async fn proxy_checks_paths_before_resolved_services() {
 #[tokio::test(flavor = "current_thread")]
 async fn no_service_of_the_project_gets_a_system_call_filter_of_its_own() {
     let mut f = project();
+    f["ui"] = Value::Null;
     f["proxy"] = json!({"compose_dir": "/sample/"});
     for filter in [
         "seccomp={\"defaultAction\":\"SCMP_ACT_ERRNO\"}",

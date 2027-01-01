@@ -152,7 +152,10 @@ fn policy_compose_patch_updates_legacy_3x_compose() {
         String::from_utf8_lossy(&out.stderr)
     );
     let patched = String::from_utf8(out.stdout).unwrap();
-    assert!(patched.contains("CASHPILOT_PROXY_POLICY=add9e5a7e63d5f78"));
+    assert!(patched.contains(&format!(
+        "CASHPILOT_PROXY_POLICY={}",
+        cashpilot_socket_policy::digest().unwrap()
+    )));
     assert!(!patched.contains("0000000000000000"));
 }
 

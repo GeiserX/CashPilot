@@ -422,8 +422,7 @@ impl DockerClient {
         let ours = labels["cashpilot.deployed-by"] == "worker"
             && labels[cashpilot_browser_runtime::LABEL_BROWSER] == id.as_str()
             && config["User"] == cashpilot_browser_runtime::USER;
-        let container_id = container["Id"].as_str().filter(|id| !id.is_empty());
-        let (true, Some(container_id)) = (ours, container_id) else {
+        let (true, Some(container_id)) = (ours, container["Id"].as_str()) else {
             return Err(DockerError::Protocol(format!(
                 "{name} is not a browser of this worker"
             )));
