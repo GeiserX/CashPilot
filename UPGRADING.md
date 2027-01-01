@@ -2338,9 +2338,14 @@ next restart. It now refuses to start instead.
 **What breaks if you do nothing.** The container exits at startup with an error
 naming the path.
 
-**What to do.** Fix the mount so `/data` is writable. If a throwaway instance is
-genuinely what you want, set `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` and accept that
-stored credentials will not survive a restart.
+**What to do.** Fix the mount so `/data` is writable. For a throwaway instance,
+mount an empty writable folder or volume at `/data` and delete it afterwards.
+
+**In 4.0,** `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` does not replace a writable
+`/data`. It lets the server start without a stored key only when the database
+still works, an account already exists and no credentials are stored. The server
+then saves no provider credentials. Before you create the first account it does not
+start.
 
 **Back up `/data/.fernet_key`.** Without it, stored credentials cannot be
 decrypted, not by you, and not by us.
