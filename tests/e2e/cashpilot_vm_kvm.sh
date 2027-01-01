@@ -294,15 +294,24 @@ peer_ask() {
   echo "$rc ${code:-000}"
 }
 
-# The host layer opened for the peer: two accepts ahead of CPVM-FWD.
+# The host layer opened for the peer: two accepts ahead of CPVM-FWD, in each
+# table that holds it. A packet passes mangle FORWARD first, and an ACCEPT there
+# ends only that table: the drops of the copy in filter still see it. So one
+# table opened alone leaves the layer closed.
 open_host_layer() {
-  sudo iptables -w -I FORWARD 1 -s "$PEER_IP/32" -m comment --comment cpvm-e2e-4a -j ACCEPT
-  sudo iptables -w -I FORWARD 1 -d "$PEER_IP/32" -m comment --comment cpvm-e2e-4a -j ACCEPT
+  local t
   on_exit close_host_layer
+  for t in mangle filter; do
+    sudo iptables -w -t "$t" -I FORWARD 1 -s "$PEER_IP/32" -m comment --comment cpvm-e2e-4a -j ACCEPT
+    sudo iptables -w -t "$t" -I FORWARD 1 -d "$PEER_IP/32" -m comment --comment cpvm-e2e-4a -j ACCEPT
+  done
 }
 close_host_layer() {
-  while sudo iptables -w -D FORWARD -s "$PEER_IP/32" -m comment --comment cpvm-e2e-4a -j ACCEPT 2>/dev/null; do :; done
-  while sudo iptables -w -D FORWARD -d "$PEER_IP/32" -m comment --comment cpvm-e2e-4a -j ACCEPT 2>/dev/null; do :; done
+  local t
+  for t in mangle filter; do
+    while sudo iptables -w -t "$t" -D FORWARD -s "$PEER_IP/32" -m comment --comment cpvm-e2e-4a -j ACCEPT 2>/dev/null; do :; done
+    while sudo iptables -w -t "$t" -D FORWARD -d "$PEER_IP/32" -m comment --comment cpvm-e2e-4a -j ACCEPT 2>/dev/null; do :; done
+  done
 }
 
 # The namespace layer opened: worker-dnat swapped in place for one without
@@ -380,7 +389,9 @@ script_under_test() {
     # the blocked ranges and of the other fenced destinations (the ranges'
     # drops also drop the worker's replies to a LAN peer). The DNAT drop
     # stays: the peer's traffic is never DNATed. Each forward-time drop is
-    # the only line of its loop, so it becomes ':'.
+    # the only line of its loop, so it becomes ':'. One render writes the
+    # chain for filter and for mangle, so this takes the drops out of both, and
+    # step 1 reads both back.
     no-host-drops) sed -i -e '/echo "-A CPVM-FWD -[io] \$VETH_HOST -m comment --comment \$TAG -j DROP"/d' \
       -e 's/echo "-A CPVM-FWD -d \${entry#\* } -i \$VETH_HOST -m comment --comment \$TAG -j DROP"/:/' \
       -e 's/echo "-A CPVM-FWD -d \$d -i \$VETH_HOST -m comment --comment \$TAG -j DROP"/:/' "$out" ;;
@@ -422,29 +433,32 @@ step_1() {
   [ "$(stat -c '%a' "$STATUS")" = 644 ] || check_fail "status.json is not 0644"
   ok "installed: net $NET_BASE, worker http://$VN_IP:$PORT, install.json ready, key 0400 for uid $uid"
   # The render under test is what the namespace and the host hold.
-  local dnat fwd
+  local dnat fwd t
   dnat=$(ns_rules | grep -- 'cpvm:worker-dnat') || harness_fail "no worker-dnat in the namespace"
-  fwd=$(sudo iptables -w -S CPVM-FWD)
   say "$dnat"
-  say "$fwd"
   if [ "$VARIANT" = no-s ]; then
     ! grep -q -- "-s $VH_IP/32" <<<"$dnat" || harness_fail "the no-s variant still renders -s on worker-dnat"
   else
     grep -q -- "-s $VH_IP/32" <<<"$dnat" || harness_fail "worker-dnat has no -s $VH_IP/32"
   fi
-  local d n=0
-  for d in "-A CPVM-FWD -i $VETH_HOST -m comment --comment cashpilot-vm -j DROP" "-A CPVM-FWD -o $VETH_HOST -m comment --comment cashpilot-vm -j DROP"; do
-    grep -qxF -- "$d" <<<"$fwd" && n=$((n + 1))
+  # The host's half stands in mangle and in filter: each copy is counted.
+  local d n blocked
+  for t in mangle filter; do
+    fwd=$(sudo iptables -w -t "$t" -S CPVM-FWD) || harness_fail "$t has no CPVM-FWD"
+    say "$t: $fwd"
+    n=0
+    for d in "-A CPVM-FWD -i $VETH_HOST -m comment --comment cashpilot-vm -j DROP" "-A CPVM-FWD -o $VETH_HOST -m comment --comment cashpilot-vm -j DROP"; do
+      if grep -qxF -- "$d" <<<"$fwd"; then n=$((n + 1)); fi
+    done
+    blocked=$(grep -cE -- "^-A CPVM-FWD -d [0-9./]+ -i $VETH_HOST -m comment --comment cashpilot-vm -j DROP$" <<<"$fwd" || true)
+    if [ "$VARIANT" = no-host-drops ]; then
+      [ "$n" = 0 ] || harness_fail "the no-host-drops variant still has $n of the host drops in $t"
+      [ "$blocked" = 0 ] || harness_fail "the no-host-drops variant still has $blocked forward-time drops in $t"
+    else
+      [ "$n" = 2 ] || harness_fail "CPVM-FWD in $t has $n of its two drops"
+      [ "$blocked" -gt 0 ] || harness_fail "CPVM-FWD in $t has no forward-time drops of the blocked ranges"
+    fi
   done
-  local blocked
-  blocked=$(grep -cE -- "^-A CPVM-FWD -d [0-9./]+ -i $VETH_HOST -m comment --comment cashpilot-vm -j DROP$" <<<"$fwd" || true)
-  if [ "$VARIANT" = no-host-drops ]; then
-    [ "$n" = 0 ] || harness_fail "the no-host-drops variant still has $n of the host drops"
-    [ "$blocked" = 0 ] || harness_fail "the no-host-drops variant still has $blocked forward-time drops"
-  else
-    [ "$n" = 2 ] || harness_fail "CPVM-FWD has $n of its two drops"
-    [ "$blocked" -gt 0 ] || harness_fail "CPVM-FWD has no forward-time drops of the blocked ranges"
-  fi
   ok "the render under test is in place ($VARIANT)"
 }
 
@@ -775,7 +789,12 @@ step_11() {
   jq -e '.left == []' <<<"$out" >/dev/null || check_fail "remove left: $(jq -c .left <<<"$out")"
   [ ! -e "$DDIR" ] || check_fail "$DDIR is still here"
   [ ! -e "$WRAPPER" ] && [ ! -e "$BIN" ] || check_fail "the wrapper or $BIN is still here"
-  ! grep -q CPVM <<<"$(sudo iptables-save)" || check_fail "CPVM chains are still in the host's firewall"
+  # Each table by name, so none is left out of the look.
+  local t rules
+  for t in mangle filter nat; do
+    rules=$(sudo iptables -w -t "$t" -S) || harness_fail "could not read the host's $t table"
+    ! grep -q CPVM <<<"$rules" || check_fail "CPVM chains are still in the host's $t table"
+  done
   [ ! -e "/run/netns/$NS" ] || check_fail "the namespace $NS is still here"
   ok "left is empty; $DDIR, the wrapper, $BIN, the namespace and the CPVM chains are gone"
   kept=$(jq -c '.kept' <<<"$out")

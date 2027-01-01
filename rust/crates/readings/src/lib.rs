@@ -305,7 +305,7 @@ pub fn load_desktop(store: &Store) -> Result<Vec<(Stream, Reading)>> {
                 "SELECT platform, ?1, unixepoch(date(created_at)) / 86400,
                         balance, currency, NULL, fx_rate_usd, {account}
                  FROM main.earnings WHERE id IN (
-                     SELECT MAX(id) FROM main.earnings WHERE error = ''
+                     SELECT MAX(id) FROM main.earnings WHERE error = '' AND date(created_at) IS NOT NULL
                      GROUP BY platform, date(created_at), {account}
                  ) ORDER BY date(created_at), id"
             ),
@@ -325,7 +325,7 @@ pub fn load_pool(store: &Store, slug: &str, through: i64) -> Result<Vec<PoolRow>
             "SELECT platform, ?1, unixepoch(date(created_at)) / 86400 AS day,
                     balance, currency, NULL, fx_rate_usd, {account}, id, pool_address_hash
              FROM main.earnings
-             WHERE platform = ?2 AND error = '' AND unixepoch(date(created_at)) / 86400 <= ?3
+             WHERE platform = ?2 AND error = '' AND date(created_at) IS NOT NULL AND unixepoch(date(created_at)) / 86400 <= ?3
              ORDER BY day, id"
         ))?;
         let mut rows = stmt.query(params![DESKTOP_SOURCE, slug, through])?;

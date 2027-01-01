@@ -10,7 +10,7 @@ setLocale("en");
   assert.deepEqual(list, ["USD", "EUR", "GBP"]);
 }
 
-// Renders form controls, accounting-basis note, retention warning, and preset buttons.
+// Renders form controls, accounting-basis note, history note, and preset buttons.
 {
   const html = renderIncomeExport({
     today: "2026-03-10",
@@ -27,6 +27,7 @@ setLocale("en");
   assert.match(html, /<option value="USD">USD<\/option>/);
   assert.match(html, />Read the guide to choosing what to count<\/button>/);
   assert.doesNotMatch(html, /Count one or the other/);
+  assert.match(html, /The export includes only data recorded for the selected dates\. A past year may be incomplete\./);
   assert.match(html, /data-url="https:\/\/geiserx\.github\.io\/CashPilot\/income-export\/#choose-an-accounting-basis"/);
 }
 
