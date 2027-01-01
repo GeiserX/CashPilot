@@ -77,6 +77,7 @@ struct FakeDockerState {
     pull_fail_message: Option<String>,
     start_delay: Option<Duration>,
     tunnel_logs: String,
+    log_queries: Vec<HashMap<String, String>>,
 }
 
 impl FakeDockerState {
@@ -109,7 +110,8 @@ impl FakeDockerState {
             "Id": c.id,
             "Names": [format!("/{}", c.name)],
             "Image": c.image,
-            "Created": 1_700_000_000i64,
+            "Created": chrono::DateTime::parse_from_rfc3339(&c.created)
+                .map_or(1_700_000_000, |at| at.timestamp()),
             "State": c.status,
             "Status": c.status,
             "Labels": c.labels,
@@ -764,8 +766,13 @@ async fn fake_exec_inspect(State(st): State<SharedDocker>, Path(id): Path<String
     Json(json!({"Running": false, "ExitCode": code})).into_response()
 }
 
-async fn fake_logs(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
-    let s = st.lock().unwrap();
+async fn fake_logs(
+    State(st): State<SharedDocker>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let mut s = st.lock().unwrap();
+    s.log_queries.push(q);
     let out = s
         .find_by_id_or_name(&id)
         .map(|c| c.logs.clone())
@@ -2344,4 +2351,282 @@ async fn wireguard_redeploy_keeping_key_stops_on_shutdown_during_pull() {
         !live_tunnel.secrets.values().any(|v| v.contains("51821")),
         "live WireGuard tunnel must keep old Endpoint port"
     );
+}
+
+/// Deploys one copy of honeygain through proxy 7, whose host is `proxy.example.test`.
+async fn deploy_honeygain(router: &Router) -> String {
+    let (status, body) = send_json(
+        router,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        Some(json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+            "expected_container": "none"
+        })),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["container_id"].as_str().unwrap().to_owned()
+}
+
+/// A copy lives inside its tunnel, so nothing it asks for may reach the tunnel or the host.
+#[tokio::test]
+async fn a_copy_that_asks_for_more_than_its_tunnel_is_refused_before_docker() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    let inside =
+        "A proxied copy cannot publish ports or choose its network: it lives inside its tunnel";
+    let named = "A proxied copy keeps data in named volumes only, never a host folder";
+    for (extra, said) in [
+        (json!({"ports": {"8080/tcp": 8080}}), inside),
+        (json!({"network_mode": "host"}), inside),
+        (json!({"network_mode": "container:abc"}), inside),
+        (
+            json!({"volumes": {"/x": {"bind": "/y", "mode": "rw"}}}),
+            named,
+        ),
+        // The volume of the copy through proxy 8.
+        (
+            json!({"volumes": {"data-p8": {"bind": "/y", "mode": "rw"}}}),
+            "-p7",
+        ),
+        (
+            json!({"instance": 2}),
+            "A proxied copy has no instance number",
+        ),
+        (json!({"cap_add": ["NET_ADMIN"]}), "net_admin"),
+        (json!({"cap_add": ["cap_net_raw"]}), "net_raw"),
+        (json!({"cap_add": ["CAP_SYS_ADMIN"]}), "SYS_ADMIN"),
+        (json!({"cap_add": ["all"]}), "ALL"),
+        (json!({"devices": ["/dev/net/tun"]}), "tun_device"),
+        (
+            json!({"devices": ["/dev/kmsg"]}),
+            "A proxied copy gets no host devices but /dev/net/tun",
+        ),
+    ] {
+        let mut earner = json!({"image": "honeygain/honeygain:latest"});
+        for (key, value) in extra.as_object().unwrap() {
+            earner[key] = value.clone();
+        }
+        let (status, body) = send_json(
+            &router,
+            Method::POST,
+            "/api/proxied/honeygain/7/deploy",
+            Some(json!({
+                "earner": earner,
+                "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+                "expected_container": "none"
+            })),
+            Some("en"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{extra}: {body}");
+        assert!(body.to_string().contains(said), "{extra}: {body}");
+        let s = docker.lock().unwrap();
+        assert!(s.call_log.is_empty(), "{extra}: {:?}", s.call_log);
+    }
+    // The same request with nothing extra works.
+    deploy_honeygain(&router).await;
+}
+
+/// The old address may belong to someone else by now, and would get the proxy's login.
+#[tokio::test]
+async fn a_proxy_host_that_no_longer_resolves_stops_a_deploy_and_a_start() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, router) = make_worker(&host, &dir).await;
+    let earner = deploy_honeygain(&router).await;
+    let resolve = |answer: Result<&str, &str>| {
+        let answer = answer.map(str::to_owned).map_err(str::to_owned);
+        *state.proxied.resolver_override.lock().unwrap() =
+            Some(HashMap::from([("proxy.example.test".to_owned(), answer)]));
+    };
+    let is_up = |id: &str| docker.lock().unwrap().containers[id].status == "running";
+
+    // A redeploy whose proxy has no address leaves the running copy alone.
+    resolve(Err("NXDOMAIN"));
+    let proxy = json!({"kind": "socks5", "host": "proxy.example.test", "port": 1080});
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/honeygain/7/deploy",
+        Some(json!({
+            "earner": {"image": "honeygain/honeygain:latest"},
+            "proxy": proxy,
+            "expected_container": earner
+        })),
+        Some("en"),
+    )
+    .await;
+    assert!(
+        status.is_client_error() || status.is_server_error(),
+        "{body}"
+    );
+    assert!(body.to_string().contains("NXDOMAIN"), "{body}");
+    assert!(is_up(&earner), "the copy that worked was stopped");
+
+    let stop = "/api/proxied/honeygain/7/stop";
+    let (status, body) = send_json(&router, Method::POST, stop, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let start = "/api/proxied/honeygain/7/start";
+    for sent in [None, Some(json!({"proxy": proxy}))] {
+        docker.lock().unwrap().call_log.clear();
+        let (status, body) =
+            send_json(&router, Method::POST, start, sent.clone(), Some("en")).await;
+        assert!(
+            status.is_client_error() || status.is_server_error(),
+            "{sent:?}: {body}"
+        );
+        assert!(body.to_string().contains("NXDOMAIN"), "{sent:?}: {body}");
+        let s = docker.lock().unwrap();
+        let did = |what: &str| s.call_log.iter().any(|call| call.ends_with(what));
+        assert!(!did("/start") && !did("/archive"), "{:?}", s.call_log);
+    }
+
+    // With a new address the start hands that one to the tunnel.
+    resolve(Ok("198.51.100.77"));
+    let (status, body) = send_json(&router, Method::POST, start, None, Some("en")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(is_up(&earner));
+    let s = docker.lock().unwrap();
+    let tunnel = s.find_by_id_or_name("cashpilot-tunnel-p7").unwrap();
+    assert_eq!(tunnel.secrets["proxy_ip"], "198.51.100.77");
+}
+
+#[tokio::test]
+async fn a_tailscale_login_server_that_carries_a_secret_is_refused() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    for (server, wanted) in [
+        ("https://u:p4ss@hs.example", StatusCode::BAD_REQUEST),
+        ("https://hs.example/?k=p4ss", StatusCode::BAD_REQUEST),
+        ("https://hs.example/#p4ss", StatusCode::BAD_REQUEST),
+        ("https://@hs.example", StatusCode::BAD_REQUEST),
+        ("https://hs.example", StatusCode::OK),
+    ] {
+        let proxy = json!({
+            "kind": "tailscale",
+            "auth_key": "tskey-example",
+            "exit_node": "exit-1",
+            "login_server": server
+        });
+        let (status, body) = send_json(
+            &router,
+            Method::POST,
+            "/api/proxy-test",
+            Some(json!({"proxy": proxy})),
+            Some("en"),
+        )
+        .await;
+        assert_eq!(status, wanted, "{server}: {body}");
+        assert!(!body.to_string().contains("p4ss"), "{body}");
+    }
+}
+
+/// A proxy can answer the probe with a page instead of an address.
+#[tokio::test]
+async fn an_answer_that_is_not_an_address_is_no_exit() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    docker.lock().unwrap().default_ready_json = Some(r#"{"ip":"e","country":""}"#.to_owned());
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxy-test",
+        Some(json!({"proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080}})),
+        Some("en"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body.get("exit_ip").is_none(), "{body}");
+    assert!(docker.lock().unwrap().containers.is_empty());
+}
+
+/// The server reads health signals from the filtered logs of a copy, one day back at most.
+#[tokio::test]
+async fn the_logs_of_a_copy_are_filtered_over_a_window() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    let earner = deploy_honeygain(&router).await;
+    {
+        let mut s = docker.lock().unwrap();
+        s.containers.get_mut(&earner).unwrap().logs = "a Error one\nb fine\nc Error two".to_owned();
+        s.log_queries.clear();
+    }
+    let logs = "/api/proxied/honeygain/7/logs";
+    let path = format!("{logs}?match=Error&since_hours=48&lines=5000");
+    let (status, body) = send_json(&router, Method::GET, &path, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({"logs": "a Error one\nc Error two", "filtered": true})
+    );
+    let since: f64 = docker.lock().unwrap().log_queries[0]["since"]
+        .parse()
+        .unwrap();
+    let day_ago = chrono::Utc::now().timestamp() as f64 - 24. * 3600.;
+    assert!((since - day_ago).abs() < 10., "{since} is not {day_ago}");
+
+    // With no filter the answer does not say that one was applied.
+    let (_, body) = send_json(&router, Method::GET, logs, None, None).await;
+    assert!(body.get("filtered").is_none(), "{body}");
+    assert!(body["logs"].as_str().unwrap().contains("b fine"), "{body}");
+
+    docker.lock().unwrap().log_queries.clear();
+    for filter in ["(".to_owned(), "x".repeat(201)] {
+        let path = format!("{logs}?match={filter}&since_hours=1");
+        let (status, body) = send_json(&router, Method::GET, &path, None, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+    assert!(docker.lock().unwrap().log_queries.is_empty());
+}
+
+/// A worker that starts without Docker sweeps later, while a proxy test may run.
+#[tokio::test]
+async fn the_sweep_leaves_a_test_tunnel_of_a_running_test_alone() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let now = chrono::Utc::now();
+    for (name, age) in [("old", 3600), ("new", 5)] {
+        let labels = [
+            ("cashpilot.managed", "true"),
+            (cashpilot_tunnel_spec::LABEL_ROLE, "tunnel"),
+            (
+                cashpilot_tunnel_spec::LABEL_SERVICE,
+                cashpilot_tunnel_spec::TEST_SLUG,
+            ),
+        ];
+        let made = FakeContainer {
+            id: name.to_owned(),
+            name: format!("cashpilot-tunnel-test-{name}"),
+            status: "running".to_owned(),
+            created: (now - chrono::Duration::seconds(age)).to_rfc3339(),
+            labels: labels.map(|(k, v)| (k.to_owned(), v.to_owned())).into(),
+            ..FakeContainer::default()
+        };
+        docker
+            .lock()
+            .unwrap()
+            .containers
+            .insert(name.to_owned(), made);
+    }
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, _router) = make_worker(&host, &dir).await;
+    let swept = cashpilot_worker::proxy_tunnel::ops::sweep_test_tunnels(&state, 600.)
+        .await
+        .unwrap();
+    assert_eq!(swept, ["cashpilot-tunnel-test-old"]);
+    let s = docker.lock().unwrap();
+    assert_eq!(s.containers.keys().collect::<Vec<_>>(), ["new"]);
 }

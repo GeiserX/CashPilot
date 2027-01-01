@@ -592,3 +592,30 @@ impl Confirmation<'_> {
         crate::worker_proxy::sign_for_worker_for(store, id, ACTION_LEAVE_ROUTE, slug, self.lang)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A service the owner adds from an image gets nothing that only the catalog can grant.
+    #[test]
+    fn a_custom_service_carries_no_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        let stored = json!({
+            "name": "x", "image": "x/y:1", "data_path": "/data", "command": "run", "env": [],
+            "ports": ["80:80"], "cap_add": ["NET_ADMIN"], "devices": ["/dev/kmsg"],
+            "network_mode": "host", "privileged": true, "entrypoint": "sh",
+            "volumes": ["/:/host"]
+        });
+        let stored = store.fernet().encrypt_value(&stored.to_string()).unwrap();
+        let service = custom_document(&store, "custom-x", true, true, &stored).unwrap();
+        let docker = service["docker"].as_object().unwrap();
+        let mut keys: Vec<_> = docker.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["command", "env", "image", "resources", "volumes"]);
+        assert_eq!(docker["volumes"], json!(["cashpilot-custom-x-data:/data"]));
+        assert_eq!(docker["resources"], json!({"mem_limit": "512m"}));
+    }
+}

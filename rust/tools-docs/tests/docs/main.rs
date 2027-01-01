@@ -22,6 +22,7 @@ mod settings_page;
 mod shell;
 mod site;
 #[cfg(unix)]
+mod telemetry;
 mod tunnel;
 #[cfg(unix)]
 mod tunnel_proxy;

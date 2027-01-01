@@ -1023,3 +1023,71 @@ pub(crate) fn routes(
         })
         .merge(crate::activity::routes(store, activity))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fields of a login that are stored as plain text, and why each is no secret.
+    const PUBLIC: &[(&str, &str)] = &[
+        ("email", "the name of an account, shown to the owner"),
+        ("api_url", "an address the owner pastes, no login"),
+        ("fingerprints", "names of relays the network publishes"),
+        ("address", "a payout address the pool publishes"),
+        ("coin", "the ticker of the coin a pool pays"),
+    ];
+
+    /// Fields that the store keeps as plain text although nobody said they are public, and
+    /// fields whose input in the dashboard does not hide them although the store encrypts them.
+    fn unprotected(table: &[(&str, &[&str])]) -> Vec<String> {
+        let mut found = Vec::new();
+        for (slug, args) in table {
+            for arg in *args {
+                let name = arg.trim_start_matches('?');
+                let key = format!("{slug}_{name}");
+                let secret = cashpilot_store_server::is_secret_config_key(&key);
+                let public = PUBLIC.iter().any(|(field, _)| *field == name);
+                if secret == public || secret != SECRET_ARGS.contains(&name) {
+                    found.push(key);
+                }
+            }
+        }
+        found
+    }
+
+    /// The store knows a secret by its name, so a login field with a new name would be
+    /// written as plain text.
+    #[test]
+    fn every_login_field_is_encrypted_or_named_as_public() {
+        for table in [COLLECTOR_ARGS, crate::store_bridge::COLLECTOR_ARGS] {
+            assert!(table.len() > 20);
+            assert_eq!(unprotected(table), [""; 0]);
+        }
+        assert_eq!(unprotected(&[("new", &["email", "pin"])]), ["new_pin"]);
+        assert_eq!(
+            unprotected(&[("new", &["?passphrase"])]),
+            ["new_passphrase"]
+        );
+    }
+
+    #[test]
+    fn every_usual_name_of_a_secret_is_encrypted() {
+        for name in [
+            "cookie",
+            "seed",
+            "mnemonic",
+            "private_key",
+            "passphrase",
+            "jwt",
+            "bearer",
+            "credential",
+            "api_key",
+            "password",
+            "keyfile",
+            "refresh_token",
+        ] {
+            let key = format!("someservice_{name}");
+            assert!(cashpilot_store_server::is_secret_config_key(&key), "{key}");
+        }
+    }
+}
