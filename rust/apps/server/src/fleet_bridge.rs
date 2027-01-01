@@ -769,6 +769,46 @@ fn authenticate_heartbeat_for_cid(
     }
 }
 
+/// The id a report is stored under, the id its worker moves to (empty for none) and how it
+/// signed in (`app/main.py:api_worker_heartbeat`).
+///
+/// `identity` had a worker when `move_to` was set. When that worker is gone by now, another
+/// report moved it or it was removed, and the install id decides: the old name never gets a
+/// second worker.
+fn authenticate_report<'a>(
+    auth: &AuthState,
+    principal: &WorkerPrincipal,
+    identity: &'a str,
+    move_to: &'a str,
+    raw_cid_exact: &str,
+) -> Result<(&'a str, &'a str, HeartbeatAuthDecision), Response> {
+    let decision = authenticate_heartbeat_for_cid(auth, principal, identity, raw_cid_exact)?;
+    let gone = matches!(
+        decision,
+        HeartbeatAuthDecision::Enroll {
+            existing_row_id: None
+        }
+    );
+    if gone && !move_to.is_empty() {
+        let decision = authenticate_heartbeat_for_cid(auth, principal, move_to, raw_cid_exact)?;
+        return Ok((move_to, "", decision));
+    }
+    Ok((identity, move_to, decision))
+}
+
+/// The report as `heartbeat_api` takes it from a caller without its own worker key.
+///
+/// Only a worker's own key can move a worker, and `heartbeat_api` refuses every other caller
+/// that asks. The id is decided here, so the report goes on under it and asks for no move.
+fn without_move(payload: &Value, identity: &str) -> Value {
+    let mut report = payload.clone();
+    report["client_id"] = json!(identity);
+    if let Some(fields) = report.as_object_mut() {
+        fields.remove("new_client_id");
+    }
+    report
+}
+
 /// Authenticated `POST /api/workers/heartbeat` mounted over `heartbeat_api::routes_v4` (`receive_v4`)
 /// and synchronized with durable `ServerStore` persistence (`workers`, `api_key_enc`,
 /// and atomic `move_worker_client_id`).
@@ -864,9 +904,9 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     };
 
     // Enforce `_authenticate_worker_heartbeat` BEFORE mutating anything.
-    let decision =
-        match authenticate_heartbeat_for_cid(&auth, &worker_principal, identity, raw_cid_exact) {
-            Ok(d) => d,
+    let (identity, move_to, decision) =
+        match authenticate_report(&auth, &worker_principal, identity, move_to, raw_cid_exact) {
+            Ok(decided) => decided,
             Err(resp) => return resp,
         };
 
@@ -889,7 +929,16 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     // Build and invoke the real `cashpilot_heartbeat_api::routes_v4` (`receive_v4`) router.
     let (registry, account) = load_registry_from_store(&auth.store);
     let v4_router = cashpilot_heartbeat_api::routes_v4(registry, account);
-    let Ok(sanitized_body) = serde_json::to_vec(&payload) else {
+    let asks_to_move = obj
+        .get("new_client_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.is_empty());
+    let sanitized_body = if asks_to_move && hb_caller.key_kind != AuthKeyKind::OwnKey {
+        serde_json::to_vec(&without_move(&payload, identity))
+    } else {
+        serde_json::to_vec(&payload)
+    };
+    let Ok(sanitized_body) = sanitized_body else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let mut forwarded = Request::from_parts(parts, Body::from(sanitized_body));
@@ -1099,6 +1148,11 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     let is_live = parse_utc_timestamp(&expires_at).is_some_and(|exp| exp > now);
                     if !is_live || worker_row.is_some() {
                         return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                    }
+                    // The worker that was to move is gone since it was looked up. The next
+                    // report enrols under the new id, and the token stays unused for it.
+                    if !move_to.is_empty() {
+                        return Err(PersistErr::Internal);
                     }
                     let changed = conn
                         .execute(
@@ -1822,6 +1876,70 @@ async fn handle_worker_retire(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The report was looked up under the old name, and another report then moved the worker.
+    #[test]
+    fn a_shared_key_report_during_a_move_enrols_no_second_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        let auth = AuthState::new(
+            store.clone(),
+            Secret::new("0123456789abcdef0123456789abcdef"),
+            cashpilot_server_auth::BearerKeys {
+                admin: None,
+                readonly: None,
+                fleet: Some(Secret::new("fleet")),
+                metrics: None,
+            },
+            0.0,
+            cashpilot_server_auth::SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap();
+        let (old, new) = (
+            "Google Pixel 7 (a1b2c3d4)",
+            "550e8400e29b41d4a716446655440000",
+        );
+        let decide = || authenticate_report(&auth, &WorkerPrincipal::SharedFleetKey, old, new, "");
+
+        // Moved: the worker has its own key, so the shared key is refused there.
+        let key = store.fernet().encrypt_value("own").unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed) \
+                 VALUES (?1, '', ?2, ?3, 1)",
+                rusqlite::params![old, new, key],
+            )
+            .unwrap();
+        });
+        let Err(refused) = decide() else {
+            panic!("the shared key was taken for a worker with its own key");
+        };
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+
+        // Removed: it enrols under the install id, not under the old name.
+        store.with_connection(|conn| {
+            conn.execute("DELETE FROM workers", []).unwrap();
+        });
+        let Ok((identity, move_to, decision)) = decide() else {
+            panic!("a removed phone was refused");
+        };
+        assert_eq!((identity, move_to), (new, ""));
+        assert!(matches!(
+            decision,
+            HeartbeatAuthDecision::Enroll {
+                existing_row_id: None
+            }
+        ));
+    }
 
     #[test]
     fn enrollment_stops_when_a_lookup_fails() {
