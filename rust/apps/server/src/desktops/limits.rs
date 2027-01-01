@@ -88,7 +88,8 @@ fn not_found(id: &InstanceId) -> RuntimeError {
 
 fn proxy_of(route: Route) -> Option<i64> {
     match route {
-        Route::Fenced => None,
+        // Not known is counted as the box's own line, the strict case.
+        Route::Fenced | Route::Unknown => None,
         Route::Proxy { proxy_id } => Some(proxy_id),
     }
 }

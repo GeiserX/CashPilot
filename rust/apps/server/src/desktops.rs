@@ -26,6 +26,7 @@ use cashpilot_desktop_instances_api::{
     SetExtensions, UpdateDesktop,
 };
 use cashpilot_desktop_stream_api::{self as display, Viewers};
+use cashpilot_pages_api::browsers as pages;
 use cashpilot_server_auth::AuthState;
 use cashpilot_store_server::ServerStore;
 use reqwest::Method;
@@ -43,6 +44,8 @@ use limits::{Change, Reserved, Rules, Writes};
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
 /// For the other workers, before a rule is checked.
 const LOOK_WAIT: Duration = Duration::from_secs(5);
+/// For the page of the browsers, which is sent only when every worker answered or this has passed.
+const PAGE_WAIT: Duration = Duration::from_secs(3);
 
 tokio::task_local! {
     /// The language of whoever sent the request.
@@ -62,6 +65,16 @@ fn say(key: &str, params: Value) -> String {
 async fn in_their_language(request: Request, next: Next) -> Response {
     let locale = crate::live_routes::resolve_locale(request.headers());
     LOCALE.scope(locale.into(), next.run(request)).await
+}
+
+/// What the pages show. They draw the list for every role, also for one that the routes refuse.
+pub fn pages(store: Arc<ServerStore>, viewers: Viewers) -> pages::Source {
+    pages::Source(Arc::new(Fleet {
+        store,
+        viewers,
+        writes: Arc::default(),
+        rules: provider,
+    }))
 }
 
 /// Every browser route of the dashboard. Both crates check the role again for themselves.
@@ -130,6 +143,83 @@ impl DesktopFleet for Fleet {
             )),
             Err(err) => Err(problem(err)),
         }
+    }
+}
+
+impl Fleet {
+    /// A page does not wait as long as an action does.
+    fn look(&self, worker_id: i64) -> Remote {
+        Remote {
+            store: self.store.clone(),
+            viewers: self.viewers.clone(),
+            writes: self.writes.clone(),
+            rules: self.rules,
+            worker_id,
+            wait: PAGE_WAIT,
+        }
+    }
+}
+
+fn refusal(err: RuntimeError) -> pages::Refusal {
+    let text = err.words().text.clone();
+    let status = axum::response::IntoResponse::into_response(err).status();
+    pages::Refusal { status, text }
+}
+
+#[async_trait]
+impl pages::Browsers for Fleet {
+    async fn all(&self, locale: &str) -> Result<Vec<pages::WorkerBrowsers>, pages::Refusal> {
+        let workers = LOCALE
+            .scope(locale.into(), async { try_workers(&self.store).map_err(limits::database) })
+            .await
+            .map_err(refusal)?;
+        let mut asks = tokio::task::JoinSet::new();
+        for (place, worker) in workers.into_iter().enumerate() {
+            let remote = self.look(worker.id);
+            asks.spawn(LOCALE.scope(locale.into(), async move {
+                let answer = match remote.look().await {
+                    Ok(Some(all)) => pages::Answer::Browsers(all),
+                    Ok(None) => pages::Answer::TooOld,
+                    Err(_) => pages::Answer::Silent,
+                };
+                let found = pages::WorkerBrowsers {
+                    worker_id: worker.id,
+                    worker_name: worker.name,
+                    answer,
+                };
+                (place, found)
+            }));
+        }
+        let mut found = asks.join_all().await;
+        found.sort_by_key(|(place, _)| *place);
+        Ok(found.into_iter().map(|(_, one)| one).collect())
+    }
+
+    async fn one(
+        &self,
+        worker_id: i64,
+        id: &InstanceId,
+        locale: &str,
+    ) -> Result<DesktopInstance, pages::Refusal> {
+        LOCALE
+            .scope(locale.into(), async {
+                DesktopFleet::worker(self, worker_id).await?;
+                let worker = self.look(worker_id);
+                match worker.get(id).await {
+                    // A worker from before 4.1 has no such route, which is not "no such browser".
+                    Err(RuntimeError::NotFound(why)) => {
+                        worker.look().await?.ok_or_else(too_old)?;
+                        Err(RuntimeError::NotFound(why))
+                    }
+                    answer => answer,
+                }
+            })
+            .await
+            .map_err(refusal)
+    }
+
+    fn provider(&self, slug: &str) -> Option<Provider> {
+        (self.rules)(slug)
     }
 }
 
@@ -345,6 +435,25 @@ impl Remote {
         Ok(desktop)
     }
 
+    /// `None`: a worker from before 4.1.
+    async fn look(&self) -> Result<Option<Vec<DesktopInstance>>, RuntimeError> {
+        let all = match self.refresh(None).await {
+            Err(RuntimeError::Unavailable(why)) => {
+                let known = self.remembered(&why.text)?;
+                if known.is_empty() {
+                    return Err(RuntimeError::Unavailable(why));
+                }
+                known
+            }
+            all => match all? {
+                Some(all) => all,
+                None => return Ok(None),
+            },
+        };
+        let all = all.into_iter().map(|one| self.for_the_page(one));
+        Ok(Some(all.collect::<Result<_, _>>()?))
+    }
+
     fn remembered(&self, why: &str) -> Result<Vec<DesktopInstance>, RuntimeError> {
         type Row = (String, String, Option<i64>, String);
         let rows = self
@@ -388,17 +497,7 @@ impl Remote {
 #[async_trait]
 impl DesktopRuntime for Remote {
     async fn list(&self) -> Result<Vec<DesktopInstance>, RuntimeError> {
-        let all = match self.refresh(None).await {
-            Err(RuntimeError::Unavailable(why)) => {
-                let known = self.remembered(&why.text)?;
-                if known.is_empty() {
-                    return Err(RuntimeError::Unavailable(why));
-                }
-                known
-            }
-            all => all?.ok_or_else(too_old)?,
-        };
-        all.into_iter().map(|one| self.for_the_page(one)).collect()
+        self.look().await?.ok_or_else(too_old)
     }
 
     async fn get(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError> {

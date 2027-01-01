@@ -509,11 +509,11 @@ fn build_routers_inner(
     };
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
-        .merge(ui_routes::routes(
-            cfg.store.clone(),
-            cfg.trusted_proxy,
-            health,
-        ))
+        .merge(
+            ui_routes::routes(cfg.store.clone(), cfg.trusted_proxy, health).layer(
+                axum::Extension(crate::desktops::pages(cfg.store.clone(), viewers.clone())),
+            ),
+        )
         .merge(
             fleet_bridge::ui_worker_ingest_routes(auth.clone())
                 .layer(axum::Extension(activity.clone()))
