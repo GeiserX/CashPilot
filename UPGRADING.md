@@ -22,6 +22,42 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## From 4.0.6 to 4.0.7: the Linux Secure VM checks itself again
+
+**Affects you if** you run the Secure VM on a Linux computer or server with the
+`cashpilot-vm` script.
+
+**What changes.** The script stops the guest's network in more cases where it
+cannot prove that the guest is kept off your home network. It also cuts the
+guest before the computer sleeps.
+
+**What to do.** The update buttons do not replace this script. Put the new one in
+its place:
+
+```bash
+curl -fsSLo cashpilot-vm https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.7/scripts/cashpilot-vm \
+  && echo "9e315923816066c6ebce2cc9a2457ee5da1e27b7e42164608c8173e581be0dcb  cashpilot-vm" | sha256sum -c - \
+  && sudo install -m 755 cashpilot-vm /usr/local/sbin/cashpilot-vm
+```
+
+On Unraid, replace `/boot/config/cashpilot-vm/cashpilot-vm` with it too, or the
+next boot brings the older one back.
+
+There is no other step by hand. The script renews its own systemd units on its
+next check.
+
+**What you will see.** For up to a minute after you replace the script, the page
+can still show the "ok" of the older one. Then the guest is offline for about
+2 seconds, while the new script checks everything once. The guest does not
+restart, and its data stays as it is.
+
+If you need to return to 4.0.6, follow
+[Go back to 4.0.6](https://geiserx.github.io/CashPilot/secure-vm/#go-back-to-406).
+These steps were tested with a real guest that was installed for CashPilotClub
+Desktop. They were not tested on a server install or on Unraid.
+
+---
+
 ## After 4.0.4: recreate the Docker socket proxy
 
 **Affects you if** you update CashPilotClub with the button in **Settings**,
@@ -192,7 +228,26 @@ A standalone Desktop needs no server.
 2. Record the image versions and the data mounts on each host. Save the old
    Compose files, overrides, `.env`, proxy configuration and any external key
    files in a private folder outside the installation. Keep your original
-   project name and install directory.
+   project name and install directory. In the folder that holds the Compose
+   file, this block copies the Compose files and `.env` into a new folder in
+   your home folder. If the Compose file has another name, such as
+   `docker-compose.worker.yml` or `compose.yaml`, put the name in the first line:
+
+   ```sh
+   COMPOSE=docker-compose.yml
+   ( umask 077
+   [ -f "$COMPOSE" ] || { echo "$COMPOSE is not in this folder. Go to the folder that holds it, or set COMPOSE to the name of your file." >&2; exit 1; }
+   dir="$HOME/cashpilot-settings-$(date +%Y%m%d-%H%M%S)"
+   mkdir "$dir" || exit 1
+   for file in "$COMPOSE" docker-compose.fleet.yml docker-compose.worker.yml docker-compose.override.yml .env; do
+     [ ! -f "$file" ] || { cp "$file" "$dir/" && chmod 600 "$dir/${file##*/}"; } || exit 1
+   done
+   echo "Saved in $dir" && ls -la "$dir" )
+   ```
+
+   `.env` can hold your keys, so every copied file has mode 600 and only you
+   can open the folder. Copy the proxy configuration, external key files and
+   any more Compose files with other names into it yourself.
 3. While 3.7 is still running, [back up and verify the database and keys](https://geiserx.github.io/CashPilot/backup-restore/).
    Only the verification step needs Python. Use the 3.7 dashboard image
    for that check.
@@ -302,12 +357,13 @@ used a one-time token the first time.
 **Affects you if** you run CashPilotClub Desktop 2.x on a computer.
 
 **What changes.**
+
 - Desktop 4.0 ships in the CashPilotClub release itself, with the same version as the server. Its downloads are on the [CashPilotClub releases page](https://github.com/GeiserX/CashPilot/releases): `CashPilot-Desktop-darwin-arm64.zip` (Macs with Apple silicon, M1 and newer), `CashPilot-Desktop-darwin-amd64.zip` (Macs with an Intel processor), `CashPilot-Desktop-linux-amd64.tar.gz` and `CashPilot-Desktop-linux-arm64.tar.gz` (Raspberry Pi and other 64-bit Arm computers). For Windows, take the setup: `CashPilot-Desktop-windows-amd64-setup.exe`, or `CashPilot-Desktop-windows-arm64-setup.exe` on Arm. It asks before it replaces an earlier version. `CashPilot-Desktop-windows-amd64.exe` and `CashPilot-Desktop-windows-arm64.exe` are the app as one file, without a setup. Put that file in a folder where it can stay before you open it: if you use background earning, it starts from that place. The Windows files are not signed, as in 2.3.0. Windows can show "Windows protected your PC" when you open one: check the file first (see below), then choose **More info** and **Run anyway**. Smart App Control or the rules of a company can block the file without that choice. The Linux files need Debian 12, Ubuntu 22.04 or a newer system. `CashPilot-Desktop-SHA256SUMS` lists their checksums. The release's other file, `SHA256SUMS`, covers only the server. The CashPilot-Desktop repository gets no new releases.
 - On macOS we recommend running the node with Docker. Without Docker it earns very little on this system, because the earning services need Docker's network setup. Install Docker and use the Docker option for the normal setup.
 - Desktop 2.3.0 has no release check, so it cannot learn that 4.0 exists, and the 4.0 server's **Fleet** page does not tell it yet. Get 4.0 from the releases page yourself.
 - Desktop 4.0 checks once a day whether a newer CashPilotClub release with Desktop downloads is out, and shows a note you can close. It never downloads or installs anything. **Settings** turns the check off.
 - Desktop still does not update itself. Download the new version and install it over the old one.
-- When you uninstall Desktop 4.0 and delete your data, the app's keys stay in the Windows Credential Manager, the macOS keychain or the Linux keyring, because another data folder can use them; an earlier Desktop version removed them, so on Windows delete the entries that start with `CashPilot Desktop:` yourself if you do not need them any more. Keep the ones with `securevm-guest-passwords` in the name. The uninstall keeps the Secure VM and its passwords on purpose.
+- When you uninstall Desktop 4.0 and delete your data, the app's keys stay in the Windows Credential Manager, the macOS keychain or the Linux keyring, because another data folder can use them; an earlier Desktop version removed them, so on Windows delete the entries that start with `CashPilot Desktop:` yourself if you do not need them any more. Keep the ones with `securevm-guest-passwords` in the name. The uninstall keeps the Secure VM and its passwords on purpose. All steps are in [Remove CashPilotClub Desktop](https://geiserx.github.io/CashPilot/uninstall/#remove-cashpilotclub-desktop).
 - The setting **System Timezone** is gone, because no feature used it.
 - The background helper works while no window is open. After a later 4.x update it ends itself, and the new version starts within some minutes.
 - A computer that is joined to a server hands it the earnings from before the join. On the day of the upgrade, the history on the server can show slightly less gain than the Desktop did; the balance is right.
@@ -326,6 +382,7 @@ used a one-time token the first time.
   Without the key the scrape gets the answer 401. A program that cannot send `Authorization` can send the key in the header `X-API-Key`.
 
 **What to do.**
+
 1. If Desktop is paired, upgrade its server to 4.0 first.
 2. In **Settings**, under **Background Earning**, turn off **Earning in the background** if it is on. Then quit Desktop. Your earners stop until step 5. Now nothing writes in the Desktop data folder any more: copy the whole folder, and keep the old installer. If you no longer have it, [download 2.3.0 again](https://github.com/GeiserX/CashPilot-Desktop/releases/latest). The usual folders are `~/Library/Application Support/com.cashpilot.desktop` on macOS, `%APPDATA%\CashPilot Desktop` on Windows and `~/.local/share/cashpilot-desktop` on Linux. Use your actual folder if you set `XDG_DATA_HOME`, `CASHPILOT_DESKTOP_DATA_DIR` or `--data-dir`. The key that opens your saved logins is usually not in this folder. It is in the Windows Credential Manager, the macOS keychain or the Linux keyring, so keep the `CashPilot Desktop` entries there, and put a copy back only on the same user account.
 3. Download the Desktop file for your computer from the release, and check it. On Linux: `sha256sum --ignore-missing -c CashPilot-Desktop-SHA256SUMS`. On macOS, use the macOS commands in [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet): they download the file, check it, and ask the question of step 4. The app that they put in the folder `cashpilot-4` is the one to install. If you downloaded the zip in a browser, run `shasum -a 256` on it. Safari unpacks the zip and moves it to the Trash, where `shasum` answers "Operation not permitted": move the zip out of the Trash first. On Windows, run `(Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe -Algorithm SHA256).Hash` in PowerShell, with the name of your file. Compare the result of `shasum` or PowerShell with the file's line in `CashPilot-Desktop-SHA256SUMS`; upper and lower case do not matter. If you have the GitHub CLI, you can also confirm that this project's release workflow built the file: `gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot --signer-workflow GeiserX/CashPilot/.github/workflows/desktop-release.yml`, with the name of your file. The Desktop files arrive after the server's, and `CashPilot-Desktop-SHA256SUMS` comes last. If it is missing, keep 2.x until it is there.
@@ -351,10 +408,15 @@ These come with a later 4.0 version:
 - Backup and restore of the data of a service. The backup files you have stay on your disk,
   and you can restore them from that version on.
 - Services through a proxy.
-- The Secure VM on macOS, and commands from your server.
+- Commands from your server.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.
 
-The Secure VM on Linux is planned for 4.1.
+**Secure VM.** Desktop 4.0 has none yet, on Linux, macOS or Windows. If you use the one in Desktop
+2.3.0 on a Mac with Apple silicon, stay on 2.3.0 or remove the VM there before you upgrade. No
+Desktop version has offered one on Windows or Linux. On an x86_64 Linux computer with KVM you can
+put a worker of your server in a [Secure VM](https://geiserx.github.io/CashPilot/secure-vm/). That
+needs no Desktop app. The
+[roadmap](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md) says what is planned.
 
 Your earlier Desktop version stays in use, and nothing in its folder changes, when:
 
@@ -433,17 +495,45 @@ the same if the new version is there already. In that case, install
 It is the same with the data of Desktop 1.x, which only 2.x can read. Install the last 2.x version,
 open it once, and then install 4.0.0.
 
+### Update CashPilotClub Desktop within 4.0
+
+Your readings, payouts, settings and saved logins stay, because they are not inside the app. Put the new version over the old one. Do not remove the old one first.
+
+**macOS**
+
+1. Get the new zip from [cashpilot.club/download](https://cashpilot.club/download/) and open it. Safari opens it by itself.
+2. Quit the app from its icon in the menu bar: **Quit CashPilotClub Desktop**. If it still runs, macOS says that the item "is in use" and replaces nothing.
+3. Drag the new app to **Applications**, and choose **Replace**.
+4. Open it. macOS asks once whether you want to open an app from the Internet. The end of the **Dashboard** page shows the new version.
+
+**Linux**
+
+1. Quit the app from its icon in the top bar: **Quit CashPilotClub Desktop**.
+2. Unpack the new `.tar.gz` into the same folder as before, so that it replaces the old file.
+3. Open the app again.
+
+**The background helper** changes to the new version by itself, on macOS and Linux. This takes about one minute, and sometimes up to 15 minutes. Until then, **Settings** can say that the installed helper has another version. You do not have to do anything. Earners in Docker run on during the update.
+
+**Windows**
+
+We have not walked through these steps on Windows ourselves.
+
+- **With the setup:** run the new setup. It asks before it replaces the earlier version.
+- **With the app as one file:** quit the app. Put the new file over the old one, in the same folder and with the same name. Then start it. The setup does not replace this file.
+
 <a id="go-back-from-402-to-401"></a>
 
 ### Go back to an earlier 4.0 release
 
-All 4.0 releases up to 4.0.4 use the same database schema. So you can go back from one to another without restoring the `pre-4.0.0` backup, and you keep your readings and settings.
+You can go back from one 4.0 release to another without restoring a backup, and you keep your readings and settings. This works as long as 4.1.0 or a later release never opened this database. If a later release opened it, [restore the backup](https://geiserx.github.io/CashPilot/backup-restore/#restore) that you made before that upgrade.
 
 **Do not stay on 4.0.0, 4.0.1 or 4.0.2.** They do not have the security fix of [GHSA-f5p8-q848-wq89](https://github.com/GeiserX/CashPilot/security/advisories/GHSA-f5p8-q848-wq89). If you can, do not go below 4.0.3.
 
 1. In `docker-compose.yml`, set all three images (`drumsergio/cashpilot`, `drumsergio/cashpilot-socket-proxy` and `drumsergio/cashpilot-worker`) to the release you want, for example `:4.0.3`. On any worker-only host, set `drumsergio/cashpilot-socket-proxy` and `drumsergio/cashpilot-worker` in `docker-compose.worker.yml` to the same release.
 2. Run `docker compose up -d` on the server host, and `docker compose -f docker-compose.worker.yml up -d` on each worker-only host. Keep the same `.env`, project name and volumes.
 3. Check **Fleet** for the worker version and your running containers.
+
+**CashPilotClub Desktop:** download the file of the earlier release from the [releases page](https://github.com/GeiserX/CashPilot/releases). Then follow [Update CashPilotClub Desktop within 4.0](#update-cashpilotclub-desktop-within-40) with this file in place of the new one. On macOS, skip step 1, because it downloads the newest version.
 
 **Mysterium note.** As worker step 4 above explains, 4.0.0 and 4.0.1 stop a Mysterium node that still runs the image of an earlier CashPilotClub release. If you have such a node, redeploy it on the current catalog image first or stay on 4.0.2 or later.
 

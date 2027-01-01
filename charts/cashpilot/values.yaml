@@ -10,7 +10,7 @@ trustedProxy: false
 
 # A digest takes precedence over the tag. Use it only for its own server release.
 imageDigests:
-  "4.0.5": sha256:02e5d97521f75b3f773b198cafc8962977b9a53be076289f2a16e98ea865b3f0
+  "4.0.7": sha256:a5dfdde42264ad07633a40ff280cf45c0cea64d85503fb998c32ddba8a026d20
 
 persistence:
   # Set this to use a pre-provisioned or restored claim.

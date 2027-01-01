@@ -237,13 +237,15 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       });
       continue;
     }
-    if (record.errorKind === "earlier_version") {
-      // An old reading of a version that could not do it. The login was never tried.
+    if (record.errorKind === "transient" || record.errorKind === "earlier_version") {
+      // Neither kind of failure means the provider rejected the login.
       items.push({
         level: "warn",
         tag: t("attention.tag.noReading"),
         what: nameOf(record.platform),
-        why: escapeHtml(record.error),
+        why: record.errorKind === "transient"
+          ? ht("go.collectors.unmineable.readFailed", { provider: nameOf(record.platform) })
+          : escapeHtml(record.error),
         actions: retry,
       });
       continue;
@@ -258,7 +260,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       // changed or blocked automatic sign-in, so changing credentials will not help.
       actions: `${retry}${
         known(record.platform) && record.errorKind !== "shape"
-          ? `\n        <button class="btn btn-ghost btn-sm" data-open-service="${escapeHtml(record.platform)}">${ht("attention.fixCredentials")}</button>`
+          ? `\n        <button class="btn btn-ghost btn-sm" data-fix-credentials data-open-service="${escapeHtml(record.platform)}">${ht("attention.fixCredentials")}</button>`
           : ""
       }`,
     });

@@ -733,6 +733,7 @@ dependencies = [
  "cashpilot-earnings",
  "cashpilot-store-server",
  "rusqlite",
+ "sha2 0.11.3",
  "tempfile",
 ]
 
@@ -1832,7 +1833,9 @@ name = "cashpilot-earning-accounts-api"
 version = "4.0.1"
 dependencies = [
  "axum",
+ "cashpilot-account-history",
  "cashpilot-config",
+ "cashpilot-earnings",
  "cashpilot-server-auth",
  "cashpilot-store-server",
  "chrono",
@@ -2508,7 +2511,6 @@ dependencies = [
  "cashpilot-securevm-core",
  "chrono",
  "hex",
- "if-addrs",
  "libc",
  "regex",
  "serde",

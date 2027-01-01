@@ -680,6 +680,26 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
 }
 
 #[test]
+fn uninstall_help_explains_when_the_shared_key_can_be_removed() {
+    let help = run(|c| c.args(["--uninstall-cleanup", "--help"]));
+    assert!(help.status.success(), "{help:?}");
+    let text = String::from_utf8(help.stdout).unwrap();
+    for flag in [
+        "--data-dir",
+        "--answer",
+        "--remove-earners",
+        "--remove-all-desktop-containers",
+        "--remove-account-helper",
+        "--delete-data",
+    ] {
+        assert!(text.contains(flag), "{flag} missing from {text}");
+    }
+    assert!(text.contains("--delete-shared-keychain"), "{text}");
+    assert!(text.contains("same command"), "{text}");
+    assert!(text.contains("other data folder"), "{text}");
+}
+
+#[test]
 fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     let macvm = run(|c| c.args(["--macvm", "daemon"]));
     assert_eq!(macvm.status.code(), Some(2));
