@@ -119,7 +119,8 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Run workspace tests including contract fixtures
-        run: cargo test --workspace --all-targets --locked
+        # Every test program runs, so one red run names all failures.
+        run: cargo test --workspace --all-targets --locked --no-fail-fast
 
       - name: Check the Desktop foreground helper without a window
         run: |
@@ -466,7 +467,7 @@ jobs:
 
       - name: Run Clippy
         if: '!cancelled()'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
 
   web:
     needs: dedup
