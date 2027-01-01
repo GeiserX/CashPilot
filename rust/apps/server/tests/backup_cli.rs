@@ -371,80 +371,7 @@ fn ctrl_c_at_secret_prompt_exits_promptly_restores_echo_and_writes_nothing() {
     fs::write(&bundle_path, &bundle).unwrap();
     let out_dir = tmp.path().join("restored");
 
-    let py_script = r#"
-import fcntl, os, pty, select, signal, subprocess, sys, termios, time
-
-bin_path, bundle_path, out_dir = sys.argv[1], sys.argv[2], sys.argv[3]
-m, s = pty.openpty()
-
-def make_ctty():
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
-    os.setsid()
-    fcntl.ioctl(s, termios.TIOCSCTTY, 0)
-    os.tcsetpgrp(s, os.getpid())
-
-p = subprocess.Popen(
-    [bin_path, "backup", "decrypt", bundle_path, "--out", out_dir],
-    stdin=s, stdout=s, stderr=s, preexec_fn=make_ctty, close_fds=True,
-)
-os.close(s)
-buf = b""
-t0 = time.time()
-while b"Passphrase:" not in buf and time.time() - t0 < 30:
-    r, _, _ = select.select([m], [], [], 0.1)
-    if r:
-        buf += os.read(m, 1024)
-if b"Passphrase:" not in buf:
-    p.kill()
-    os.close(m)
-    sys.exit(f"prompt never appeared: {buf!r}")
-
-# Send Ctrl-C WITHOUT Enter.
-os.write(m, b"\x03")
-t1 = time.time()
-while p.poll() is None and time.time() - t1 < 30:
-    r, _, _ = select.select([m], [], [], 0.1)
-    if r:
-        try:
-            buf += os.read(m, 1024)
-        except OSError:
-            break
-# Linux ends the read as soon as the terminal closes, just before the exit.
-try:
-    rc = p.wait(timeout=max(0.1, 30 - (time.time() - t1)))
-except subprocess.TimeoutExpired:
-    rc = None
-if rc is None:
-    p.kill()
-    p.wait()
-    os.close(m)
-    sys.exit("process did not exit within 30s after Ctrl-C without Enter")
-
-attrs = termios.tcgetattr(m)
-echo_on = bool(attrs[3] & termios.ECHO)
-os.close(m)
-if not echo_on:
-    sys.exit(f"terminal ECHO remained off after Ctrl-C (rc={rc})")
-if rc != -signal.SIGINT:
-    sys.exit(f"expected exit by SIGINT (-2, matching 3.x), got rc={rc}")
-"#;
-
-    let out = Command::new("python3")
-        .args([
-            "-c",
-            py_script,
-            server_bin(),
-            bundle_path.to_str().unwrap(),
-            out_dir.to_str().unwrap(),
-        ])
-        .output()
-        .expect("run python3 pty driver");
-    assert!(
-        out.status.success(),
-        "pty ctrl-c check failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    terminal::drive(tmp.path(), None);
     assert!(
         !out_dir.exists(),
         "nothing may be written when aborted with Ctrl-C"
@@ -454,6 +381,9 @@ if rc != -signal.SIGINT:
 #[cfg(unix)]
 #[test]
 fn two_line_paste_at_secret_prompt_discards_trailing_line() {
+    if terminal::paste_leader() {
+        return;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let pass_var = "fixture-pty-paste-pass-456";
     let tar = make_tar("node/id.txt", b"fixture-pty-paste-data");
@@ -462,109 +392,216 @@ fn two_line_paste_at_secret_prompt_discards_trailing_line() {
     fs::write(&bundle_path, &bundle).unwrap();
     let out_dir = tmp.path().join("restored");
 
-    let py_script = r#"
-import fcntl, os, pty, select, signal, subprocess, sys, termios, time
-
-bin_path, bundle_path, out_dir, passphrase = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
-m, s = pty.openpty()
-r_pipe, w_pipe = os.pipe()
-
-# Fork a session leader (like an interactive shell) that stays alive after the
-# child exits so the kernel does not tear down the PTY slave and discard unread
-# bytes before we inspect them.
-pid = os.fork()
-if pid == 0:
-    os.close(m)
-    os.close(r_pipe)
-    try:
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
-        os.setsid()
-        fcntl.ioctl(s, termios.TIOCSCTTY, 0)
-        p = subprocess.Popen(
-            [bin_path, "backup", "decrypt", bundle_path, "--out", out_dir],
-            stdin=s, stdout=s, stderr=s, close_fds=True,
-        )
-        rc = p.wait(timeout=30)
-        r, _, _ = select.select([s], [], [], 0.1)
-        remaining = os.read(s, 1024) if r else b""
-        attrs = termios.tcgetattr(s)
-        echo_on = 1 if (attrs[3] & termios.ECHO) else 0
-        os.write(w_pipe, f"{rc}|{echo_on}|{remaining.hex()}".encode())
-    except Exception as exc:
-        os.write(w_pipe, f"ERR|{exc}".encode())
-    finally:
-        os.close(s)
-        os.close(w_pipe)
-        os._exit(0)
-
-os.close(s)
-os.close(w_pipe)
-buf = b""
-t0 = time.time()
-while b"Passphrase:" not in buf and time.time() - t0 < 30:
-    r, _, _ = select.select([m], [], [], 0.1)
-    if r:
-        buf += os.read(m, 1024)
-if b"Passphrase:" not in buf:
-    os.kill(pid, signal.SIGKILL)
-    os.waitpid(pid, 0)
-    os.close(m)
-    os.close(r_pipe)
-    sys.exit(f"prompt never appeared: {buf!r}")
-
-# Paste two lines at once; TCSAFLUSH on restore must discard the second line.
-os.write(m, (passphrase + "\nSECOND-LINE-MUST-NOT-REMAIN\n").encode())
-t1 = time.time()
-report = b""
-while time.time() - t1 < 30:
-    r, _, _ = select.select([m, r_pipe], [], [], 0.1)
-    if m in r:
-        try:
-            buf += os.read(m, 1024)
-        except OSError:
-            pass
-    if r_pipe in r:
-        chunk = os.read(r_pipe, 4096)
-        if not chunk:
-            break
-        report += chunk
-        if b"|" in report:
-            break
-os.waitpid(pid, 0)
-os.close(m)
-os.close(r_pipe)
-
-text = report.decode(errors="replace")
-if text.startswith("ERR|") or text.count("|") < 2:
-    sys.exit(f"session leader failed: {text!r}; buf={buf!r}")
-rc_s, echo_s, rem_hex = text.split("|", 2)
-rc = int(rc_s)
-echo_on = bool(int(echo_s))
-remaining = bytes.fromhex(rem_hex)
-if rc != 0:
-    sys.exit(f"expected exit 0, got {rc}; buf={buf!r}")
-if not echo_on:
-    sys.exit("terminal ECHO remained off after paste")
-if remaining:
-    sys.exit(f"trailing line was not flushed from TTY input queue: {remaining!r}")
-"#;
-
-    let out = Command::new("python3")
-        .args([
-            "-c",
-            py_script,
-            server_bin(),
-            bundle_path.to_str().unwrap(),
-            out_dir.to_str().unwrap(),
-            pass_var,
-        ])
-        .output()
-        .expect("run python3 two-line paste driver");
-    assert!(
-        out.status.success(),
-        "pty two-line paste check failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
+    terminal::drive(tmp.path(), Some(pass_var));
     assert!(out_dir.join("node.tar").is_file());
+}
+
+#[cfg(unix)]
+mod terminal {
+    use super::server_bin;
+    use std::{
+        fs::File,
+        io::{self, Read, Write},
+        mem::MaybeUninit,
+        os::{
+            fd::{AsRawFd, FromRawFd, RawFd},
+            unix::process::{CommandExt, ExitStatusExt},
+        },
+        path::Path,
+        process::{Child, Command},
+        ptr,
+        time::{Duration, Instant},
+    };
+
+    fn pair() -> (File, File) {
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: openpty initializes two distinct descriptors on success.
+        unsafe {
+            assert_eq!(
+                libc::openpty(
+                    &mut master,
+                    &mut slave,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut()
+                ),
+                0
+            );
+            let pair = (File::from_raw_fd(master), File::from_raw_fd(slave));
+            for fd in [master, slave] {
+                assert_eq!(libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC), 0);
+            }
+            pair
+        }
+    }
+
+    fn ready(fd: RawFd) -> bool {
+        let mut descriptor = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: poll receives a single live descriptor structure.
+        while unsafe { libc::poll(&mut descriptor, 1, 100) } < 0 {
+            assert_eq!(
+                io::Error::last_os_error().kind(),
+                io::ErrorKind::Interrupted
+            );
+        }
+        descriptor.revents & libc::POLLIN != 0
+    }
+
+    fn check_queue(fd: RawFd) {
+        assert!(!ready(fd), "trailing input remained");
+    }
+
+    #[test]
+    #[should_panic(expected = "trailing input remained")]
+    fn rejects_unflushed_paste() {
+        let (mut master, slave) = pair();
+        master.write_all(b"SECOND-LINE-MUST-NOT-REMAIN\n").unwrap();
+        check_queue(slave.as_raw_fd());
+    }
+
+    #[test]
+    #[should_panic(expected = "terminal echo remained off")]
+    fn rejects_unrestored_echo() {
+        let (_master, slave) = pair();
+        let fd = slave.as_raw_fd();
+        let mut attrs = attributes(fd);
+        attrs.c_lflag &= !libc::ECHO;
+        // SAFETY: fd is the live slave and attrs came from tcgetattr on it.
+        assert_eq!(unsafe { libc::tcsetattr(fd, libc::TCSANOW, &attrs) }, 0);
+        check_echo(fd);
+    }
+
+    fn attributes(fd: RawFd) -> libc::termios {
+        let mut settings = MaybeUninit::<libc::termios>::uninit();
+        // SAFETY: a successful tcgetattr initializes the output.
+        unsafe {
+            assert_eq!(libc::tcgetattr(fd, settings.as_mut_ptr()), 0);
+            settings.assume_init()
+        }
+    }
+
+    fn check_echo(fd: RawFd) {
+        assert_ne!(
+            attributes(fd).c_lflag & libc::ECHO,
+            0,
+            "terminal echo remained off"
+        );
+    }
+
+    struct Session(Child);
+    impl Drop for Session {
+        fn drop(&mut self) {
+            if self.0.try_wait().ok().flatten().is_none() {
+                // SAFETY: setsid made the unreaped child the leader of its own group.
+                unsafe {
+                    libc::kill(-(self.0.id() as libc::pid_t), libc::SIGKILL);
+                }
+                let _ = self.0.wait();
+            }
+        }
+    }
+
+    const LEADER: &str = "CASHPILOT_TEST_PASTE_LEADER";
+
+    // Stay attached while the decryptor exits. Closing the controlling session
+    // before checking the input queue would silently discard the second line.
+    pub fn paste_leader() -> bool {
+        if std::env::var_os(LEADER).is_none() {
+            return false;
+        }
+        let status = Command::new(server_bin())
+            .args(["backup", "decrypt", "paste.cpbackup", "--out", "restored"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        check_echo(libc::STDIN_FILENO);
+        check_queue(libc::STDIN_FILENO);
+        true
+    }
+
+    pub fn drive(root: &Path, paste: Option<&str>) {
+        let (mut master, slave) = pair();
+        let mut command = if paste.is_some() {
+            let mut c = Command::new(std::env::current_exe().unwrap());
+            c.args([
+                "--exact",
+                "two_line_paste_at_secret_prompt_discards_trailing_line",
+                "--nocapture",
+            ])
+            .env(LEADER, "1");
+            c
+        } else {
+            let mut c = Command::new(server_bin());
+            c.args(["backup", "decrypt", "pty.cpbackup", "--out", "restored"]);
+            c
+        };
+        command
+            .current_dir(root)
+            .stdin(slave.try_clone().unwrap())
+            .stdout(slave.try_clone().unwrap())
+            .stderr(slave);
+        // SAFETY: perform only terminal and signal setup before exec. Command
+        // has already duplicated the slave onto descriptors 0, 1 and 2.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::signal(libc::SIGINT, libc::SIG_DFL) == libc::SIG_ERR
+                    || libc::setsid() < 0
+                    || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0
+                    || libc::tcsetpgrp(0, libc::getpid()) < 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut session = Session(command.spawn().unwrap());
+        drop(command);
+        let mut output = Vec::new();
+        let mut chunk = [0; 1024];
+        let mut deadline = Instant::now() + Duration::from_secs(30);
+        let mut sent = false;
+        let status = loop {
+            assert!(
+                Instant::now() < deadline,
+                "terminal timeout, input sent={sent}"
+            );
+            if let Some(status) = session.0.try_wait().unwrap() {
+                break status;
+            }
+            if ready(master.as_raw_fd()) {
+                match master.read(&mut chunk) {
+                    Ok(n) if !sent => output.extend_from_slice(&chunk[..n]),
+                    Ok(_) => {}
+                    Err(e) if e.raw_os_error() == Some(libc::EIO) => continue,
+                    Err(e) => panic!("terminal read failed {e}"),
+                }
+                if !sent
+                    && output
+                        .windows(b"Passphrase:".len())
+                        .any(|s| s == b"Passphrase:")
+                {
+                    if let Some(pass) = paste {
+                        master
+                            .write_all(format!("{pass}\nSECOND-LINE-MUST-NOT-REMAIN\n").as_bytes())
+                            .unwrap();
+                    } else {
+                        master.write_all(&[3]).unwrap();
+                    }
+                    sent = true;
+                    deadline = Instant::now() + Duration::from_secs(30);
+                }
+            }
+        };
+        assert!(sent, "passphrase prompt never appeared");
+        if paste.is_some() {
+            assert!(status.success(), "paste session failed");
+        } else {
+            assert_eq!(status.signal(), Some(libc::SIGINT));
+            check_echo(master.as_raw_fd());
+        }
+    }
 }

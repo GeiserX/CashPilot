@@ -110,3 +110,6 @@ rustls-pki-types = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
