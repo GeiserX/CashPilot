@@ -52,7 +52,7 @@ mod tests {
     use async_trait::async_trait;
     use axum::http::StatusCode;
     use axum::routing::{delete, post};
-    use axum::{Extension, Router, middleware};
+    use axum::{Extension, middleware};
     use cashpilot_desktop_instances::InstanceId;
     use cashpilot_desktop_stream_api::{
         Full, SessionCheck, SessionCheckError, StreamError, WorkerConnector, WorkerSocket,
