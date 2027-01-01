@@ -24,7 +24,7 @@ use cashpilot_fleet_summary_api::Snapshot;
 use cashpilot_server_auth::GuardDeferred;
 use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
-use chrono::{DateTime, Local, NaiveDateTime, Utc};
+use chrono::{DateTime, Datelike, Local, NaiveDateTime, Utc};
 use rusqlite::params;
 use serde_json::{Map, Value, json};
 
@@ -143,7 +143,9 @@ pub(crate) fn jwt_times(value: &str) -> (Option<DateTime<Utc>>, Option<DateTime<
         }
         let whole = secs.floor();
         let micros = ((secs - whole) * 1e6).round() as u32;
+        // A date past year 9999 is no expiry, for example one written in milliseconds.
         DateTime::from_timestamp(whole as i64, micros.min(999_999) * 1000)
+            .filter(|at| (1..=9999).contains(&at.year()))
     };
     let exp = stamp("exp");
     if exp.is_none() {
