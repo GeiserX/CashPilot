@@ -66,6 +66,14 @@ struct Links {
     client: tokio::sync::OnceCell<Arc<cashpilot_fleet_tls::identity::Identity>>,
 }
 
+impl Links {
+    /// This fleet connection is from that worker now, so it ends with the worker.
+    fn list_peer(&self, worker_id: i64, peer: &FleetPeer) {
+        peer.connection.set_owner(owner(worker_id));
+        *lock(&self.peers) = Some(peer.connection.list());
+    }
+}
+
 fn links_of(conn: &Connection) -> Arc<Links> {
     static LINKS: OnceLock<Mutex<HashMap<String, Arc<Links>>>> = OnceLock::new();
     let path = conn.path().filter(|p| !p.is_empty());
@@ -352,8 +360,7 @@ fn admit_own_key_at(
             peers.close_others(&owner(worker_id), &peer.connection);
             links.out.close(&owner(worker_id));
         }
-        peer.connection.set_owner(owner(worker_id));
-        *lock(&links.peers) = Some(peers);
+        links.list_peer(worker_id, peer);
     }
     if admitted == Ok(Some("pinned")) {
         links.plain_streams.close(&owner(worker_id));
@@ -623,18 +630,20 @@ pub(crate) fn may_use_own_key(
     let now = Utc::now();
     store.with_connection(|conn| {
         let row = Row::read(conn, worker_id)?;
-        let id = peer.and_then(|peer| peer.endpoint_id.as_deref());
-        if !row.bound() {
-            return Ok(Ok(()));
-        }
-        Ok(match id {
+        let links = links_of(conn);
+        let admitted = match peer.and_then(|peer| peer.endpoint_id.as_deref()) {
+            _ if !row.bound() => Ok(()),
             Some(id) if row.pin.as_deref() == Some(id) => Ok(()),
             Some(_) => Err(Refusal::Unapproved),
             None => {
-                lock(&links_of(conn).plain_refused).insert(worker_id, now);
+                lock(&links.plain_refused).insert(worker_id, now);
                 Err(Refusal::PinnedOnly)
             }
-        })
+        };
+        if let Some(peer) = peer.filter(|_| admitted.is_ok()) {
+            links.list_peer(worker_id, peer);
+        }
+        Ok(admitted)
     })
 }
 
@@ -705,12 +714,21 @@ pub(crate) async fn outgoing(
 
 /// End everything that is open to and from a worker that was removed or unpinned.
 pub fn close_worker(store: &ServerStore, worker_id: i64) {
+    close_worker_but(store, worker_id, None);
+}
+
+/// [`close_worker`] for a request of the worker itself: the connection `asking` still has to
+/// carry the answer.
+pub(crate) fn close_worker_but(store: &ServerStore, worker_id: i64, asking: Option<&FleetPeer>) {
     let links = links(store);
     let owner = owner(worker_id);
     links.out.close(&owner);
     links.plain_streams.close(&owner);
     if let Some(peers) = lock(&links.peers).as_ref() {
-        peers.close(&owner);
+        match asking {
+            Some(peer) => peers.close_others(&owner, &peer.connection),
+            None => peers.close(&owner),
+        };
     }
     lock(&links.plain_refused).remove(&worker_id);
 }

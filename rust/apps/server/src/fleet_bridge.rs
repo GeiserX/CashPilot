@@ -1881,7 +1881,7 @@ async fn handle_worker_retire(
 
     match crate::store_bridge::delete_worker_tx(&auth.store, worker_row_id) {
         Ok(true) => {
-            fleet_links::close_worker(&auth.store, worker_row_id);
+            fleet_links::close_worker_but(&auth.store, worker_row_id, peer.as_deref());
             (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response()
         }
         Ok(false) => (

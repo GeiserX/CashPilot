@@ -1068,15 +1068,26 @@ async fn open_connection(
     server: &Server,
     worker: &Worker,
 ) -> tokio_rustls::client::TlsStream<tokio::net::TcpStream> {
+    let path = "/api/workers/heartbeat";
+    open_connection_with(server, worker, path, &worker.payload()).await
+}
+
+/// A connection the worker keeps open to the fleet port, after this one request on it.
+async fn open_connection_with(
+    server: &Server,
+    worker: &Worker,
+    path: &str,
+    body: &Value,
+) -> tokio_rustls::client::TlsStream<tokio::net::TcpStream> {
     let tls = client_config(&worker.id, server.pin).unwrap();
     let tcp = tokio::net::TcpStream::connect(server.fleet).await.unwrap();
     let mut io = tokio_rustls::TlsConnector::from(Arc::new(tls))
         .connect(server.fleet.ip().into(), tcp)
         .await
         .unwrap();
-    let body = worker.payload().to_string();
+    let body = body.to_string();
     let head = format!(
-        "POST /api/workers/heartbeat HTTP/1.1\r\nhost: {}\r\nauthorization: Bearer {}\r\n\
+        "POST {path} HTTP/1.1\r\nhost: {}\r\nauthorization: Bearer {}\r\n\
          content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
         server.fleet,
         worker.key(),
@@ -1136,6 +1147,48 @@ async fn removing_or_unpairing_a_worker_ends_its_connections_at_once() {
             assert_eq!(server.state(id).await, "waiting");
         }
     }
+}
+
+#[tokio::test]
+async fn a_connection_that_only_imported_earnings_ends_with_its_worker() {
+    let server = Server::new().await;
+    let import = |worker: &Worker| json!({"client_id": worker.cid, "readings": []});
+    let path = "/api/workers/earnings-import";
+    let (worker, id) = server.pinned("a").await;
+    let (other, _) = server.pinned("b").await;
+    let mut io = open_connection_with(&server, &worker, path, &import(&worker)).await;
+    let mut kept = open_connection_with(&server, &other, path, &import(&other)).await;
+    let (status, _) = server
+        .owner(Method::DELETE, &format!("/api/workers/{id}"), Value::Null)
+        .await;
+    assert_eq!(status, 200);
+    tokio::time::timeout(Duration::from_secs(2), ends(&mut io))
+        .await
+        .expect("the fleet connection must end at once");
+    let mut rest = Vec::new();
+    let open = tokio::time::timeout(Duration::from_secs(1), kept.read_to_end(&mut rest)).await;
+    assert!(open.is_err(), "the connection of another worker ended");
+}
+
+#[tokio::test]
+async fn a_worker_that_retires_gets_its_answer_and_its_other_connections_end() {
+    let server = Server::new().await;
+    let (worker, id) = server.pinned("a").await;
+    let mut idle = open_connection(&server, &worker).await;
+    server.sql(
+        "UPDATE workers SET system_info = '{\"os\":\"linux\",\"secure_vm\":{\"active\":true}}' \
+         WHERE id = ?1",
+        [id],
+    );
+    let body = json!({"client_id": worker.cid});
+    let port = Port::Fleet(Some(&worker.id));
+    let (status, reply) = server
+        .post(port, "/api/workers/retire", worker.key(), &body)
+        .await;
+    assert_eq!((status, &reply["status"]), (200, &json!("deleted")));
+    tokio::time::timeout(Duration::from_secs(2), ends(&mut idle))
+        .await
+        .expect("the other connection must end at once");
 }
 
 #[tokio::test]
