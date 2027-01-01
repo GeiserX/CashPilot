@@ -9797,3 +9797,6 @@ async fn the_check_runs_in_the_background_and_ends_at_shutdown() {
     assert!(began.elapsed() < Duration::from_secs(10));
     h.assert_untouched(&slow);
 }
+
+#[path = "worker_proxied_invariants/shared_tunnel.rs"]
+mod shared_tunnel;

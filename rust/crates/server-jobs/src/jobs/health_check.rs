@@ -2029,7 +2029,7 @@ fn docker_reported_start(w: &ParsedWorker) -> Option<DateTime<Utc>> {
         return None;
     }
     let at = parse_timestamp(w.row.last_heartbeat.as_deref())?;
-    at.checked_sub_signed(ChronoDuration::seconds(secs))
+    at.checked_sub_signed(ChronoDuration::try_seconds(secs)?)
 }
 
 fn docker_alert_text(
