@@ -375,6 +375,30 @@ fn old_names_are_listed_without_failing_the_check() {
     assert_eq!(report.exit_code(), 0);
 }
 
+// 4.0 offered CASHPILOT_LOG in its templates and never used it. An install that still sets it,
+// to anything, starts and logs one line; the empty value a compose file passes logs nothing.
+#[test]
+fn a_leftover_log_setting_logs_one_line_and_refuses_nothing() {
+    let host = Host::new();
+    let run = |role, value| {
+        let env = host.env(&[("CASHPILOT_LOG", value)]);
+        let report = match role {
+            Role::Server => check::server(&env).0,
+            Role::Worker => check::worker(&env, "n").0,
+        };
+        let lines: Vec<_> = report.startup_lines().map(|f| f.to_string()).collect();
+        (report.exit_code(), lines)
+    };
+    for role in [Role::Server, Role::Worker] {
+        for value in ["info", "debug,json", "verbose,xml"] {
+            let line =
+                "CASHPILOT_LOG is no longer used and is harmless to keep: it never changed the log";
+            assert_eq!(run(role, value), (0, vec![line.to_owned()]), "{value}");
+        }
+        assert_eq!(run(role, ""), (0, vec![]));
+    }
+}
+
 // Matrix row 5: every key set to its own example value, plus the legacy
 // names, `_FILE` secrets and a mismatched encryption key. Nothing refuses,
 // and every value set in the environment is the value in effect.
