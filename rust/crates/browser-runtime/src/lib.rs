@@ -16,6 +16,8 @@ pub const IMAGE_REPO: &str = "drumsergio/cashpilot-browser-chrome";
 pub const LABEL_BROWSER: &str = "cashpilot.browser";
 /// The image label that holds Chrome's version.
 pub const LABEL_CHROME_VERSION: &str = "io.cashpilot.chrome-version";
+/// The user of the browser and of everything that runs in its container. Never root.
+pub const USER: &str = "1000:1000";
 pub const PROFILE_DIR: &str = "/data/profile";
 /// Gate 0 ran the browser with this much, and no swap on top.
 pub const MIN_MEMORY_MB: u32 = 850;
@@ -134,7 +136,7 @@ pub fn create_body(spec: &BrowserSpec) -> Result<Value, SpecError> {
     }
     let mut body = json!({
         "Image": spec.image,
-        "User": "1000:1000",
+        "User": USER,
         "Labels": {
             "cashpilot.managed": "true",
             "cashpilot.deployed-by": "worker",

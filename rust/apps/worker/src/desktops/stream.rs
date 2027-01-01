@@ -18,12 +18,10 @@ use axum::{Json, Router};
 use cashpilot_desktop_instances::InstanceId;
 use cashpilot_desktop_stream_api::{DisplayIo, DisplayOpener, StreamError, worker_routes};
 use cashpilot_docker_peer::is_container_on_our_network;
-use cashpilot_socket_policy::BROWSER_VIEWER_COMMAND;
 use cashpilot_worker_runtime::DockerError;
 use serde_json::json;
 
 use super::{Problem, find, is_active};
-use crate::guards::id_of;
 use crate::heartbeat::link::LinkPeer;
 use crate::state::WorkerState;
 
@@ -76,7 +74,7 @@ impl DisplayOpener for Opener {
         }
         let exec = state
             .docker
-            .exec_stream(id_of(&container), BROWSER_VIEWER_COMMAND)
+            .browser_viewer(id)
             .await
             .map_err(|err| match err {
                 DockerError::NotFound(_) | DockerError::Api { status: 409, .. } => {

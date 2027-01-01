@@ -45,6 +45,8 @@ const STOP_SECONDS: u64 = 10;
 const PULL_WAIT: Duration = Duration::from_secs(30 * 60);
 /// After a failed start, the guard tries again this much later. The owner can start it at once.
 const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
+/// For one look, with its turn and its downloads.
+const PROBE_WAIT: Duration = Duration::from_secs(30);
 /// Between two looks into a running browser's profile.
 const PROBE_EVERY: Duration = Duration::from_secs(5 * 60);
 const MAX_NAME: usize = 64;
@@ -57,6 +59,10 @@ pub struct Desktops {
     /// One change to one container at a time. Taken before the fence's and the tunnels' locks.
     changes: Mutex<HashMap<InstanceId, Arc<tokio::sync::Mutex<()>>>>,
     live: Mutex<BTreeMap<InstanceId, Live>>,
+    /// One look into a profile at a time.
+    probing: Arc<tokio::sync::Mutex<()>>,
+    /// For tests.
+    pub probe_wait: Option<Duration>,
     /// For tests, and for an image built on the box.
     pub image_override: Option<String>,
 }
@@ -649,7 +655,16 @@ pub async fn guard(state: &Arc<WorkerState>) {
                     live.probed_at.is_none_or(|at| at.elapsed() >= PROBE_EVERY)
                 });
                 if due && let Some(entry) = saved.as_ref().ok().and_then(|all| all.get(&id)) {
-                    probe_extensions(state, &id, entry, &container).await;
+                    // In the background: nothing an extension writes may hold up this guard.
+                    state
+                        .desktops
+                        .live(&id, |live| live.probed_at = Some(Instant::now()));
+                    let (state, id) = (state.clone(), id.clone());
+                    let rules = extensions(&state, entry);
+                    let round = state.clone();
+                    round.track_background_round(tokio::spawn(async move {
+                        probe_extensions(&state, &id, rules, &container).await;
+                    }));
                 }
                 running.push(id);
             }
@@ -753,33 +768,70 @@ async fn check(
     Ok(card)
 }
 
-/// Looks into the profile for each extension: is it there, and is somebody signed in.
-async fn probe_extensions(state: &WorkerState, id: &InstanceId, saved: &Saved, container: &Value) {
-    let read = async |path: &str| {
-        state
-            .docker
-            .get_archive(id_of(container), path, MAX_ARCHIVE)
-            .await
-    };
-    fn archive<T: AsRef<[u8]>>(read: &Result<T, DockerError>) -> Archive<'_> {
-        match read {
-            Ok(tar) => Archive::Tar(tar.as_ref()),
-            Err(DockerError::NotFound(_)) => Archive::Missing,
-            Err(_) => Archive::Unreadable,
+/// What Docker gave for one file of a profile.
+enum Read {
+    Tar(bytes::Bytes),
+    Missing,
+    Unreadable,
+}
+
+impl Read {
+    fn archive(&self) -> Archive<'_> {
+        match self {
+            Self::Tar(tar) => Archive::Tar(tar),
+            Self::Missing => Archive::Missing,
+            Self::Unreadable => Archive::Unreadable,
         }
     }
-    let rules = extensions(state, saved);
-    let mut found = Vec::new();
-    if !rules.is_empty() {
-        let preferences = read(PREFERENCES).await;
+}
+
+/// Looks into the profile for each extension: is it there, and is somebody signed in.
+///
+/// An extension can write these files, so they may hold anything and may never end. The worker
+/// looks into one profile at a time, away from its other work, and gives up after a while.
+async fn probe_extensions(
+    state: &WorkerState,
+    id: &InstanceId,
+    rules: Vec<Rule>,
+    container: &Value,
+) {
+    let unknown: Vec<ExtensionState> = rules.iter().map(Rule::unprobed).collect();
+    let wait = state.desktops.probe_wait.unwrap_or(PROBE_WAIT);
+    let looked = tokio::time::timeout(wait, async {
+        // The look keeps its turn until it really ends, also when nobody waits for it any more.
+        let turn = state.desktops.probing.clone().lock_owned().await;
+        let read = async |path: &str| {
+            let file = state
+                .docker
+                .get_archive(id_of(container), path, MAX_ARCHIVE);
+            match file.await {
+                Ok(tar) => Read::Tar(tar),
+                Err(DockerError::NotFound(_)) => Read::Missing,
+                Err(_) => Read::Unreadable,
+            }
+        };
+        let preferences = match rules.is_empty() {
+            true => Read::Missing,
+            false => read(PREFERENCES).await,
+        };
+        let mut files = Vec::new();
         for rule in rules {
             let store = match rule.sign_in {
                 Some(_) => read(&rule.store_path()).await,
-                None => Err(DockerError::NotFound(String::new())),
+                None => Read::Missing,
             };
-            found.push(probe(&rule, archive(&preferences), archive(&store), now()));
+            files.push((rule, store));
         }
-    }
+        let look = move || {
+            let _turn = turn;
+            files
+                .iter()
+                .map(|(rule, store)| probe(rule, preferences.archive(), store.archive(), now()))
+                .collect()
+        };
+        tokio::task::spawn_blocking(look).await.ok()
+    });
+    let found = looked.await.ok().flatten().unwrap_or(unknown);
     state.desktops.live(id, |live| {
         live.extensions = found;
         live.probed_at = Some(Instant::now());
@@ -1044,7 +1096,7 @@ impl DesktopRuntime for Runtime {
         let way = proven_way_out(state, saved.route).await;
         match check(state, id, &saved, &container, &way).await {
             Ok(card) => {
-                probe_extensions(state, id, &saved, &container).await;
+                probe_extensions(state, id, extensions(state, &saved), &container).await;
                 Ok(card)
             }
             Err(why) => {

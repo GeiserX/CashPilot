@@ -49,7 +49,14 @@ fn catalog(language: &str) -> Value {
         "{}/../../../app/i18n/{language}.json",
         env!("CARGO_MANIFEST_DIR")
     );
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    let mut all: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    // A translation is kept next to the hash of its English text.
+    for entry in all.as_object_mut().unwrap().values_mut() {
+        if entry["text"].is_string() {
+            *entry = entry["text"].take();
+        }
+    }
+    all
 }
 
 impl Worker {

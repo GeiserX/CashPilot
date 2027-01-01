@@ -30,6 +30,10 @@ struct Docker {
     containers: BTreeMap<String, Value>,
     volumes: BTreeMap<String, Value>,
     archives: HashMap<String, Bytes>,
+    /// Every file of a profile never ends.
+    endless: bool,
+    /// How many of those are read now, and how many were at once.
+    reading: (usize, usize),
     fence_ok: bool,
     made: usize,
     log: Vec<String>,
@@ -211,11 +215,36 @@ async fn put_archive(
     StatusCode::OK.into_response()
 }
 
+/// Counts one reader of an endless file, until the worker lets go of it.
+struct Reader(Shared);
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().reading.0 -= 1;
+    }
+}
+
+fn endless(shared: &Shared) -> Response {
+    let drip = futures_util::stream::unfold(Reader(shared.clone()), async |reader| {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        Some((
+            Ok::<_, std::io::Error>(Bytes::from_static(&[0; 512])),
+            reader,
+        ))
+    });
+    Body::from_stream(drip).into_response()
+}
+
 async fn get_archive(
-    State(docker): State<Shared>,
+    State(shared): State<Shared>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let docker = docker.lock().unwrap();
+    let mut docker = shared.lock().unwrap();
+    if docker.endless {
+        docker.reading.0 += 1;
+        docker.reading.1 = docker.reading.1.max(docker.reading.0);
+        return endless(&shared);
+    }
     let folder = query["path"].rsplit_once('/').unwrap().0;
     match docker.archives.get(folder) {
         Some(tar) => tar.clone().into_response(),
@@ -597,4 +626,47 @@ async fn no_other_container_gets_the_browser_s_system_call_filter() {
     assert!(made.is_err());
     let mut docker = worker.docker.lock().unwrap();
     assert!(docker.find("earner").is_none());
+}
+
+/// An extension can write the files the worker looks at, so one may never end.
+#[tokio::test]
+async fn a_profile_that_never_ends_reads_as_unknown_and_holds_nothing_up() {
+    let mut worker = Box_::new().await;
+    let wait = Duration::from_millis(400);
+    Arc::get_mut(&mut worker.state).unwrap().desktops.probe_wait = Some(wait);
+    worker.docker.lock().unwrap().endless = true;
+    let (status, made) = worker.make().await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (status, made) = worker.make().await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let second = format!("/{}", made["id"].as_str().unwrap());
+
+    let both = async {
+        loop {
+            let first = worker.ask(Method::GET, "/default", Value::Null).await.1;
+            let other = worker.ask(Method::GET, &second, Value::Null).await.1;
+            let looked = worker.docker.lock().unwrap().reading;
+            if first["status"] == "running"
+                && other["status"] == "running"
+                && looked.0 == 0
+                && looked.1 > 0
+            {
+                break [first, other];
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    let both = tokio::time::timeout(Duration::from_secs(20), both).await;
+    for browser in both.expect("the look into a profile never ended") {
+        let extension = &browser["extensions"][0];
+        assert_eq!(extension["extension_id"], TITAN, "{browser}");
+        assert_eq!(extension["installed"], Value::Null, "{browser}");
+        assert_eq!(extension["auth"], "unknown", "{browser}");
+    }
+    assert_eq!(worker.docker.lock().unwrap().reading.1, 1, "two at once");
+
+    // The guard does not wait for a look, and still sees a fence that is gone.
+    let guarded = tokio::time::timeout(wait, worker.guard()).await;
+    assert!(guarded.is_ok());
+    assert!(worker.running());
 }
