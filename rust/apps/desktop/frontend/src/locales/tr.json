@@ -265,7 +265,7 @@
   "notReady.background": "Bu sürümün arka plan yardımcısı henüz hiçbir iş yapmıyor, bu yüzden arka planda kazanç açılamıyor. Kurulu bir yardımcı kapatılabilir.",
   "notReady.stateBackups": "Hizmet verilerinin yedeği",
   "notReady.helperOn": "Arka plan yardımcısı kurulu",
-  "notReady.helperOther": "Yardımcı şu anda {version} sürümünü kullanıyor. Güncelleme kontrolleri geçince otomatik olarak yeni sürüme geçer.",
+  "notReady.helperOther": "Yardımcı şu anda {version} sürümünü kullanıyor. Yalnızca güncelleme tüm kontrollerden geçerse otomatik olarak yeni sürüme geçer.",
   "notReady.helperUnknown": "Kurulu yardımcının sürümü bilinmiyor.",
   "onboarding.checking.title": "Bu bilgisayar kontrol ediliyor",
   "onboarding.checking.body": "CashPilotClub, Docker'ın tam olarak neye ihtiyaç duyduğunu söyleyebilmek için bu bilgisayarda nelerin olduğunu okuyor.",

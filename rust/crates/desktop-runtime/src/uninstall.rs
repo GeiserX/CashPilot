@@ -1901,7 +1901,7 @@ pub fn run_uninstall(
                                     KEYRING_SERVICE,
                                 };
                                 note.push_str(&format!(
-                                    " If this was your only folder, search Keychain Access for {KEYRING_SERVICE}. You can delete any entries named {}. Keep {ACCOUNT_SECUREVM_PASSWORDS} for the Secure VM.",
+                                    " If this was your only folder, search Keychain Access for {KEYRING_SERVICE}. Double-click each item with that name. Check the Account field. Keep the item whose Account is {ACCOUNT_SECUREVM_PASSWORDS} for the Secure VM. Delete only items whose Account matches a value in this list.\n{}",
                                     ALL_KEYCHAIN_ACCOUNTS.join(", ")
                                 ));
                             }

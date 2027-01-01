@@ -265,7 +265,7 @@
   "notReady.background": "Der Hintergrund-Helfer dieser Version arbeitet noch nicht, deshalb lässt sich das Verdienen im Hintergrund nicht einschalten. Ein installierter Helfer lässt sich ausschalten.",
   "notReady.stateBackups": "Sicherung der Dienstdaten",
   "notReady.helperOn": "Der Hintergrund-Helfer ist installiert",
-  "notReady.helperOther": "Der Helfer läuft mit Version {version}. Sobald das Update alle Prüfungen bestanden hat, wechselt er automatisch zur neuen Version.",
+  "notReady.helperOther": "Der Helfer läuft mit Version {version}. Er wechselt nur dann automatisch zur neuen Version, wenn das Update alle Prüfungen besteht.",
   "notReady.helperUnknown": "Die Version des installierten Helfers ist nicht bekannt.",
   "onboarding.checking.title": "Dieser Computer wird geprüft",
   "onboarding.checking.body": "CashPilotClub liest, was dieser Computer hat, damit es genau sagen kann, was Docker braucht.",
