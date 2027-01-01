@@ -6307,6 +6307,10 @@
     "text": "Chính",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Trình duyệt",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Danh mục",
     "source": "3877d14889a9"
@@ -6422,6 +6426,130 @@
   "base.wallet.title": {
     "text": "Ví mới của bạn",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Sau đó, hãy mở một dịch vụ là tiện ích trình duyệt trong danh mục và thêm nó vào trình duyệt này.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Tên",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Thêm trình duyệt",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Thêm trình duyệt",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Máy chủ",
+    "source": "aef7de28d529"
+  },
+  "browsers.delete.all_text": {
+    "text": "Việc này đăng xuất bạn khỏi mọi trang web trong trình duyệt này và xóa những gì các tiện ích của nó đã lưu, ví dụ như ví. Không thể hoàn tác việc này.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Xóa {name} và các phiên đăng nhập của nó?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Trình duyệt dừng và các tiện ích của nó không còn kiếm tiền. Các phiên đăng nhập vẫn ở trên máy chủ.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Xóa {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Hiện không có máy chủ nào chạy được trình duyệt. Cần có một worker phiên bản 4.1 trở lên đang trực tuyến.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Không làm mới được danh sách. Danh sách hiển thị trạng thái lúc {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Thêm vào trình duyệt này",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Đã thêm tiện ích. Hãy mở trình duyệt và đăng nhập vào tiện ích.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Đang thêm tiện ích. Việc này có thể mất một phút.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Trình duyệt chạy trên máy chủ của bạn, tách biệt với trình duyệt bạn tự dùng.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Mở trình duyệt",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Chạy trong một trình duyệt trên máy chủ của bạn",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} cũ hơn 4.1 và không chạy được trình duyệt. Hãy cập nhật nó trước.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Quay lại các trình duyệt",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Đang kết nối với trình duyệt.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Kết nối đã kết thúc. Trình duyệt vẫn chạy. Kết nối cũng kết thúc khi không ai dùng trong một thời gian.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Toàn màn hình",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Phím bấm được gửi đến trình duyệt này khi màn hình của nó đang được chọn. Nhấn Esc hai lần để quay lại trang.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Không mở được màn hình. Worker trên máy khác phải được ghép nối với máy chủ này trước, nếu không mật khẩu bạn nhập sẽ đi qua mạng mà không được bảo vệ.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Trình duyệt này không chạy.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Gửi",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Trình duyệt đang khởi động.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Điều khiển màn hình",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Nhập văn bản",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Văn bản được nhập một lần vào ô đang chọn trong trình duyệt. Văn bản không được lưu.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Văn bản hoặc mật khẩu cần nhập vào trình duyệt",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Rút tiền",
@@ -7160,7 +7288,7 @@
     "source": "e2d0a54968ea"
   },
   "desktops.delete.keep": {
-    "text": "Xóa trình duyệt, giữ các phiên đăng nhập",
+    "text": "Xóa, giữ các phiên đăng nhập",
     "source": "36cf16c9ba13"
   },
   "desktops.delete.profile": {
@@ -13482,6 +13610,10 @@
   "reason.browser.pull_failed": {
     "text": "Không tải xuống được {image} ({error}).",
     "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Worker này không biết trình duyệt này phải ra internet bằng cách nào, nên trình duyệt vẫn dừng. Hãy chọn lại kết nối của nó hoặc cập nhật worker.",
+    "source": "542d18e3d477"
   },
   "reason.browser.too_many": {
     "text": "Một worker chạy tối đa {max} trình duyệt.",

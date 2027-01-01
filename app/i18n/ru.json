@@ -6307,6 +6307,10 @@
     "text": "Главное меню",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Браузеры",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Каталог",
     "source": "3877d14889a9"
@@ -6422,6 +6426,130 @@
   "base.wallet.title": {
     "text": "Ваш новый кошелёк",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Затем откройте в каталоге сервис, который является расширением браузера, и добавьте его в этот браузер.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Название",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Добавить браузер",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Добавить браузер",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Сервер",
+    "source": "aef7de28d529"
+  },
+  "browsers.delete.all_text": {
+    "text": "Вы выйдете со всех сайтов в этом браузере, и всё, что сохранили его расширения, например кошелёк, будет удалено. Это нельзя отменить.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Удалить {name} и его входы?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Браузер остановится, и его расширения перестанут зарабатывать. Его входы останутся на сервере.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Удалить {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Сейчас ни один сервер не может запустить браузер. Нужен воркер версии 4.1 или новее, который находится в сети.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Не удалось обновить список. Показано состояние на {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Добавить в этот браузер",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Расширение добавлено. Откройте браузер и войдите в нём в аккаунт.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Расширение добавляется. Это может занять минуту.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Браузер работает на вашем сервере, отдельно от того, которым пользуетесь вы.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Открыть браузер",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Запустить в браузере на вашем сервере",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} старше версии 4.1 и не может запускать браузеры. Сначала обновите его.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Назад к браузерам",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Подключение к браузеру.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Соединение завершено. Браузер продолжает работать. Соединение завершается и тогда, когда им некоторое время никто не пользуется.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Полный экран",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Клавиши передаются этому браузеру, пока выбран его экран. Чтобы вернуться на страницу, дважды нажмите Esc.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Не удалось открыть экран. Воркер на другой машине сначала нужно сопрячь с этим сервером, иначе вводимые вами пароли пройдут по сети без защиты.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Этот браузер не запущен.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Отправить",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Браузер запускается.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Управление экраном",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Ввести текст",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Текст вводится один раз в поле, выбранное в браузере. Он не сохраняется.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Текст или пароль для ввода в браузере",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Вывести",
@@ -13482,6 +13610,10 @@
   "reason.browser.pull_failed": {
     "text": "Не удалось скачать {image} ({error}).",
     "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Этот воркер не знает, как этот браузер должен выходить в интернет, поэтому браузер остаётся остановленным. Выберите его подключение ещё раз или обновите воркер.",
+    "source": "542d18e3d477"
   },
   "reason.browser.too_many": {
     "text": "Максимальное число браузеров на одном воркере: {max}.",

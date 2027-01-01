@@ -6307,6 +6307,10 @@
     "text": "Główna",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Przeglądarki",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Katalog",
     "source": "3877d14889a9"
@@ -6422,6 +6426,130 @@
   "base.wallet.title": {
     "text": "Twój nowy portfel",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Potem otwórz w katalogu usługę, która jest rozszerzeniem przeglądarki, i dodaj ją do tej przeglądarki.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Nazwa",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Dodaj przeglądarkę",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Dodaj przeglądarkę",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Serwer",
+    "source": "aef7de28d529"
+  },
+  "browsers.delete.all_text": {
+    "text": "Spowoduje to wylogowanie Cię ze wszystkich stron w tej przeglądarce i usunie to, co zapisały jej rozszerzenia, na przykład portfel. Tego nie można cofnąć.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Usunąć {name} i jej logowania?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Przeglądarka się zatrzyma, a jej rozszerzenia przestaną zarabiać. Jej logowania zostaną na serwerze.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Usunąć {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Żaden serwer nie może teraz uruchomić przeglądarki. Potrzebny jest worker w wersji 4.1 lub nowszej, który jest online.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Nie udało się odświeżyć listy. Pokazuje stan z {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Dodaj do tej przeglądarki",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Rozszerzenie zostało dodane. Otwórz przeglądarkę i zaloguj się w nim.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Dodawanie rozszerzenia. Może to potrwać minutę.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Przeglądarka działa na Twoim serwerze, oddzielnie od tej, której używasz na co dzień.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Otwórz przeglądarkę",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Uruchom to w przeglądarce na swoim serwerze",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} jest starszy niż 4.1 i nie może uruchamiać przeglądarek. Najpierw go zaktualizuj.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Wróć do przeglądarek",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Łączenie z przeglądarką.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Połączenie zostało zakończone. Przeglądarka działa dalej. Połączenie kończy się też wtedy, gdy przez pewien czas nikt go nie używa.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Pełny ekran",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Klawisze trafiają do tej przeglądarki, dopóki jej ekran jest wybrany. Naciśnij dwa razy Esc, aby wrócić na stronę.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Nie udało się otworzyć ekranu. Worker na innej maszynie musi najpierw zostać sparowany z tym serwerem, bo inaczej wpisywane hasła przechodziłyby przez sieć bez ochrony.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Ta przeglądarka nie działa.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Wyślij",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Przeglądarka się uruchamia.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Sterowanie ekranem",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Wpisz tekst",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Tekst jest wpisywany jeden raz w polu wybranym w przeglądarce. Nie jest zapisywany.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Tekst lub hasło do wpisania w przeglądarce",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Wypłać",
@@ -7160,7 +7288,7 @@
     "source": "e2d0a54968ea"
   },
   "desktops.delete.keep": {
-    "text": "Usuń przeglądarkę, zachowaj jej logowania",
+    "text": "Usuń, zachowaj logowania",
     "source": "36cf16c9ba13"
   },
   "desktops.delete.profile": {
@@ -13482,6 +13610,10 @@
   "reason.browser.pull_failed": {
     "text": "Nie udało się pobrać {image} ({error}).",
     "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Ten worker nie wie, jak ta przeglądarka ma łączyć się z internetem, więc przeglądarka pozostaje zatrzymana. Wybierz ponownie jej połączenie albo zaktualizuj workera.",
+    "source": "542d18e3d477"
   },
   "reason.browser.too_many": {
     "text": "Liczba przeglądarek na jednym workerze to najwyżej {max}.",

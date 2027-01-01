@@ -6307,6 +6307,10 @@
     "text": "Principal",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Navegadores",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Catálogo",
     "source": "3877d14889a9"
@@ -6422,6 +6426,130 @@
   "base.wallet.title": {
     "text": "Sua nova carteira",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Depois, abra no catálogo um serviço que seja uma extensão de navegador e adicione-o a este navegador.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Nome",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Adicionar um navegador",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Adicionar um navegador",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Servidor",
+    "source": "aef7de28d529"
+  },
+  "browsers.delete.all_text": {
+    "text": "Isso desconecta você de todos os sites neste navegador e exclui o que as extensões dele salvaram, por exemplo uma carteira. Isso não pode ser desfeito.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Excluir {name} e os logins dele?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "O navegador para e as extensões dele deixam de ganhar. Os logins dele continuam no servidor.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Excluir {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Nenhum servidor pode executar um navegador agora. É preciso um worker da versão 4.1 ou mais nova que esteja online.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Não foi possível atualizar a lista. Ela mostra o estado de {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Adicionar a este navegador",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "A extensão foi adicionada. Abra o navegador e faça login nela.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Adicionando a extensão. Isso pode levar um minuto.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "O navegador roda no seu servidor, separado do que você usa.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Abrir o navegador",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Executar em um navegador no seu servidor",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} é anterior à versão 4.1 e não pode executar navegadores. Atualize-o primeiro.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Voltar aos navegadores",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Conectando ao navegador.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "A conexão terminou. O navegador continua em execução. Uma conexão também termina quando ninguém a usa por algum tempo.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Tela cheia",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "As teclas vão para este navegador enquanto a tela dele está selecionada. Pressione Esc duas vezes para voltar à página.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Não foi possível abrir a tela. Um worker em outra máquina precisa primeiro ser pareado com este servidor; sem isso, as senhas que você digita passariam pela rede sem proteção.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Este navegador não está em execução.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Enviar",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "O navegador está iniciando.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Controles da tela",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Digitar texto",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "O texto é digitado uma vez no campo selecionado no navegador. Ele não é salvo.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Texto ou senha para digitar no navegador",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Sacar",
@@ -13482,6 +13610,10 @@
   "reason.browser.pull_failed": {
     "text": "Não foi possível baixar {image} ({error}).",
     "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Este worker não sabe como este navegador deve acessar a internet, então o navegador fica parado. Escolha a conexão dele de novo ou atualize o worker.",
+    "source": "542d18e3d477"
   },
   "reason.browser.too_many": {
     "text": "Um worker executa no máximo {max} navegadores.",

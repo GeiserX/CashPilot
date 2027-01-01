@@ -6307,6 +6307,10 @@
     "text": "메인",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "브라우저",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "카탈로그",
     "source": "3877d14889a9"
@@ -6422,6 +6426,130 @@
   "base.wallet.title": {
     "text": "새 지갑",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "그런 다음 카탈로그에서 브라우저 확장 프로그램인 서비스를 열고 이 브라우저에 추가하십시오.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "이름",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "브라우저 추가",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "브라우저 추가",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "서버",
+    "source": "aef7de28d529"
+  },
+  "browsers.delete.all_text": {
+    "text": "이 브라우저의 모든 사이트에서 로그아웃되고, 지갑 등 확장 프로그램이 저장한 내용이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "{name}과(와) 로그인을 삭제하시겠습니까?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "브라우저가 중지되고 확장 프로그램은 더 이상 수익을 내지 않습니다. 로그인은 서버에 남습니다.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "{name}을(를) 삭제하시겠습니까?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "지금 브라우저를 실행할 수 있는 서버가 없습니다. 버전 4.1 이상의 온라인 워커가 필요합니다.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "목록을 새로 고치지 못했습니다. {time} 기준 상태를 표시합니다.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "이 브라우저에 추가",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "확장 프로그램을 추가했습니다. 브라우저를 열고 로그인하십시오.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "확장 프로그램을 추가하는 중입니다. 1분 정도 걸릴 수 있습니다.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "이 브라우저는 직접 사용하는 브라우저와 별도로 서버에서 실행됩니다.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "브라우저 열기",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "서버의 브라우저에서 실행",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker}은(는) 4.1보다 오래되어 브라우저를 실행할 수 없습니다. 먼저 업데이트하십시오.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "브라우저 목록으로 돌아가기",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "브라우저에 연결하는 중입니다.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "연결이 종료되었습니다. 브라우저는 계속 실행됩니다. 한동안 아무도 사용하지 않아도 연결이 종료됩니다.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "전체 화면",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "화면이 선택되어 있는 동안 키 입력은 이 브라우저로 전달됩니다. 페이지로 돌아가려면 Esc를 두 번 누르십시오.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "화면을 열 수 없습니다. 다른 컴퓨터의 워커는 먼저 이 서버와 페어링해야 합니다. 그렇지 않으면 입력하는 비밀번호가 보호되지 않은 채 네트워크를 지나갑니다.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "이 브라우저는 실행 중이 아닙니다.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "보내기",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "브라우저가 시작되는 중입니다.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "화면 제어",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "텍스트 입력",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "텍스트는 브라우저에서 선택된 필드에 한 번 입력됩니다. 저장되지 않습니다.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "브라우저에 입력할 텍스트 또는 비밀번호",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "현금화",
@@ -13482,6 +13610,10 @@
   "reason.browser.pull_failed": {
     "text": "{image}을(를) 다운로드하지 못했습니다({error}).",
     "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "이 워커는 이 브라우저가 인터넷에 어떻게 연결되어야 하는지 알 수 없으므로 브라우저는 중지된 상태로 유지됩니다. 연결을 다시 선택하거나 워커를 업데이트하십시오.",
+    "source": "542d18e3d477"
   },
   "reason.browser.too_many": {
     "text": "워커 하나는 브라우저를 최대 {max}개까지 실행합니다.",
