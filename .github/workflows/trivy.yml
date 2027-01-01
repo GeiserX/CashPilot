@@ -114,8 +114,8 @@ jobs:
           version = "6.0.0"
           source = "registry+https://github.com/rust-lang/crates.io-index"
           EOF
-          out=$(trivy fs --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 5 "$tmp/Cargo.lock")
-          status=$?
+          status=0
+          out=$(trivy fs --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 5 "$tmp/Cargo.lock") || status=$?
           echo "$out"
           if [ "$status" -eq 5 ] && grep -qE 'CVE-2023-26489|GHSA-ff4p-7xrq-q5r8' <<<"$out"; then
             echo "control: the Rust lockfile fixture failed the gate, as it must"
