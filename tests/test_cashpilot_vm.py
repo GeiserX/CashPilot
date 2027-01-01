@@ -6784,7 +6784,7 @@ def test_no_order_of_start_net_change_guard_and_proof_leaves_a_seen_leak_connect
 LA=$1; LB=$2; shift 2
 cat >>"$T/stubs.sh" <<'STUB'
 write_status() { :; }; canary_stop() { :; }; systemctl() { :; }; guest_confirmed_running() { return 0; }
-guard_pass() { link_lock; guard_connect || true; link_unlock; }
+guard_pass() { PASS_CUTS=$(cuts_read); link_lock; guard_connect || true; link_unlock; }
 STUB
 source "$T/stubs.sh"
 start_child() {
@@ -6807,7 +6807,7 @@ fire() {
     case "$e" in
       S) start_child & SP=$!; read -r -t 30 msg <&4 ;;
       N) (link_lock; gen_bump; nsx ip link set cpvm-tap down; link_unlock) ;;
-      G) (link_lock; guard_connect || true; link_unlock) ;;
+      G) (PASS_CUTS=$(cuts_read); link_lock; guard_connect || true; link_unlock) ;;
       U) rm -f "$STATE/leak" "$RUN_DIR/leak" ;;
     esac
   done
@@ -6837,7 +6837,7 @@ for SLOT in mid late; do
     proof_desktop >/dev/null 2>&1 || true
     exec 7>&-
     [ -z "$SP" ] || wait "$SP"
-    (link_lock; guard_connect || true; link_unlock)
+    (PASS_CUTS=$(cuts_read); link_lock; guard_connect || true; link_unlock)
     after=$(awk '/^lift$/ {n = 0; next} /^probe-leak$/ {n++} END {print n + 0}' "$T/log")
     held=no; leak_held && held=yes
     tap=up; [ ! -e "$T/down" ] || tap=down
@@ -7560,7 +7560,8 @@ tap_state() { echo "$TAP_WAS"; }; nsx() { echo "nsx $*"; }; record_cut() { echo 
 main netwatch-stop; echo "count=[$(net_events_read)]"
 """
     out = _ok(_desktop(body, tap)).splitlines()
-    want = ["nsx ip link set cpvm-tap down"] + (["record_cut the network watcher stopped"] if tap == "up" else [])
+    # Lowered at once, and again when no raise can be under way any more.
+    want = ["nsx ip link set cpvm-tap down"] * 2 + (["record_cut the network watcher stopped"] if tap == "up" else [])
     assert out == [*want, "count=[]"], out
 
 
@@ -12351,7 +12352,7 @@ guest_cut_now "it hung"
 [ -e "$T/up" ] && echo UP || echo DOWN; cat "$CALLS"; command kill "$holder"
 """
     )
-    assert _ok(_desktop(body)).splitlines() == ["DOWN", "lower", "recorded it hung"]
+    assert _ok(_desktop(body)).splitlines() == ["DOWN", "lower", "lower", "recorded it hung"]
 
 
 @needs_flock
@@ -13128,7 +13129,7 @@ cmd_net_changed || true; head -2 "$RUN_DIR/guard.state"; cat "$RUN_DIR/cut.count
 """
     )
     out = _ok(_desktop(body)).splitlines()
-    assert out == ["failed", "the network changed", "6", "lower", "recorded the network changed"], out
+    assert out == ["failed", "the network changed", "6", "lower", "lower", "recorded the network changed"], out
 
 
 @needs_flock
@@ -13154,3 +13155,135 @@ python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["guard"]["s
     )
     out = _ok(_desktop(body, env={"SCRIPT_FILE": str(SCRIPT)})).splitlines()
     assert out == ["failed the cut down"], out
+
+
+# One pass that has proven the fence and raises the link, in a process of its
+# own, with the real raise and the real cut. Server mode: the cut count is all
+# that tells the pass of a cut. The tap is a file, and $T/seen has each change.
+_RAISE_AND_CUT = r"""
+DESKTOP=0; log() { :; }; logger() { :; }; is_unraid() { return 1; }; ns_exists() { :; }; guest_kill() { echo killed >>"$T/seen"; }
+echo up >"$T/tap"; : >"$T/seen"; set_tap() { echo "$1" >"$T/tap"; echo "$1" >>"$T/seen"; }
+until_file() { local i; for ((i = 0; i < 400; i++)); do [ ! -e "$T/$1" ] || return 0; command sleep 0.05; done; echo "no $1" >>"$T/seen"; return 1; }
+nsx() {
+  case "$*" in
+    "ip link set $TAP down") set_tap down; [ "${ROLE:-}" != cut ] || touch "$T/cut-lowered" ;;
+    "ip link set $TAP up") if [ "$CASE" = begun ] || [ "$CASE" = hangs ]; then touch "$T/raising"; until_file raise-on; fi; set_tap up ;;
+    "ip -o link show $TAP") if [ "$(cat "$T/tap")" = up ]; then echo "1: $TAP: <BROADCAST,UP>"; else echo "1: $TAP: <BROADCAST>"; fi ;;
+  esac
+}
+raiser() {
+  ROLE=raise; PASS_CUTS=$(cuts_read); link_lock
+  # The pass has looked and found no cut; the raise comes next.
+  eval "real_connect() $(declare -f guard_connect | tail -n +2)"
+  guard_connect() { if [ "$CASE" = inside ]; then touch "$T/raising"; until_file raise-on; fi; real_connect; }
+  rc=0; guard_raise || rc=$?; echo "$rc" >"$T/raise-rc"; link_unlock; touch "$T/raise-over"
+}
+"""
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["inside", "begun", "hangs"])
+def test_a_raise_and_an_emergency_cut_exclude_each_other(case):
+    # inside: the raise comes after the cut read the link as down and before it
+    # told anyone. begun: the raise was under way when the cut came. hangs: that
+    # raise does not end while the cut waits, so only a guest that is gone is cut.
+    body = (
+        _RAISE_AND_CUT
+        + r"""
+CASE=$1
+guest_in_ns() { if [ "$CASE" = inside ] && [ "${ROLE:-}" = cut ]; then touch "$T/raise-on"; command sleep 1; fi; }
+eval "real_tell() $(declare -f cut_tell | tail -n +2)"
+cut_tell() { echo "tells $2, the link is $(cat "$T/tap")" >>"$T/seen"; real_tell "$@"; }
+set_tap down; : >"$T/seen"
+( raiser ) & R=$!
+until_file raising
+[ "$CASE" != begun ] || ( until_file cut-lowered; command sleep 0.5; touch "$T/raise-on" ) &
+( ROLE=cut; guest_cut_now "the cut" )
+echo "after the cut: $(cat "$T/tap")"; touch "$T/raise-on"; wait "$R"
+echo "at the end: $(cat "$T/tap") raise=$(cat "$T/raise-rc") $(grep -o '"state": "[a-z]*"' "$RUN_DIR/fence.json")"; cat "$T/seen"
+"""
+    )
+    out = _ok(_desktop(body, case)).splitlines()
+    assert out[0] == "after the cut: down", out
+    assert out[1].startswith("at the end: down ") and out[1].endswith('"state": "failed"'), out
+    told = next(ln for ln in out if ln.startswith("tells"))
+    assert ("killed" in out) is (case == "hangs"), out
+    if case == "hangs":
+        assert told == "tells unreadable, the link is down", out
+    else:
+        assert told == "tells down, the link is down", out
+    if case == "inside":
+        assert "up" not in out, "the raise waited for the cut, and then it was refused"
+        assert "raise=2" in out[1], out
+
+
+@needs_flock
+def test_a_pass_that_starts_after_a_cut_raises_the_link():
+    body = _RAISE_AND_CUT + r"""CASE=none; guest_in_ns() { :; }; ( guest_cut_now "the cut" ); ( raiser ); cat "$T/tap" "$T/raise-rc" """
+    assert _ok(_desktop(body)).split() == ["up", "0"]
+
+
+@needs_flock
+@pytest.mark.parametrize("cut", ["net-changed", "link-cut"])
+def test_a_cut_that_cannot_have_the_fence_lock_excludes_a_raise_too(cut):
+    # The pass that raises holds the fence lock. The cut lowers the link first and
+    # counts right after it: a raise that ends between the two must not stay.
+    body = (
+        _RAISE_AND_CUT
+        + r"""
+CASE=inside; guest_in_ns() { :; }; systemctl() { :; }; load_conf() { :; }; flock() { [ "$2" = 8 ] || [ "${3:-}" != 8 ] || { [ "$1 $2" != "-w 30" ] || set -- -w 1 8; }; command flock "$@"; }
+for f in cuts_move cut_tell; do eval "real_$f() $(declare -f $f | tail -n +2)"; done
+gap() { if [ "${ROLE:-}" = cut ] && [ ! -e "$T/raise-on" ]; then touch "$T/raise-on"; command sleep 1; fi; }
+cuts_move() { gap; real_cuts_move; }; cut_tell() { gap; real_cut_tell "$@"; }
+set_tap down; : >"$T/seen"; ( raiser ) & R=$!
+until_file raising
+case "$1" in
+  net-changed) is_desktop() { [ "${ROLE:-}" = cut ]; }; echo A >"$RUN_DIR/path.inputs"; path_inputs() { echo B; }; ( ROLE=cut; cmd_net_changed ) || true ;;
+  link-cut) ( ROLE=cut; link_cut ) || true ;;
+esac
+wait "$R"; echo "$(cat "$T/tap") raise=$(cat "$T/raise-rc")"; grep -c up "$T/seen" || true
+"""
+    )
+    assert _ok(_desktop(body, cut)).splitlines() == ["down raise=2", "0"]
+
+
+@needs_flock
+@pytest.mark.parametrize("file", ["fence.json", "guard.state"])
+def test_an_ok_that_froze_before_a_cut_is_taken_back(file):
+    # The pass has looked and stops right before the rename. The cut waits 2 s for
+    # the lock and then writes without it. The old ok lands over the cut's result.
+    body = (
+        _GUARD_RUN
+        + r"""
+FILE=$1; path_json_ok() { [ "${1:0:1}" = "{" ]; }; guest_in_ns() { :; }
+mv() {
+  case "${*: -1}" in */"$FILE") if [ "${FREEZES:-}" = 1 ] && [ ! -e "$T/frozen" ]; then touch "$T/frozen"; until [ -e "$T/go" ]; do command sleep 0.05; done; fi ;; esac
+  command mv "$@"
+}
+PASS_CUTS=$(cuts_read)
+( FREEZES=1; rc=0; guard_ok match '{}' || rc=$?; echo "rc=$rc" ) & W=$!
+until [ -e "$T/frozen" ]; do command sleep 0.05; done
+guest_cut_now "the cut"; touch "$T/go"; wait "$W"
+grep -o '"state": "[a-z]*"' "$RUN_DIR/fence.json"; head -1 "$RUN_DIR/guard.state"
+"""
+    )
+    assert _ok(_desktop(body, file)).splitlines() == ["rc=2", '"state": "failed"', "failed"]
+
+
+@needs_flock
+@pytest.mark.parametrize("desktop", ["1", "0"])
+@pytest.mark.parametrize("fails", ["the-write", "the-lock"])
+def test_a_pass_whose_ok_cannot_be_written_fails(desktop, fails):
+    body = (
+        _GUARD_RUN
+        + r"""
+DESKTOP=$1; FAILS=$2; path_inputs() { echo A; }; status_path_json() { echo '{}'; }; path_json_ok() { [ "${1:0:1}" = "{" ]; }; units_refresh() { :; }
+case "$FAILS" in
+  the-write) eval "real_files() $(declare -f guard_state_files | tail -n +2)"; guard_state_files() { [ "$1" != ok ] || return 1; real_files "$@"; } ;;
+  the-lock) ( command flock 7; touch "$T/held"; exec sleep 8 ) 7>"$RUN_DIR/verdict.lock" & until [ -e "$T/held" ]; do command sleep 0.05; done ;;
+esac
+rc=0; guard_pass || rc=$?; echo "rc=$rc $([ -e "$T/up" ] && echo UP || echo DOWN)"; grep -o '"state.*"reason": "[^"]*"' "$RUN_DIR/fence.json"
+"""
+    )
+    out = _ok(_desktop(body, desktop, fails)).splitlines()
+    assert out == ["rc=1 DOWN", '"state": "failed", "reason": "the guard\'s result could not be written"'], out
