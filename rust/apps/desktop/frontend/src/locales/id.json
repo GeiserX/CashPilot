@@ -2926,7 +2926,5 @@
   "services.noneKnown": "Tidak ada saldo yang diketahui.",
   "deploy_consent.mystnodes.title": "Gunakan identitas MystNodes yang dipulihkan di Docker?",
   "deploy_consent.mystnodes.stop": "mysterium-data ditemukan. Hentikan node lama terlebih dahulu, meski ada di komputer lain. Dua node tidak boleh menggunakan identitas yang sama.",
-  "deploy_consent.mystnodes.go": "Node lama sudah berhenti. Gunakan Docker",
-  "go.runtime.mystnodes.unreadable": "Pastikan Docker berjalan dan penyimpanan kunci MystNodes di mysterium-data dapat dibaca. Tidak ada yang dimulai.",
-  "go.runtime.mystnodes.conflict": "Periksa volume dan hentikan node MystNodes lain sebelum mencoba lagi."
+  "deploy_consent.mystnodes.go": "Node lama sudah berhenti. Gunakan Docker"
 }

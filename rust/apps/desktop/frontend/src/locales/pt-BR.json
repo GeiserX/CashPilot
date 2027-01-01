@@ -2926,7 +2926,5 @@
   "services.noneKnown": "Nenhum saldo é conhecido.",
   "deploy_consent.mystnodes.title": "Usar a identidade restaurada do MystNodes no Docker?",
   "deploy_consent.mystnodes.stop": "Encontramos mysterium-data. Pare o nó antigo primeiro, mesmo em outro computador. Dois nós nunca devem usar a mesma identidade.",
-  "deploy_consent.mystnodes.go": "O nó antigo está parado. Usar Docker",
-  "go.runtime.mystnodes.unreadable": "Verifique se o Docker está em execução e se é possível ler o arquivo de chaves do MystNodes em mysterium-data. Nada foi iniciado.",
-  "go.runtime.mystnodes.conflict": "Verifique o volume e pare qualquer outro nó do MystNodes antes de tentar novamente."
+  "deploy_consent.mystnodes.go": "O nó antigo está parado. Usar Docker"
 }

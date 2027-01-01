@@ -2926,7 +2926,5 @@
   "services.noneKnown": "残高は不明です。",
   "deploy_consent.mystnodes.title": "復元した MystNodes の ID を Docker で使いますか？",
   "deploy_consent.mystnodes.stop": "mysterium-data が見つかりました。別のパソコンにある場合も、先に古いノードを停止してください。2 つのノードで同じ ID を使うことはできません。",
-  "deploy_consent.mystnodes.go": "古いノードは停止済みです。Docker を使う",
-  "go.runtime.mystnodes.unreadable": "Docker が動作中で、mysterium-data の MystNodes キーストアを読み取れることを確認してください。何も起動していません。",
-  "go.runtime.mystnodes.conflict": "ボリュームを確認し、他の MystNodes ノードを停止してから再試行してください。"
+  "deploy_consent.mystnodes.go": "古いノードは停止済みです。Docker を使う"
 }

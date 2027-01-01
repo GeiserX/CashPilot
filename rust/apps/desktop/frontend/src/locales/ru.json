@@ -2926,7 +2926,5 @@
   "services.noneKnown": "Баланс неизвестен.",
   "deploy_consent.mystnodes.title": "Использовать восстановленную идентичность MystNodes в Docker?",
   "deploy_consent.mystnodes.stop": "Найден том mysterium-data. Сначала остановите старый узел, даже на другом компьютере. Два узла не должны использовать один идентификатор.",
-  "deploy_consent.mystnodes.go": "Старый узел остановлен. Использовать Docker",
-  "go.runtime.mystnodes.unreadable": "Убедитесь, что Docker работает и хранилище ключей MystNodes в mysterium-data доступно для чтения. Ничего не запущено.",
-  "go.runtime.mystnodes.conflict": "Проверьте том и остановите другие узлы MystNodes перед повторной попыткой."
+  "deploy_consent.mystnodes.go": "Старый узел остановлен. Использовать Docker"
 }

@@ -2926,7 +2926,5 @@
   "services.noneKnown": "Баланс невідомий.",
   "deploy_consent.mystnodes.title": "Використати відновлений ідентифікатор MystNodes у Docker?",
   "deploy_consent.mystnodes.stop": "Знайдено том mysterium-data. Спочатку зупиніть старий вузол, навіть на іншому комп’ютері. Два вузли не можуть використовувати один ідентифікатор.",
-  "deploy_consent.mystnodes.go": "Старий вузол зупинено. Використати Docker",
-  "go.runtime.mystnodes.unreadable": "Перевірте, чи працює Docker і чи можна прочитати сховище ключів MystNodes у mysterium-data. Нічого не запущено.",
-  "go.runtime.mystnodes.conflict": "Перевірте том і зупиніть інші вузли MystNodes перед повторною спробою."
+  "deploy_consent.mystnodes.go": "Старий вузол зупинено. Використати Docker"
 }

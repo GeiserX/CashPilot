@@ -33,6 +33,8 @@
   "go.runtime.lock.running": "Een andere wijziging van {name} is nog bezig. Er is niets gewijzigd. Probeer het opnieuw als die klaar is",
   "go.runtime.lock.starting": "CashPilotClub Desktop is nog aan het starten. Probeer het zo opnieuw",
   "go.runtime.lock.waiting": "Wachten op een andere wijziging van {name}",
+  "go.runtime.mystnodes.conflict": "Controleer het volume en stop alle andere MystNodes-knooppunten voordat je het opnieuw probeert.",
+  "go.runtime.mystnodes.unreadable": "Controleer of Docker draait en de sleutelopslag van MystNodes in mysterium-data leesbaar is. Er is niets gestart.",
   "go.runtime.native.changeRunning": "Een andere wijziging van {name} is nog bezig. Er is niets gewijzigd en {name} kan starten wanneer die klaar is. Probeer het dan opnieuw.",
   "go.runtime.native.lockBroken": "CashPilotClub kan niet nagaan of iets anders {name} wijzigt, dus er is niets gewijzigd: {error}",
   "go.runtime.native.removeNotSaved": "{name} is gestopt en de bestanden zijn verwijderd, maar het staat nog in de lijst. Verwijder het opnieuw. {error}",

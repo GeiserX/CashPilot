@@ -2926,7 +2926,5 @@
   "services.noneKnown": "알려진 잔액이 없습니다.",
   "deploy_consent.mystnodes.title": "복원한 MystNodes ID를 Docker에서 사용할까요?",
   "deploy_consent.mystnodes.stop": "mysterium-data를 찾았습니다. 다른 컴퓨터에 있더라도 기존 노드를 먼저 중지하세요. 두 노드에서 같은 ID를 사용할 수 없습니다.",
-  "deploy_consent.mystnodes.go": "기존 노드를 중지했습니다. Docker 사용",
-  "go.runtime.mystnodes.unreadable": "Docker가 실행 중이고 mysterium-data의 MystNodes 키 저장소를 읽을 수 있는지 확인하세요. 아무것도 시작하지 않았습니다.",
-  "go.runtime.mystnodes.conflict": "볼륨을 확인하고 다른 MystNodes 노드를 중지한 뒤 다시 시도하세요."
+  "deploy_consent.mystnodes.go": "기존 노드를 중지했습니다. Docker 사용"
 }

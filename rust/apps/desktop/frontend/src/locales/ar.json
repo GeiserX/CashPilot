@@ -2926,7 +2926,5 @@
   "services.noneKnown": "لا يوجد رصيد معروف.",
   "deploy_consent.mystnodes.title": "هل تريد استخدام هوية MystNodes المستعادة في Docker؟",
   "deploy_consent.mystnodes.stop": "عُثر على mysterium-data. أوقف العقدة القديمة أولًا حتى لو كانت على جهاز آخر. يجب ألا تستخدم عقدتان الهوية نفسها أبدًا.",
-  "deploy_consent.mystnodes.go": "العقدة القديمة متوقفة. استخدم Docker",
-  "go.runtime.mystnodes.unreadable": "تأكد من أن Docker يعمل وأن مخزن مفاتيح MystNodes في mysterium-data قابل للقراءة. لم يبدأ تشغيل أي شيء.",
-  "go.runtime.mystnodes.conflict": "تحقق من وحدة التخزين وأوقف أي عقدة MystNodes أخرى قبل المحاولة مجددًا."
+  "deploy_consent.mystnodes.go": "العقدة القديمة متوقفة. استخدم Docker"
 }
