@@ -5839,6 +5839,62 @@
     "text": "Tải lên",
     "source": "55490a4bf3a8"
   },
+  "app.users.added": {
+    "text": "Đã thêm {name} với vai trò người xem.",
+    "source": "ec57200df108"
+  },
+  "app.users.change_role": {
+    "text": "Đổi vai trò",
+    "source": "a43a8d8cfd29"
+  },
+  "app.users.delete": {
+    "text": "Xóa người dùng",
+    "source": "58363fd94240"
+  },
+  "app.users.delete_ask": {
+    "text": "Xóa {name}? Họ bị đăng xuất ngay và không thể đăng nhập lại. Không thể hoàn tác thao tác này.",
+    "source": "4c4ed19f33f5"
+  },
+  "app.users.deleted": {
+    "text": "Đã xóa {name}.",
+    "source": "e67dcb74aa75"
+  },
+  "app.users.load_failed": {
+    "text": "Không thể tải danh sách người dùng: {error}",
+    "source": "5ffb744a91b8"
+  },
+  "app.users.owner_ask": {
+    "text": "Chủ sở hữu có thể làm mọi việc bạn làm được, kể cả quản lý người dùng và xem các bí mật đã lưu. Đặt {name} làm chủ sở hữu?",
+    "source": "45dc8026c31f"
+  },
+  "app.users.reset": {
+    "text": "Đặt lại mật khẩu",
+    "source": "e0edfeb3a71a"
+  },
+  "app.users.reset_do": {
+    "text": "Đặt mật khẩu mới",
+    "source": "6ee6d9db4278"
+  },
+  "app.users.reset_done": {
+    "text": "{name} đã có mật khẩu mới và bị đăng xuất ở mọi nơi.",
+    "source": "d9c8dd30098e"
+  },
+  "app.users.reset_hint": {
+    "text": "Chọn mật khẩu mới cho {name} và tự trao cho họ. Mọi phiên của tài khoản này sẽ kết thúc.",
+    "source": "de06503bae5f"
+  },
+  "app.users.role_changed": {
+    "text": "{name} hiện có vai trò {role} và phải đăng nhập lại.",
+    "source": "023163df7018"
+  },
+  "app.users.role_of": {
+    "text": "Vai trò của {name}",
+    "source": "f0aa045fa4c5"
+  },
+  "app.users.you": {
+    "text": "bạn",
+    "source": "bb0347a468d9"
+  },
   "app.vol.confirm": {
     "text": "Các volume này của {slug} trên {place} chứa dữ liệu không thể tạo lại: danh tính nút, ví hoặc bản khôi phục dở dang.\n\n{lines}\n\nXóa đúng những volume này? Không thể hoàn tác việc này.",
     "source": "855623417294"
@@ -14718,6 +14774,18 @@
   "settings.title": {
     "text": "Cài đặt - CashPilot Club",
     "source": "72479cc5b5d8"
+  },
+  "settings.users.add_hint": {
+    "text": "Người dùng mới bắt đầu với vai trò người xem. Hãy đổi vai trò trong danh sách sau khi thêm.",
+    "source": "4f6838bb098f"
+  },
+  "settings.users.sum": {
+    "text": "Người xem có thể xem, người chỉnh sửa còn có thể quản lý dịch vụ, và chủ sở hữu có thể làm mọi việc.",
+    "source": "020ba1e7edcb"
+  },
+  "settings.users.title": {
+    "text": "Người dùng",
+    "source": "6b0cc904d081"
   },
   "setup.back": {
     "text": "Quay lại",

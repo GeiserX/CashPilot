@@ -1034,71 +1034,69 @@ async fn data_retention_purges_other_tables_node_earnings_clears_alert_and_resto
     });
 }
 
-/// Q5: builds a real 3.x v22 SQLite database directly from `app/database.py` `_SCHEMA`
-/// (with `account_id`) via `python3`, opens it with `ServerStore::open` (upgrading it to v23),
-/// and runs `data_retention`, `record_alert`/`clear_alerts` dedupe, `save_earning`, and
-/// `record_node_figures` on it.
-///
-/// Ignored by default so the offline Rust tests need no Python; CI's Linux job runs it with
-/// `--ignored` after `setup-python` (`.github/workflows/rust.yml`).
+const EMPTY_V22: &str = include_str!("../../store-server/tests/fixtures/empty_v22.sql");
+
+fn assert_v22(conn: &Connection) {
+    let ver: i32 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(ver, 22, "3.x DB must start at v22 from app/database.py");
+    let has_account_id: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('earnings') WHERE name = 'account_id'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        has_account_id, 1,
+        "3.x v22 schema must include earnings.account_id"
+    );
+    let has_idx: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_earnings_platform_source_date'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        has_idx, 1,
+        "3.x v22 schema must name the unique index idx_earnings_platform_source_date"
+    );
+    let has_trigger: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'trigger' AND name = 'register_earning_account'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        has_trigger, 1,
+        "3.x v22 schema must include earning_accounts.migrate triggers"
+    );
+}
+
+#[test]
+#[should_panic(expected = "3.x v22 schema must include earning_accounts.migrate triggers")]
+fn rejects_incomplete_v22_before_the_upgrade_can_repair_it() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(EMPTY_V22).unwrap();
+    conn.execute_batch("DROP TRIGGER register_earning_account")
+        .unwrap();
+    assert_v22(&conn);
+}
+
+/// Upgrade the empty 3.x store before exercising retention, alerts and writes.
 #[tokio::test]
-#[ignore = "needs python3 to build the 3.x v22 database; run with --ignored (CI does on Linux)"]
 async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("cashpilot.db");
-
-    // Build the SQLite database directly from `app/database.py` `_SCHEMA` (v22) via python3.
-    let builder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../store-server/tests/fixtures/build_v22_schema_db.py");
-    let python = if cfg!(windows) { "python" } else { "python3" };
-    let status = std::process::Command::new(python)
-        .arg(&builder)
-        .arg(&db_path)
-        .status()
-        .expect("python3 must run build_v22_schema_db.py");
-    assert!(status.success(), "build_v22_schema_db.py failed: {status}");
-
     {
         let conn = Connection::open(&db_path).unwrap();
-        let ver: i32 = conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(ver, 22, "3.x DB must start at v22 from app/database.py");
-        let has_account_id: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM pragma_table_info('earnings') WHERE name = 'account_id'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            has_account_id, 1,
-            "3.x v22 schema must include earnings.account_id"
-        );
-        let has_idx: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master
-                 WHERE type = 'index' AND name = 'idx_earnings_platform_source_date'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            has_idx, 1,
-            "3.x v22 schema must name the unique index idx_earnings_platform_source_date"
-        );
-        let has_trigger: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master
-                 WHERE type = 'trigger' AND name = 'register_earning_account'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            has_trigger, 1,
-            "3.x v22 schema must include earning_accounts.migrate triggers"
-        );
+        conn.execute_batch(EMPTY_V22).unwrap();
+        assert_v22(&conn);
 
         let now_ts = Utc::now().timestamp();
         conn.execute(

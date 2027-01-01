@@ -844,6 +844,11 @@ jobs:
       - name: Bump Unraid and store templates to this release
         if: steps.main.outputs.deliver == 'true'
         run: |
+          # Retry the chart pin if main moved while the images were building.
+          if [ -f charts/cashpilot/Chart.yaml ]; then
+            python3 .github/scripts/release_pins.py chart "$TAG"
+            git add charts/cashpilot/Chart.yaml
+          fi
           if python3 .github/scripts/pin-unraid.py "$TAG"; then
             git add unraid/cashpilot.xml unraid/cashpilot-worker.xml unraid/cashpilot-socket-proxy.xml
           else

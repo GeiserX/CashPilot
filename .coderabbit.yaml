@@ -9,7 +9,8 @@ reviews:
   sequence_diagrams: false
   suggested_reviewers: false
   auto_review:
-    enabled: true
+    # Reviews are asked for with `@coderabbitai review`, so the open pull requests get them in order.
+    enabled: false
     drafts: false
     auto_pause_after_reviewed_commits: 0
     ignore_title_keywords:
