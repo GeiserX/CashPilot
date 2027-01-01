@@ -92,7 +92,9 @@ your 3.x data. Use that name in steps 4 and 5, on the server and on the workers.
    ```
 
    The answer starts with `Restored backup 'pre-4.1.0'`. If you keep the encryption key
-   outside `/data`, supply the same key.
+   outside `/data`, supply the same key. Run this command and the next one only with the 4.1
+   images. The 4.0 program leaves the worker's old pairing behind, and a later 4.1 may then
+   need you to pair it again.
 5. For each worker, run
 
    ```sh

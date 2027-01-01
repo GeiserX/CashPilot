@@ -491,8 +491,9 @@ fn take_snapshots(data_dir: &Path, lock: &MigrateLock) -> Result<BackupOutcome, 
     // when the user deleted it: a new one would hold 4.0 data under the wrong name. While 4.1 is
     // the last worker that ran here, a difference from the 4.0 seal is this version's own write.
     let owed_4_0 = if path_exists(&backups.join(PRE_4_0_BACKUP_NAME).join(MANIFEST_FILENAME))? {
-        let older_worker_ran = path_exists(&backups.join(RESTORED_STAMP_4_1_FILENAME))?
-            || !path_exists(&backups.join(PRE_4_1_BACKUP_NAME).join(MANIFEST_FILENAME))?;
+        // Not on the first start of 4.1: 4.0.x saved a new worker key without renewing its seal,
+        // so there the seal says nothing. `pre-4.1.0` below then holds the files as they are.
+        let older_worker_ran = path_exists(&backups.join(RESTORED_STAMP_4_1_FILENAME))?;
         restored
             || (older_worker_ran
                 && !seal_matches(data_dir, PRE_4_0_BACKUP_NAME, LIVE_SEAL_FILENAME)?)
