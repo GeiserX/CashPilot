@@ -2,7 +2,7 @@
 //! (periods and charts, `desktop-periods`) and E16 (pool holdings across
 //! address changes, `desktop-pools`) wired in.
 
-use crate::collect::{Owner, signed_in_to};
+use crate::collect::{KIND_EARLIER_VERSION, Owner, signed_in_to};
 use crate::{EarningsApp, fields, store};
 use cashpilot_desktop_app::DesktopApp;
 use cashpilot_earnings::{Day, Reading, Stream};
@@ -158,6 +158,7 @@ fn last_balance(
 impl EarningsApp {
     /// Return each platform's latest reading and update obsolete missing-key messages.
     /// For services without a reader and for those that ended, show the last successful balance if one exists.
+    /// The same holds for a missing-key message of an earlier version if no check here will replace it.
     /// A balance of another account than the one that is signed in is left out.
     pub fn latest_earnings(&self) -> Result<Vec<store::StoredEarnings>, String> {
         let locale = self.locale();
@@ -170,15 +171,22 @@ impl EarningsApp {
             let reader = crate::legacy_messages::has_reader(&record.platform)
                 && !self.discontinued(&record.platform);
             if !record.error.is_empty() && reader {
-                record.error = crate::legacy_messages::current_message(
+                let text = crate::legacy_messages::current_message(
                     &record.platform,
                     &record.error,
                     &locale,
                 );
-                out.push(record);
-                continue;
-            }
-            if reader {
+                if text == record.error {
+                    out.push(record);
+                    continue;
+                }
+                if self.will_read(&record.platform) {
+                    record.error = text;
+                    record.error_kind = KIND_EARLIER_VERSION.into();
+                    out.push(record);
+                    continue;
+                }
+            } else if reader {
                 // After a change of the account, the next read brings the balance of the new one.
                 let signed_in = signed_in_to(&self.app, &record.platform);
                 if signed_in.owner(&record.account_id) != Owner::Other {

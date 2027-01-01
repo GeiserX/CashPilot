@@ -1254,3 +1254,83 @@ async fn the_rows_and_the_total_are_of_the_same_readings() {
     assert_eq!(summary.breakdown[0].balance, 7.0);
     assert_eq!(summary.total, 7.0);
 }
+
+fn deploy(h: &Harness, slug: &str) {
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at) \
+                     VALUES(?1, 'c1', ?1, 'img', 'running', 'existing-docker', '', '')",
+                    [slug],
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap()
+        .unwrap();
+}
+
+fn join_a_server(h: &Harness, dir: &TempDir) {
+    let path = dir
+        .path()
+        .join(cashpilot_desktop_runtime::config::CONFIG_FILE);
+    let mut cfg: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    cfg["mode"] = "follower".into();
+    std::fs::write(&path, serde_json::to_vec(&cfg).unwrap()).unwrap();
+    h.desktop.reload_config().unwrap();
+}
+
+/// Desktop 2.x saved this error when a key of its own was missing. This version has the key. Its
+/// row says so only where the next check reads the balance here: with a login or a deployed
+/// service, and not on a computer that joined a server. Elsewhere the last good balance is shown.
+#[tokio::test]
+async fn an_error_of_the_earlier_version_is_shown_only_where_this_version_reads() {
+    for (slug, name, key, with_login) in [
+        ("earnfm", "Earn.fm", "EARNFM_SUPABASE_ANON_KEY", true),
+        ("earnfm", "Earn.fm", "EARNFM_SUPABASE_ANON_KEY", false),
+        ("repocket", "Repocket", "REPOCKET_FIREBASE_KEY", true),
+        ("repocket", "Repocket", "REPOCKET_FIREBASE_KEY", false),
+    ] {
+        let case = format!("{slug}, login {with_login}");
+        let old = format!("CASHPILOT_{key} must be configured to collect {name} earnings");
+        let text = format!(
+            "Your earlier version could not read {name} balances. This version can, and tries at the next check."
+        );
+        let dir = TempDir::new().unwrap();
+        let h = started(dir.path(), vec![svc(slug, name)], NOW_MS, &[], &[]);
+        h.collectors.answer(slug, Ok(Collected::default()));
+        let shown = || -> Vec<(f64, String, String)> {
+            let rows = h.earnings.latest_earnings().unwrap();
+            rows.into_iter()
+                .map(|r| (r.balance, r.error, r.error_kind))
+                .collect()
+        };
+        let row = |balance, error: &str, kind: &str| vec![(balance, error.into(), kind.into())];
+
+        seed(&h, &[(slug, "", 0.0, "USD", &old, TODAY)]);
+        assert_eq!(shown(), [], "{case}: no check would replace it");
+        seed(&h, &[(slug, "", 3.5, "USD", "", YESTERDAY)]);
+        seed(&h, &[(slug, "", 0.0, "USD", &old, TODAY)]);
+        assert_eq!(shown(), row(3.5, "", ""), "{case}: the last good balance");
+
+        if with_login {
+            let prefix = slug.to_uppercase();
+            let (email, password) = (format!("{prefix}_EMAIL"), format!("{prefix}_PASSWORD"));
+            login(&h, slug, &[(&email, A), (&password, "invented")]);
+        } else {
+            deploy(&h, slug);
+        }
+        let reads = row(0.0, &text, "earlier_version");
+        assert_eq!(shown(), reads, "{case}: the next check reads it");
+
+        join_a_server(&h, &dir);
+        assert_eq!(shown(), row(3.5, "", ""), "{case}: the server reads it");
+
+        // An error of this version keeps its own text.
+        let later = "2026-11-02T11:00:00Z";
+        seed(&h, &[(slug, "", 0.0, "USD", "401", later)]);
+        assert_eq!(shown(), row(0.0, "401", ""), "{case}");
+    }
+}

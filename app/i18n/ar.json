@@ -1891,6 +1891,10 @@
     "text": "لم ينتهِ هذا الخادم بعد من الانضمام إلى أسطولك، لذا ليس لديه مفتاح مؤكَّد بعد. انتظر نبضته التالية ثم أعد المحاولة.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "لا يزال هذا العامل قيد بدء التشغيل ولا يستطيع الوصول إلى Docker بعد، لذا لم يُنشر أي شيء. أعد المحاولة بعد دقيقة.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "هذا العامل أقدم من أن ينشر خدمة عبر بروكسي، أو ليس لديه مقبس Docker. حدّثه أولًا.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "قديم",
-    "source": "c759f42e4568"
+    "text": "يتوفر تحديث",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "النسخة عبر بروكسي متوقفة",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "دفعة {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "لم يجرِ التحقق من الحد الأدنى للسحب لدى هذا المزوّد، لذا لا يمكن معرفة ما إذا كان بإمكانك السحب. راجع لوحة تحكم المزوّد نفسه.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "يتبقى {amount} للوصول إلى الحد الأدنى.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "الذاكرة",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "لم يقدّم Docker أي قراءة لحركة المرور عندما كانت هذه الحاوية لا تعمل أو لا تستجيب، لذا توجد فجوات في خط الشبكة الخاص بها.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "لا يشمل خط الشبكة {names} في أوقات عدم التشغيل أو عدم الاستجابة، لذا يمثّل خط الشبكة حدًا أدنى.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "فشل آخر تحديث",
@@ -9759,6 +9775,10 @@
     "text": "لم يُزِل Docker {n, plural, =1 {حاوية المسبار هذه} zero {حاويات المسبار هذه} one {حاوية المسبار هذه} two {حاويتَي المسبار هاتين} few {حاويات المسبار هذه} many {حاويات المسبار هذه} other {حاويات المسبار هذه}}، لذا {n, plural, =1 {ما زالت} zero {ما زالت} one {ما زالت} two {ما زالتا} few {ما زالت} many {ما زالت} other {ما زالت}} على المضيف: {list}. {n, plural, =1 {أزلها} zero {أزلها} one {أزلها} two {أزلهما} few {أزلها} many {أزلها} other {أزلها}} بالأمر <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "لم يُختبر: ليس لدى تطبيق الربح IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "العقدة",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "القياسية (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "لا يزال قيد بدء التشغيل",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "طبقات الأمان",

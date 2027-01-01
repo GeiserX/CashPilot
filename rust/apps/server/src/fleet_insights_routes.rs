@@ -636,6 +636,21 @@ struct UsageAgg {
     traffic_lost: i64,
 }
 
+/// The containers a worker last reported on a network of their own. Docker counts the traffic
+/// of these while they run, so one with no counters was down, or restarting, when it was read.
+fn on_their_own_network(containers_json: &str) -> Vec<String> {
+    let containers: Vec<Value> = serde_json::from_str(containers_json).unwrap_or_default();
+    containers
+        .iter()
+        .filter(|c| {
+            c["network"]
+                .as_str()
+                .is_some_and(|n| !matches!(n, "" | "host" | "none") && !n.starts_with("container:"))
+        })
+        .filter_map(|c| c["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
 /// Port of `app/main.py:api_usage` (`GET /api/usage`).
 async fn get_usage(
     State(state): State<InsightsState>,
@@ -662,9 +677,15 @@ async fn get_usage(
         return crate::s6a_support::internal_error();
     };
     let mut workers: BTreeMap<i64, (String, String)> = BTreeMap::new();
+    let mut own_network: BTreeSet<(i64, String)> = BTreeSet::new();
     for w in workers_all {
         let info = crate::placement::decode_info_lossy(Some(&w.system_info_json));
         if !is_phone_system_info(Some(&info)) {
+            own_network.extend(
+                on_their_own_network(&w.containers_json)
+                    .into_iter()
+                    .map(|name| (w.id, name)),
+            );
             workers.insert(w.id, (w.name, w.status));
         }
     }
@@ -740,6 +761,7 @@ async fn get_usage(
                             "name": cname,
                             "slug": slug,
                             "no_counters": no_c,
+                            "not_running": *no_c && own_network.contains(&(*wid, cname.clone())),
                             "service": service_name,
                         })
                     })

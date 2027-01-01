@@ -874,3 +874,42 @@ async fn usage_baselines_are_isolated_per_worker_and_accept_boolean_counters() {
         "boolean counters must store (1, 0) baseline in usage_counters: {counters:?}"
     );
 }
+
+/// A service in a restart loop has no address when it is read, so Docker gives no counters.
+/// Only the container that is on the host network may be called that.
+#[tokio::test]
+async fn a_restarting_container_is_not_reported_on_the_host_network() {
+    let (_dir, store) = test_store();
+    let now = Utc.with_ymd_and_hms(2026, 12, 20, 10, 0, 0).unwrap();
+    let container = |name: &str, network: Option<&str>| {
+        json!({
+            "slug": "honeygain", "name": name, "container_id": name, "status": "running",
+            "cpu_percent": 1.0, "memory_mb": 10.0, "net_rx_bytes": null, "net_tx_bytes": null,
+            "network": network,
+        })
+    };
+    let (st, body) = send_heartbeat(
+        &store,
+        now,
+        json!({
+            "name": "box-a", "client_id": "cid-a",
+            "system_info": {"os": "linux", "containers_listed": true},
+            "containers": [
+                container("looping", Some("cashpilot-isolated")),
+                container("on-host", Some("host")),
+                container("in-tunnel", Some("container:abc")),
+                container("old-worker", None),
+            ],
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let (st, usage) = get_usage(&store, now, 1).await;
+    assert_eq!(st, StatusCode::OK, "{usage}");
+    let listed = usage["servers"][0]["containers"].as_array().unwrap();
+    assert_eq!(listed.len(), 4, "{usage}");
+    for c in listed {
+        assert_eq!(c["no_counters"], true, "{c}");
+        assert_eq!(c["not_running"], c["name"] == "looping", "{c}");
+    }
+}

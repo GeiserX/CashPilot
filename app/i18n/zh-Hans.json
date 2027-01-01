@@ -1891,6 +1891,10 @@
     "text": "此服务器尚未完成加入机群，因此还没有已确认的密钥。请等待它的下一次心跳后重试。",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "此工作节点仍在启动，尚无法连接 Docker，因此未部署任何内容。请一分钟后重试。",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "此工作节点版本太旧，无法通过代理部署服务，或者它没有 Docker 套接字。请先更新它。",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "已过时",
-    "source": "c759f42e4568"
+    "text": "有可用更新",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "代理副本故障",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "{name} 付款",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "此提供商的最低付款额尚未核实，因此这里无法判断您能否提现。请查看提供商自己的仪表板。",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "还差 {amount} 达到最低付款额。",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "内存",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "此容器未运行或无响应时，Docker 没有提供流量读数，因此其网络曲线有空缺。",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "网络数据未包含 {names} 未运行或无响应的时段，因此网络曲线只是最小值。",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "上次刷新失败",
@@ -9759,6 +9775,10 @@
     "text": "Docker 未能移除{n, plural, =1 {这个探测容器} other {这些探测容器}}，因此{n, plural, =1 {它} other {它们}}仍留在主机上：{list}。请用 <code>docker rm -fv {names}</code> 移除{n, plural, =1 {它} other {它们}}。",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "未测试：收益应用没有 IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "节点",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "标准（runc）",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "仍在启动",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "安全层",

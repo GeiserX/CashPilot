@@ -124,7 +124,7 @@ fn legacy_missing_key(platform: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// Replace exact saved missing-setting messages for Earn.fm and Repocket
-/// with the current localized explanation that the reader is unavailable.
+/// with the localized explanation that this version can read the balance.
 /// Any other error text is returned unchanged.
 pub fn current_message(platform: &str, saved: &str, locale: &str) -> String {
     let Some((setting, provider)) = legacy_missing_key(platform) else {
@@ -137,7 +137,7 @@ pub fn current_message(platform: &str, saved: &str, locale: &str) -> String {
         if saved == rendered {
             return cashpilot_desktop_app::i18n::t(
                 locale,
-                "go.collectors.readerUnavailable",
+                "go.collectors.earlierVersionCouldNotRead",
                 &[("provider", provider)],
             );
         }

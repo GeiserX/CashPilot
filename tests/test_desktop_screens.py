@@ -439,7 +439,7 @@ def test_the_link_table_covers_every_fixed_link_of_rust():
     exact, ours = (
         re.findall(r'"(https?://[^"]+)"', part) for part in re.findall(r"&\[&str\] = &\[(.*?)\];", source, re.S)
     )
-    assert len(exact) == 7 and len(ours) == 2
+    assert len(exact) == 8 and len(ours) == 3
     assert set(exact) <= set(table["opens"])
     assert all(any(link.startswith(start) and link != start for link in table["opens"]) for start in ours)
 

@@ -258,7 +258,17 @@ Var HelperOff
 # failed or took too long.
 !macro StopInstalledCopies
     !insertmacro StopTimeLeft 30000
-    !insertmacro PowerShell $R8 "foreach ($$look in 0, 1) { $$r = 0; foreach ($$c in [Diagnostics.Process]::GetProcessesByName([IO.Path]::GetFileNameWithoutExtension($$p))) { $$f = ''; try { $$f = $$c.MainModule.FileName } catch { }; if ($$f -ieq $$p) { $$r = 3; if ($$look -eq 0) { try { $$c.Kill(); [void]$$c.WaitForExit(10000) } catch { } } } elseif (-not $$f -and $$r -eq 0) { $$r = 4 } } }; exit $$r"
+    # The task may already be stopping the helper. Give it a second even if its path is gone
+    # or Kill throws. Only a successful Kill gets the full ten seconds.
+    !insertmacro PowerShell $R8 "foreach ($$look in 0, 1) { $$r = 0; foreach ($$c in [Diagnostics.Process]::GetProcessesByName([IO.Path]::GetFileNameWithoutExtension($$p))) { $$f = ''; try { $$f = $$c.MainModule.FileName } catch { }; if ($$look -eq 0) { $$ms = 1000; if ($$f -ieq $$p) { try { $$c.Kill(); $$ms = 10000 } catch { } } elseif ($$f) { continue }; try { [void]$$c.WaitForExit($$ms) } catch { } } elseif ($$f -ieq $$p) { $$r = 3 } elseif (-not $$f -and $$r -eq 0) { $$r = 4 } } }; exit $$r"
+    # A silent run has no details window. Let installer_check.ps1 read this step's own result.
+    ReadEnvStr $1 CPD_SETUP_CHECK_STOP
+    ${If} $1 == 1
+        System::Call 'Kernel32::GetCurrentProcessId() i.r1'
+        FileOpen $2 "$TEMP\cashpilot-stop-$1.txt" w
+        FileWrite $2 "$0"
+        FileClose $2
+    ${EndIf}
 !macroend
 
 # Puts "free" into $4 when a file can be replaced and removed. Windows opens the file of a running
@@ -340,6 +350,21 @@ Var HelperOff
         ${EndIf}
         Sleep 500
     ${Next}
+!macroend
+
+# A scanner can still hold the old file. Once the upgrade or removal is complete, a file
+# that stays until the next setup does not change the result.
+!macro DeleteKept NAME
+    ${For} $3 1 4
+        ClearErrors
+        Delete "$INSTDIR\${NAME}.${KEPT}"
+        ${IfNot} ${Errors}
+        ${OrIf} $3 == 4
+            ${ExitFor}
+        ${EndIf}
+        Sleep 500
+    ${Next}
+    ClearErrors
 !macroend
 
 # A setup that was interrupted left its files here. What it had not installed yet goes, and a file
@@ -606,8 +631,8 @@ Section
     ${EndIf}
 
     # From here on the new version is installed.
-    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.${KEPT}"
-    Delete "$INSTDIR\uninstall.exe.${KEPT}"
+    !insertmacro DeleteKept "${PRODUCT_EXECUTABLE}"
+    !insertmacro DeleteKept "uninstall.exe"
     ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
     IntFmt $0 "0x%08X" $0
     WriteRegDWORD ${UNINST_ROOT} "${UNINST_KEY}" "EstimatedSize" "$0"
@@ -766,8 +791,8 @@ Section "uninstall"
     # nothing.
     !insertmacro WithHelperTask 10000 "$$f.DeleteTask('Helper', 0)"
     # What an interrupted setup kept.
-    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.${KEPT}"
-    Delete "$INSTDIR\uninstall.exe.${KEPT}"
+    !insertmacro DeleteKept "${PRODUCT_EXECUTABLE}"
+    !insertmacro DeleteKept "uninstall.exe"
 
     Delete "$SMPROGRAMS\${DISPLAY_NAME}.lnk"
     Delete "$DESKTOP\${DISPLAY_NAME}.lnk"

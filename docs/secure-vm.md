@@ -157,16 +157,16 @@ namespace that decides where a packet can go: links, addresses, routing rules,
 routes, sysctls and the whole ruleset. All of it must match what it recorded
 when it wrote the fence, exactly.
 
-- On any drift it takes the guest's link down at once, writes the fence again,
-  reads it back, and brings the link up only on an exact match. If the link
-  does not go down, the guard stops the guest.
+- When it finds drift, it tries to take the guest's link down, writes the fence
+  again, reads it back, and brings the link up only on an exact match. If the
+  link does not go down, the guard tries to stop the guest.
 - At boot the link starts down. The guard brings it up only after the fence
   reads back as written: the rules it wrote and no other rule in any table.
-- When the host's addresses or your public IP change, the guard cuts the link,
-  writes the new fence and reconnects. This takes well under a second.
+- When the guard sees that the host's addresses or your public IP changed, it
+  writes the new fence and connects the guest again.
 - The guard looks up your public IP every 2 minutes. If every lookup fails, the
-  guest stays cut off until one works. The address may have changed, and the
-  fence cannot drop an address it does not know. At boot the guest still
+  guard does not connect the guest until one works. The address may have
+  changed, and the fence cannot drop an address it does not know. At boot the guest still
   starts, cut off, and the guard connects it once a lookup works.
 - If the host's forwarding, NAT or worker-port rules cannot be put back, the
   guard reports the fence as failed. The guest is then offline, but still

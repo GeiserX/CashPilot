@@ -8,13 +8,15 @@ import shutil
 import stat
 import subprocess
 import textwrap
-from datetime import date
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKUP_RESTORE_DOC = REPO_ROOT / "docs" / "backup-restore.md"
+UPGRADING_DOC = REPO_ROOT / "UPGRADING.md"
+FIRST = "20261111-031500"
+SECOND = "20261111-031501"
 
 
 def extract_ui_backup_block() -> str:
@@ -22,7 +24,7 @@ def extract_ui_backup_block() -> str:
     text = BACKUP_RESTORE_DOC.read_text(encoding="utf-8")
     matches = re.findall(r"```bash\n(.*?)```", text, flags=re.DOTALL)
     for block in matches:
-        if 'OUT="cashpilot-backup-$(date +%Y%m%d)"' in block:
+        if 'OUT="cashpilot-backup-$(date +%Y%m%d-%H%M%S)"' in block:
             return block
     raise AssertionError("UI backup bash block not found in docs/backup-restore.md")
 
@@ -112,7 +114,17 @@ def _make_fake_docker(bin_dir: Path) -> Path:
         encoding="utf-8",
     )
     script.chmod(0o755)
+    _make_fake_date(bin_dir)
     return script
+
+
+def _make_fake_date(bin_dir: Path) -> None:
+    """A stand-in `date`, so that a test decides whether two runs share a second."""
+    script = bin_dir / "date"
+    script.write_text(
+        f'#!/bin/sh\n[ "$*" = "+%Y%m%d-%H%M%S" ] || exit 99\necho "${{FAKE_STAMP:-{FIRST}}}"\n', encoding="utf-8"
+    )
+    script.chmod(0o755)
 
 
 def _run_block(
@@ -184,7 +196,7 @@ def test_ui_backup_leaves_a_restore_alone(tmp_path: Path, shell: str, image: str
 
 
 @pytest.mark.parametrize("shell", _shells())
-def test_first_run_and_same_day_replacement(tmp_path: Path, shell: str) -> None:
+def test_second_backup_of_the_day_keeps_the_first(tmp_path: Path, shell: str) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _make_fake_docker(bin_dir)
@@ -192,7 +204,7 @@ def test_first_run_and_same_day_replacement(tmp_path: Path, shell: str) -> None:
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     log_file = tmp_path / "docker.log"
-    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+    out_dir = work_dir / f"cashpilot-backup-{FIRST}"
 
     # First run: installs $OUT with all files and 0600 permissions.
     _seed_container_data(data_dir, tag="v1")
@@ -218,15 +230,77 @@ def test_first_run_and_same_day_replacement(tmp_path: Path, shell: str) -> None:
     assert "mkdir /data/.restore.lock" in log_lines[1]
     assert "rmdir /data/.restore.lock" in log_lines[-1]
 
-    # Second run the same day: replaces $OUT with new files.
+    # Second run the same day: a new folder, and the first one stays as it was.
     _seed_container_data(data_dir, tag="v2")
-    res2 = _run_block(shell, work_dir, bin_dir, data_dir, log_file)
+    res2 = _run_block(shell, work_dir, bin_dir, data_dir, log_file, {"FAKE_STAMP": SECOND})
     assert res2.returncode == 0, f"stdout={res2.stdout}\nstderr={res2.stderr}"
-    assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-v2"
-    assert (out_dir / ".fernet_key").read_text(encoding="utf-8") == "fernet-v2"
-    assert (out_dir / ".secret_key").read_text(encoding="utf-8") == "secret-v2"
-    assert (out_dir / ".identity_key").read_text(encoding="utf-8") == "identity-v2"
-    assert (out_dir / "cashpilot.db-wal").read_text(encoding="utf-8") == "wal-v2"
+    assert sorted(p.name for p in work_dir.iterdir()) == [f"cashpilot-backup-{FIRST}", f"cashpilot-backup-{SECOND}"]
+    assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-v1"
+    assert (out_dir / ".fernet_key").read_text(encoding="utf-8") == "fernet-v1"
+    assert (work_dir / f"cashpilot-backup-{SECOND}" / "cashpilot.db").read_text(encoding="utf-8") == "db-v2"
+
+
+@pytest.mark.parametrize("shell", _shells())
+@pytest.mark.parametrize("suffix", ["", ".part"])
+def test_backup_stops_when_the_folder_exists(tmp_path: Path, shell: str, suffix: str) -> None:
+    """It says so, leaves that folder alone and never calls Docker."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    data_dir = tmp_path / "container_data"
+    _seed_container_data(data_dir, tag="new")
+    work_dir = tmp_path / "work"
+    taken = work_dir / f"cashpilot-backup-{FIRST}{suffix}"
+    taken.mkdir(parents=True)
+    (taken / "cashpilot.db").write_text("db-old", encoding="utf-8")
+    log_file = tmp_path / "docker.log"
+
+    res = _run_block(shell, work_dir, bin_dir, data_dir, log_file)
+    assert res.returncode != 0
+    assert "already exists. Nothing was changed." in res.stderr
+    assert [p.name for p in work_dir.iterdir()] == [taken.name]
+    assert (taken / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
+    assert not log_file.exists()
+
+
+def _settings_block(page: Path) -> str:
+    blocks = re.findall(r"^ *```(?:bash|sh)\n(.*?)^ *```$", page.read_text(encoding="utf-8"), re.M | re.S)
+    (block,) = [b for b in blocks if "cashpilot-settings-" in b]
+    return textwrap.dedent(block)
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_settings_copy_is_private_and_keeps_the_earlier_one(tmp_path: Path, shell: str) -> None:
+    block = _settings_block(BACKUP_RESTORE_DOC)
+    assert block == _settings_block(UPGRADING_DOC)
+    _make_fake_date(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    install = tmp_path / "install"
+    install.mkdir()
+
+    def run(stamp: str) -> subprocess.CompletedProcess[str]:
+        return _run_block(shell, install, tmp_path, tmp_path, tmp_path, {"HOME": str(home), "FAKE_STAMP": stamp}, block)
+
+    res = run(FIRST)
+    assert res.returncode != 0
+    assert "No Compose file here" in res.stderr
+    assert not list(home.iterdir())
+
+    (install / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+    (install / ".env").write_text("KEY=1\n", encoding="utf-8")
+    (install / ".env").chmod(0o644)
+    assert run(FIRST).returncode == 0
+    first = home / f"cashpilot-settings-{FIRST}"
+    assert sorted(p.name for p in first.iterdir()) == [".env", "docker-compose.yml"]
+    assert stat.S_IMODE(first.stat().st_mode) == 0o700
+    assert {stat.S_IMODE(p.stat().st_mode) for p in first.iterdir()} == {0o600}
+
+    (install / ".env").write_text("KEY=2\n", encoding="utf-8")
+    assert run(FIRST).returncode != 0
+    assert run(SECOND).returncode == 0
+    assert (first / ".env").read_text(encoding="utf-8") == "KEY=1\n"
+    assert (home / f"cashpilot-settings-{SECOND}" / ".env").read_text(encoding="utf-8") == "KEY=2\n"
 
 
 @pytest.mark.parametrize("shell", _shells())
@@ -239,7 +313,7 @@ def test_optional_file_absent_succeeds(tmp_path: Path, shell: str, missing: str)
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     log_file = tmp_path / "docker.log"
-    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+    out_dir = work_dir / f"cashpilot-backup-{FIRST}"
 
     _seed_container_data(
         data_dir,
@@ -267,7 +341,7 @@ def test_copy_error_keeps_old_backup_and_always_restarts_ui(tmp_path: Path, shel
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     log_file = tmp_path / "docker.log"
-    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+    out_dir = work_dir / f"cashpilot-backup-{FIRST}"
 
     # Establish an older good backup.
     _seed_container_data(data_dir, tag="old")
@@ -283,7 +357,7 @@ def test_copy_error_keeps_old_backup_and_always_restarts_ui(tmp_path: Path, shel
         bin_dir,
         data_dir,
         log_file,
-        extra_env={"FAKE_DOCKER_FAIL_FILE": failing_file},
+        extra_env={"FAKE_DOCKER_FAIL_FILE": failing_file, "FAKE_STAMP": SECOND},
     )
     assert res_fail.returncode != 0, f"expected failure for {failing_file}, got 0"
     assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
@@ -305,7 +379,7 @@ def test_docker_stop_failure_keeps_old_backup(tmp_path: Path, shell: str) -> Non
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     log_file = tmp_path / "docker.log"
-    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+    out_dir = work_dir / f"cashpilot-backup-{FIRST}"
 
     _seed_container_data(data_dir, tag="old")
     assert _run_block(shell, work_dir, bin_dir, data_dir, log_file).returncode == 0
@@ -317,7 +391,7 @@ def test_docker_stop_failure_keeps_old_backup(tmp_path: Path, shell: str) -> Non
         bin_dir,
         data_dir,
         log_file,
-        extra_env={"FAKE_DOCKER_FAIL_STOP": "1"},
+        extra_env={"FAKE_DOCKER_FAIL_STOP": "1", "FAKE_STAMP": SECOND},
     )
     assert res.returncode != 0
     assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-old"
@@ -332,7 +406,7 @@ def test_docker_start_failure_returns_nonzero_but_keeps_complete_backup(tmp_path
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     log_file = tmp_path / "docker.log"
-    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+    out_dir = work_dir / f"cashpilot-backup-{FIRST}"
 
     _seed_container_data(data_dir, tag="complete")
     res = _run_block(
@@ -385,7 +459,7 @@ def test_lost_docker_connection_is_not_treated_as_missing_file(tmp_path: Path, s
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     log_file = tmp_path / "docker.log"
-    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+    out_dir = work_dir / f"cashpilot-backup-{FIRST}"
 
     _seed_container_data(data_dir, tag="old")
     assert _run_block(shell, work_dir, bin_dir, data_dir, log_file).returncode == 0
@@ -406,6 +480,7 @@ def test_lost_docker_connection_is_not_treated_as_missing_file(tmp_path: Path, s
         extra_env={
             "FAKE_DOCKER_FAIL_FILE": optional_file,
             "FAKE_DOCKER_FAIL_MSG": conn_err,
+            "FAKE_STAMP": SECOND,
         },
     )
     assert res.returncode != 0, f"expected failure on connection error for {optional_file}"
@@ -499,7 +574,7 @@ def test_interrupted_docker_stop_waits_and_restarts_container(
     work_dir = tmp_path / "work"
     work_dir.mkdir()
     log_file = tmp_path / "docker.log"
-    out_dir = work_dir / f"cashpilot-backup-{date.today().strftime('%Y%m%d')}"
+    out_dir = work_dir / f"cashpilot-backup-{FIRST}"
     if kind == "ui":
         out_dir.mkdir()
         (out_dir / "cashpilot.db").write_text("db-old", encoding="utf-8")

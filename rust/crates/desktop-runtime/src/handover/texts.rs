@@ -757,6 +757,28 @@ mod tests {
         }
     }
 
+    /// The note also shows when background earning is off. Then services stop with the window,
+    /// so it says what is missing and where backups are, and nothing about running services.
+    #[test]
+    fn what_comes_back_later_promises_no_running_services() {
+        for (language, _) in cashpilot_i18n::LANGUAGES {
+            LANGUAGE.set(language);
+            let text = what_comes_back_later();
+            let sentences = format!("{text} ")
+                .replace(['。', '।'], ". ")
+                .matches(". ")
+                .count();
+            // Thai writes no full stops.
+            assert_eq!(sentences, if language == "th" { 0 } else { 2 }, "{text}");
+        }
+        // "running" and "keep working".
+        for (language, claim) in [("en", "running"), ("th", "ทำงานต่อไป")] {
+            LANGUAGE.set(language);
+            let text = what_comes_back_later();
+            assert!(!text.contains(claim), "{text}");
+        }
+    }
+
     #[test]
     fn a_refusal_is_in_the_language_of_the_user_and_its_cause_is_not() {
         let app = tempfile::tempdir().unwrap();

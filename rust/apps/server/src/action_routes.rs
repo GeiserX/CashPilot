@@ -2673,6 +2673,9 @@ async fn deploy_locked(
         }
     }
 
+    if let Some(refusal) = worker.as_ref().and_then(|w| w.starting_refusal(locale)) {
+        return refusal.into_response();
+    }
     let worker_features = worker
         .as_ref()
         .map(WorkerRecord::features)
