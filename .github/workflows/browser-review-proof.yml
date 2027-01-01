@@ -1,0 +1,108 @@
+name: Browser review proof
+
+# Never merge. Only for the branch that proves the fixes of the browser review.
+on:
+  push:
+    branches: ["rust/ci-browser-review-**"]
+
+concurrency:
+  group: browser-review-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  red-and-green:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The code before each fix comes from the older commits.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Every new test passes with its fix and fails without it
+        run: .github/scripts/prove-browser-review.sh
+
+  store-and-wait-budget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: rust
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Snapshots before 4.1 and the way back
+        run: |
+          cargo test --locked --no-fail-fast -p cashpilot-store-server --test upgrade_4_1
+          cargo test --locked --no-fail-fast -p cashpilot-store-worker --test rollback_4_1
+      - name: The shared wait of a start, 20 times alone (CashPilot-1qf5)
+        if: ${{ !cancelled() }}
+        run: |
+          name=gated_start_shares_one_wait_budget_across_service_and_gated_locks
+          cargo test --locked --no-run -p cashpilot-worker --test worker_lan_fence_regressions
+          passed=0
+          for n in $(seq 20); do
+            if cargo test --locked -p cashpilot-worker --test worker_lan_fence_regressions -- --exact "$name" > "$RUNNER_TEMP/$n.log" 2>&1 \
+              && grep -q '^test result: ok\. 1 passed;' "$RUNNER_TEMP/$n.log"; then
+              passed=$((passed + 1))
+            else
+              echo "::error::run $n failed"; cat "$RUNNER_TEMP/$n.log"
+            fi
+          done
+          echo "$passed of 20 passed"
+          [ "$passed" = 20 ]
+
+  live-chrome:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: amd64, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, arch: arm64, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      IMAGE: local/cashpilot-browser-chrome:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same steps as the job browser-image in test.yml, which only pull requests run.
+      - name: Build the image from this commit
+        run: |
+          set -euo pipefail
+          rustup target add "$TARGET"
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-viewer-frames --bin cashpilot-vnc-stdio --target "$TARGET"
+          install -D -m 0755 "rust/target/$TARGET/release/cashpilot-vnc-stdio" "rust/packaging/docker/bin/$ARCH/cashpilot-vnc-stdio"
+          chrome=$(rust/packaging/docker/browser/chrome-version.sh)
+          args=(--build-arg CASHPILOT_VERSION=0.0.0-ci)
+          while IFS= read -r arg; do args+=(--build-arg "$arg"); done <<< "$chrome"
+          docker build "${args[@]}" --file rust/packaging/docker/browser/Dockerfile --tag "$IMAGE" rust/packaging/docker
+          cargo build --manifest-path rust/Cargo.toml --locked -p cashpilot-browser-runtime --example create_body
+      - name: Chrome runs with /tmp mounted noexec
+        id: noexec
+        run: |
+          set -euo pipefail
+          rust/target/debug/examples/create_body "$IMAGE" some-network https://example.com/ \
+            | jq -e '.HostConfig.Tmpfs["/tmp"] | split(",") | index("noexec") != null'
+          rust/packaging/docker/browser/live-check.sh "$IMAGE" rust/target/debug/examples/create_body
+      # Tells a fault of noexec from any other one. The job stays red.
+      - name: Without noexec, only when the check above failed
+        if: ${{ failure() && steps.noexec.conclusion == 'failure' }}
+        run: |
+          set -euo pipefail
+          sed -i 's|("/tmp", "rw,noexec,|("/tmp", "rw,|' rust/crates/browser-runtime/src/lib.rs
+          git diff --stat
+          cargo build --manifest-path rust/Cargo.toml --locked -p cashpilot-browser-runtime --example create_body
+          rust/packaging/docker/browser/live-check.sh "$IMAGE" rust/target/debug/examples/create_body
