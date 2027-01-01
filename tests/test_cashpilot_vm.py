@@ -13219,7 +13219,10 @@ echo "at the end: $(cat "$T/tap") raise=$(cat "$T/raise-rc") $(grep -o '"state":
 
 @needs_flock
 def test_a_pass_that_starts_after_a_cut_raises_the_link():
-    body = _RAISE_AND_CUT + r"""CASE=none; guest_in_ns() { :; }; ( guest_cut_now "the cut" ); ( raiser ); cat "$T/tap" "$T/raise-rc" """
+    body = (
+        _RAISE_AND_CUT
+        + r"""CASE=none; guest_in_ns() { :; }; ( guest_cut_now "the cut" ); ( raiser ); cat "$T/tap" "$T/raise-rc" """
+    )
     assert _ok(_desktop(body)).split() == ["up", "0"]
 
 
