@@ -425,6 +425,12 @@ impl Shipped {
         let english = Overlay::from_bytes("en", None);
         let mut links = BTreeSet::new();
         for service in catalog.visible() {
+            let terms = service.data()["terms"]["url"].as_str();
+            links.extend(
+                terms
+                    .filter(|url| url.starts_with("https://"))
+                    .map(str::to_owned),
+            );
             match view(service, &english, "", "") {
                 Ok(view) => links.extend(view.links().map(str::to_owned)),
                 Err(e) => skipped.push((service.path().to_owned(), e)),

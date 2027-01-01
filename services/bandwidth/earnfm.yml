@@ -23,7 +23,7 @@ referral:
 terms:
   url: "https://earn.fm/en/terms"
   checked: "2026-12-31"
-  vm: allowed
+  vm: unstated
 
 docker:
   image: earnfm/earnfm-client:latest@sha256:9c125237983539f2e7b898be9d7c2432735b08a41e74149f8310a0c6973a75bd

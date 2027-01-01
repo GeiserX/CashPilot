@@ -56,12 +56,13 @@ referral:
 # The provider's own terms, read by a person. vm is the VM verdict:
 #   refused    the terms ban virtual machines or virtualisation (quote it)
 #   ambiguous  the wording could mean either (quote it, and raise it in the PR)
-#   allowed    no such ban. A residential-IP rule or "no servers, VPNs or
-#              proxies" is NOT a VM ban.
+#   unstated   the terms do not say whether ours may run in one (quote the clause that
+#              covers the way we run it, when there is one)
+#   allowed    a clause names virtual machines and allows them (quote it)
 terms:
   url: "https://{todo}.example/terms"
   checked: "{today}"
-  vm: allowed
+  vm: unstated
   # vm_quote: "the clause, word for word"
 
 docker:

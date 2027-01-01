@@ -3,7 +3,9 @@
 
 use crate::Desktop;
 use cashpilot_desktop_app::i18n::say;
-use cashpilot_desktop_app::securevm::{LINUX_VM_SLUGS, VmDeploy, linux_vm_refusal};
+use cashpilot_desktop_app::securevm::{
+    LINUX_VM_SLUGS, SecureVmTerms, VmDeploy, linux_vm_refusal, linux_vm_terms,
+};
 use cashpilot_desktop_fleet::catalog_spec::{
     LeadServiceMeta, SpecInput, build_deploy_spec, deploy_timeout, device_name,
 };
@@ -22,6 +24,8 @@ pub struct VmEarner {
     pub name: String,
     /// The app deployed it on this computer.
     pub here: bool,
+    /// What the user has to know before the start, when the terms do not mention virtual machines.
+    pub terms: Option<SecureVmTerms>,
 }
 
 impl Desktop {
@@ -32,10 +36,13 @@ impl Desktop {
         let all = catalog.visible();
         let all = all.filter(|s| LINUX_VM_SLUGS.contains(&s.slug()));
         let mut all: Vec<VmEarner> = all
-            .map(|s| VmEarner {
-                slug: s.slug().to_owned(),
-                name: s.data()["name"].as_str().unwrap_or(s.slug()).to_owned(),
-                here: here.contains(s.slug()),
+            .filter_map(|s| {
+                Some(VmEarner {
+                    terms: linux_vm_terms(s.slug(), &s.data()["terms"])?,
+                    slug: s.slug().to_owned(),
+                    name: s.data()["name"].as_str().unwrap_or(s.slug()).to_owned(),
+                    here: here.contains(s.slug()),
+                })
             })
             .collect();
         all.sort_by_key(|e| e.name.to_lowercase());
@@ -70,6 +77,7 @@ impl Desktop {
         let service = catalog
             .get(slug)
             .filter(|_| LINUX_VM_SLUGS.contains(&slug))
+            .filter(|s| linux_vm_terms(slug, &s.data()["terms"]).is_some())
             .ok_or_else(|| say(linux_vm_refusal(slug), &[]))?;
         let service = LeadServiceMeta::from_catalog(service);
         let stored = self.app.get_credentials(slug).map_err(|e| e.to_string())?;

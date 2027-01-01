@@ -24,7 +24,9 @@ referral:
 terms:
   url: "https://traffmonetizer.io/terms-of-service"
   checked: "2026-12-31"
-  vm: allowed
+  # Whether a VM at home counts as a server is not said.
+  vm: ambiguous
+  vm_quote: "Traffmonetizer does not allow Users to utilize any servers, VPNs, or proxy services with the Application."
 
 docker:
   image: traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4

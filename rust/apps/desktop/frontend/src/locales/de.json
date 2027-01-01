@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Die letzten Trennungen, in den eigenen Worten des Wächters:",
   "securevm.linux.cutAt": "Getrennt um {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub kann gerade nicht lesen, welche Dienste in der VM sind. Alle, die darin sind, werden mit der VM gelöscht. Ihre gespeicherten Einstellungen bleiben.",
+  "securevm.linux.termsSilent": "Die Bedingungen von {name} erwähnen virtuelle Maschinen nicht.",
+  "securevm.linux.readTerms": "Bedingungen lesen",
   "securevm.linux.net.worker": "Der Worker der VM antwortet",
   "securevm.linux.net.docker": "Docker ist in der VM bereit",
   "securevm.linux.net.internet": "Die VM erreicht das Internet",

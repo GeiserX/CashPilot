@@ -2541,6 +2541,8 @@
   "securevm.linux.changesHead": "The last cuts, in the guard's own words:",
   "securevm.linux.cutAt": "Cut at {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub cannot read now which earners are in the VM. Each one in it is deleted with the VM. Their saved settings stay.",
+  "securevm.linux.termsSilent": "{name}'s terms do not mention virtual machines.",
+  "securevm.linux.readTerms": "Read the terms",
   "securevm.linux.net.worker": "The VM's worker answers",
   "securevm.linux.net.docker": "Docker is ready in the VM",
   "securevm.linux.net.internet": "The VM reaches the internet",

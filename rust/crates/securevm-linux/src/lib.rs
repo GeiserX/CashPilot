@@ -20,8 +20,8 @@ pub mod status;
 use cashpilot_desktop_app::i18n::{self, say};
 use cashpilot_desktop_app::securevm::{
     LINUX_VM_TAKE_OUT_ONLY, PlaceError, Placement, ProgressFn, SecureVmApp, SecureVmCost,
-    SecureVmCut, SecureVmEngine, SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
-    linux_vm_refusal,
+    SecureVmCut, SecureVmEngine, SecureVmNetCheck, SecureVmStatus, SecureVmTerms, Tri,
+    guest_layers, linux_vm_refusal,
 };
 use cashpilot_desktop_app::securevm_sweep::{HostCopySweeper, HostScan};
 use cashpilot_securevm_core::types::{FENCE_UNPROVEN, NET_ABSENT, Proof, RemoveResult, UndoPlan};
@@ -44,6 +44,12 @@ pub fn is_allowed(slug: &str) -> bool {
     ALLOW_SLUGS.contains(&slug)
 }
 
+/// The terms that the page shows before the start.
+fn terms_of(apps: &[LinuxAppSpec]) -> Vec<SecureVmTerms> {
+    let offered = apps.iter().filter(|app| is_allowed(&app.slug));
+    offered.filter_map(|app| app.terms.clone()).collect()
+}
+
 /// Whether an earner in the VM shows there and can be taken out.
 pub fn can_leave(slug: &str) -> bool {
     is_allowed(slug) || LINUX_VM_TAKE_OUT_ONLY.contains(&slug)
@@ -54,7 +60,6 @@ pub fn allow_image(slug: &str) -> Option<&'static str> {
     match slug {
         "packetstream" => Some("packetstream/psclient"),
         "proxyrack" => Some("proxyrack/pop"),
-        "traffmonetizer" => Some("traffmonetizer/cli_v2"),
         _ => None,
     }
 }
@@ -112,6 +117,8 @@ pub struct LinuxAppSpec {
     pub slug: String,
     pub name: String,
     pub on_host: bool,
+    /// The clause and the link to show before the start, when the terms do not mention VMs.
+    pub terms: Option<SecureVmTerms>,
     pub placement_record: String,
 }
 
@@ -351,7 +358,9 @@ impl SecureVmEngine for LinuxVmEngine {
     fn status(&self, ctx: &Ctx) -> SecureVmStatus {
         #[cfg(unix)]
         if let Some(host) = &self.host {
-            let mut st = host.status(&(self.apps)());
+            let specs = (self.apps)();
+            let mut st = host.status(&specs);
+            st.terms = terms_of(&specs);
             if let Ok(s) = self.state.lock() {
                 if !s.busy.is_empty() {
                     st.busy.clone_from(&s.busy);
@@ -415,6 +424,7 @@ impl SecureVmEngine for LinuxVmEngine {
         }
 
         let specs = (self.apps)();
+        st.terms = terms_of(&specs);
         if !specs.is_empty() {
             let apps = specs
                 .into_iter()

@@ -263,8 +263,11 @@ installs the VM. It then shows the state of the fence and its last proof, and it
 can start, stop and remove the VM.
 
 When the fence holds, the same page can put an earner in the VM. It offers only
-PacketStream, ProxyRack and Traffmonetizer: a service gets on that
-list only after a person read its terms and found no ban on virtual machines.
+PacketStream and ProxyRack: a service gets on that list only after a person read
+its terms and found a clause that covers this use. The terms of both do not
+mention virtual machines. Desktop says so before the start, with the clause and a
+link to the terms. A service that left the list runs on in the VM until you take
+it out, and until then Desktop does not start it on the computer as well.
 The earner's login must be saved in Desktop. While the VM is installed, those
 services run in the VM or nowhere: Desktop does not start them on the computer
 itself. **Take it out of the VM** removes an earner from the VM. After you

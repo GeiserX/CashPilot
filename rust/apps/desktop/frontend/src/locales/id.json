@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Pemutusan terakhir, dengan kata-kata penjaga sendiri:",
   "securevm.linux.cutAt": "Diputus pada {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub sekarang tidak bisa membaca layanan apa saja yang ada di VM. Semua yang ada di dalamnya dihapus bersama VM. Pengaturan tersimpannya tetap ada.",
+  "securevm.linux.termsSilent": "Ketentuan {name} tidak menyebutkan mesin virtual.",
+  "securevm.linux.readTerms": "Baca ketentuan",
   "securevm.linux.net.worker": "Worker VM menjawab",
   "securevm.linux.net.docker": "Docker siap di VM",
   "securevm.linux.net.internet": "VM menjangkau internet",

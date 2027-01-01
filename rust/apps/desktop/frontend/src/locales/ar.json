@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "آخر عمليات الفصل، بكلمات الحارس نفسه:",
   "securevm.linux.cutAt": "فُصلت في {time}:",
   "securevm.linux.undoEarnersUnread": "لا يستطيع CashPilotClub الآن قراءة الخدمات الموجودة في الجهاز الافتراضي. كل خدمة فيه تُحذف معه. وتبقى إعداداتها المحفوظة.",
+  "securevm.linux.termsSilent": "لا تذكر شروط {name} الأجهزة الافتراضية.",
+  "securevm.linux.readTerms": "قراءة الشروط",
   "securevm.linux.net.worker": "يستجيب العامل في الآلة",
   "securevm.linux.net.docker": "Docker جاهز في الآلة",
   "securevm.linux.net.internet": "تصل الآلة إلى الإنترنت",

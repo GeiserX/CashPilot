@@ -60,6 +60,7 @@ fn for_this_system(desktop: &Desktop) -> Option<SecureVmBindings> {
             slug: earner.slug,
             name: earner.name,
             on_host: earner.here,
+            terms: earner.terms,
             placement_record: String::new(),
         });
         all.collect::<Vec<_>>()

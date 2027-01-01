@@ -3,7 +3,9 @@
 #![cfg(unix)]
 
 use cashpilot_desktop_app::i18n;
-use cashpilot_desktop_app::securevm::{Placement, SecureVmBindings, SecureVmStatus, Tri, VmDeploy};
+use cashpilot_desktop_app::securevm::{
+    Placement, SecureVmBindings, SecureVmStatus, SecureVmTerms, Tri, VmDeploy,
+};
 use cashpilot_desktop_app::securevm_sweep::{HostCopy, HostScan};
 use cashpilot_securevm_core::{Ctx, InstanceId};
 use cashpilot_securevm_linux::client::{
@@ -50,6 +52,8 @@ struct Facts {
     remove: Option<Result<Removal, WorkerError>>,
     /// The user saved the settings of the earners.
     saved: bool,
+    /// The catalog lets this one in no longer.
+    unlisted: &'static str,
     /// The files of root belong to somebody else.
     foreign: bool,
     calls: Vec<String>,
@@ -204,6 +208,7 @@ impl Lab {
             deploy: None,
             remove: None,
             saved: true,
+            unlisted: "",
             foreign: false,
             calls: Vec::new(),
             ran: Vec::new(),
@@ -238,6 +243,7 @@ impl Lab {
                 ..HostScan::default()
             })
         };
+        let listing = Arc::clone(&facts);
         let apps = move || -> Vec<LinuxAppSpec> {
             let here = listed.lock().unwrap().clone().unwrap_or_default();
             let all = [("packetstream", "PacketStream"), ("proxyrack", "ProxyRack")];
@@ -245,9 +251,11 @@ impl Lab {
                 slug: slug.to_owned(),
                 name: name.to_owned(),
                 on_host: here.iter().any(|s| s == slug),
+                terms: (slug == "proxyrack").then(rack_terms),
                 placement_record: String::new(),
             });
-            all.into()
+            let unlisted = listing.lock().unwrap().unlisted;
+            all.into_iter().filter(|a| a.slug != unlisted).collect()
         };
         let engine = LinuxVmEngine::new(InstanceId::DEFAULT, Box::new(scan), Box::new(apps));
         let engine = Arc::new(engine.with_host(Arc::new(host)));
@@ -1030,6 +1038,14 @@ fn verify_takes_only_a_proof_of_the_rules_that_hold_now() {
     assert_eq!(verify().unwrap_err(), say("go.linuxvm.notInstalled", &[]));
 }
 
+fn rack_terms() -> SecureVmTerms {
+    SecureVmTerms {
+        slug: "proxyrack".into(),
+        quote: "Any device.".into(),
+        url: "https://rack.example/terms".into(),
+    }
+}
+
 /// The rows of the page: where each earner is, whether it runs, and whether it is locked.
 fn placed(lab: &Lab) -> Vec<(String, Placement, Tri, bool)> {
     let apps = lab.status().apps.unwrap().into_iter();
@@ -1281,6 +1297,7 @@ fn an_earner_that_is_not_on_offer_can_still_be_taken_out() {
         ("earnfm", "go.linuxvm.termsUnclear"),
         ("proxybase", "go.linuxvm.termsUnclear"),
         ("proxylite", "go.linuxvm.termsUnclear"),
+        ("traffmonetizer", "go.linuxvm.termsUnclear"),
         ("repocket", "app.row.discontinued_title"),
     ] {
         let why = say(why, &[]);
@@ -1303,6 +1320,31 @@ fn an_earner_that_is_not_on_offer_can_still_be_taken_out() {
         );
         assert_eq!(placed(&lab).len(), 2);
     }
+}
+
+/// The page gets the clause of an earner on offer whose terms do not mention virtual machines. When
+/// the catalog lets the earner in no longer, the one in the VM runs on and its row says why.
+#[test]
+fn the_terms_of_an_earner_reach_the_page() {
+    let lab = Lab::installed();
+    assert_eq!(lab.status().terms, [rack_terms()]);
+    let json = serde_json::to_value(lab.status()).unwrap();
+    assert_eq!(json["terms"][0]["quote"], "Any device.");
+
+    let lab = Lab::installed();
+    lab.facts().unlisted = "proxyrack";
+    lab.facts().worker = answer(&["proxyrack"], true);
+    lab.facts().inside = vec!["proxyrack".into()];
+    let status = lab.status();
+    assert_eq!(status.terms, []);
+    let app = status.apps.unwrap().remove(1);
+    assert_eq!(
+        (app.slug.as_str(), app.placement, app.running),
+        ("proxyrack", Placement::Vm, Tri::Yes)
+    );
+    let why = say("go.linuxvm.termsUnclear", &[]);
+    assert_eq!((app.can_vm, app.locked), (false, why));
+    assert!(lab.calls().is_empty(), "nobody stops it");
 }
 
 #[test]

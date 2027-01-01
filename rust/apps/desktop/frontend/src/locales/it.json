@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Gli ultimi scollegamenti, con le parole del guardiano:",
   "securevm.linux.cutAt": "Scollegata alle {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub ora non riesce a leggere quali servizi sono nella VM. Tutti quelli che contiene vengono eliminati con la VM. Le loro impostazioni salvate restano.",
+  "securevm.linux.termsSilent": "I termini di {name} non menzionano le macchine virtuali.",
+  "securevm.linux.readTerms": "Leggi i termini",
   "securevm.linux.net.worker": "Il worker della VM risponde",
   "securevm.linux.net.docker": "Docker è pronto nella VM",
   "securevm.linux.net.internet": "La VM raggiunge internet",

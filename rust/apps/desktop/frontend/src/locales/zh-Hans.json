@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "最近几次断网，守护程序的原话：",
   "securevm.linux.cutAt": "断网于 {time}：",
   "securevm.linux.undoEarnersUnread": "CashPilotClub 现在无法读取 VM 中有哪些服务。其中的每个服务都会随 VM 一起删除。它们保存的设置会保留。",
+  "securevm.linux.termsSilent": "{name} 的条款没有提到虚拟机。",
+  "securevm.linux.readTerms": "阅读条款",
   "securevm.linux.net.worker": "VM 的工作进程有响应",
   "securevm.linux.net.docker": "VM 中的 Docker 已就绪",
   "securevm.linux.net.internet": "VM 能访问互联网",

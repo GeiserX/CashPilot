@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "हाल में VM कब-कब कटा, गार्ड के अपने शब्दों में:",
   "securevm.linux.cutAt": "{time} पर कटा:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub अभी नहीं पढ़ पा रहा कि VM में कौन-सी सेवाएँ हैं। उसमें मौजूद हर सेवा VM के साथ मिट जाती है। उनकी सहेजी गई सेटिंग बनी रहती हैं।",
+  "securevm.linux.termsSilent": "{name} की शर्तों में वर्चुअल मशीनों का उल्लेख नहीं है।",
+  "securevm.linux.readTerms": "शर्तें पढ़ें",
   "securevm.linux.net.worker": "VM का वर्कर जवाब देता है",
   "securevm.linux.net.docker": "VM में Docker तैयार है",
   "securevm.linux.net.internet": "VM इंटरनेट तक पहुँचता है",

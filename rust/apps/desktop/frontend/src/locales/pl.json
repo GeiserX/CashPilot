@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Ostatnie odcięcia, słowami samego strażnika:",
   "securevm.linux.cutAt": "Odcięto o {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub nie może teraz odczytać, które usługi są w maszynie. Wszystkie, które w niej są, zostaną usunięte razem z nią. Ich zapisane ustawienia zostają.",
+  "securevm.linux.termsSilent": "Regulamin {name} nie wspomina o maszynach wirtualnych.",
+  "securevm.linux.readTerms": "Przeczytaj regulamin",
   "securevm.linux.net.worker": "Proces roboczy VM odpowiada",
   "securevm.linux.net.docker": "Docker w VM jest gotowy",
   "securevm.linux.net.internet": "VM łączy się z internetem",

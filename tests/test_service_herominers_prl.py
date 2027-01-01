@@ -45,7 +45,7 @@ def test_herominers_prl_is_not_on_the_intake_baseline():
 def test_herominers_prl_states_the_terms_it_was_read_against():
     entry = _entry()
     assert entry["terms"]["url"] == "https://herominers.com/terms/"
-    assert entry["terms"]["vm"] == "allowed"
+    assert entry["terms"]["vm"] == "unstated"
     # HeroMiners has no accounts, so there is no referral code to carry.
     assert entry["referral"] == {
         "account": False,

@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "최근 차단 내역, 감시자가 기록한 그대로:",
   "securevm.linux.cutAt": "{time}에 차단됨:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub이 지금 VM에 어떤 서비스가 있는지 읽을 수 없습니다. 안에 있는 서비스는 모두 VM과 함께 삭제됩니다. 저장된 설정은 그대로 남습니다.",
+  "securevm.linux.termsSilent": "{name}의 약관에는 가상 머신에 대한 언급이 없습니다.",
+  "securevm.linux.readTerms": "약관 읽기",
   "securevm.linux.net.worker": "VM의 워커가 응답함",
   "securevm.linux.net.docker": "VM에서 Docker가 준비됨",
   "securevm.linux.net.internet": "VM이 인터넷에 연결됨",

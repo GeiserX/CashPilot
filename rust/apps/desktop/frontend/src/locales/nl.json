@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "De laatste afsluitingen, in de eigen woorden van de bewaker:",
   "securevm.linux.cutAt": "Afgesloten om {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub kan nu niet lezen welke diensten in de VM zitten. Alles wat erin zit, wordt met de VM verwijderd. De opgeslagen instellingen blijven.",
+  "securevm.linux.termsSilent": "De voorwaarden van {name} noemen virtuele machines niet.",
+  "securevm.linux.readTerms": "Voorwaarden lezen",
   "securevm.linux.net.worker": "De worker van de VM antwoordt",
   "securevm.linux.net.docker": "Docker is klaar in de VM",
   "securevm.linux.net.internet": "De VM bereikt het internet",

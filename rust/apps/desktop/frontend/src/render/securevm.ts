@@ -418,6 +418,14 @@ function appRow(a: SecureVMApp, s: SecureVMStatus, asking = false): string {
   const nowhere = linux && s.installed && !a.placement && a.installed !== "unknown"
     ? `<p class="muted compact-copy" data-securevm-nowhere>${ht("securevm.linux.nowhere")}</p>`
     : "";
+  // Linux: what to know before the start, when the terms do not mention VMs.
+  const terms = linux && !inVM && !vmLocked ? (s.terms || []).find((entry) => entry.slug === a.slug) : undefined;
+  const termsNote = terms
+    ? `<div data-securevm-terms>
+        <p class="compact-copy">${ht("securevm.linux.termsSilent", { name: a.name })}</p>
+        <p class="muted compact-copy"><q lang="en">${escapeHtml(terms.quote)}</q> <button class="guide-link" data-url="${escapeHtml(terms.url)}">${ht("securevm.linux.readTerms")}</button></p>
+      </div>`
+    : "";
   // Linux never starts an earner here from this page: the host choice only
   // takes an earner out of the VM.
   const host = linux && inVM ? t("securevm.linux.takeOut") : t("securevm.host");
@@ -427,6 +435,7 @@ function appRow(a: SecureVMApp, s: SecureVMStatus, asking = false): string {
       ${status}
       ${a.detail ? `<p class="text-warn compact-copy">${escapeHtml(a.detail)}</p>` : ""}
       ${nowhere}
+      ${termsNote}
       ${vmLocked ? `<p class="muted compact-copy" data-securevm-locked>${escapeHtml(a.locked)}</p>` : ""}
       ${a.note ? `<p class="muted compact-copy">${escapeHtml(a.note)}</p>` : ""}
       <p class="muted compact-copy">${escapeHtml(layerList(a))}</p>

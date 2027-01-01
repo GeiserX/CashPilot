@@ -2615,6 +2615,8 @@
   "securevm.linux.unfinishedWhy": "a4078f686cf6",
   "securevm.linux.updateWhy": "19e7798e5782",
   "securevm.linux.undoEarnersUnread": "2465ba26f975",
+  "securevm.linux.termsSilent": "4f8a3c5599a4",
+  "securevm.linux.readTerms": "c13f9a06d864",
   "securevm.lowDisk": "a53c6b81f80b",
   "securevm.needsVM": "4fef7d30d6e0",
   "securevm.network.absent": "d177cdc09a4e",

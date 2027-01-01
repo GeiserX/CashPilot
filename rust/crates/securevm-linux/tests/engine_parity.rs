@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 #[test]
 fn allowlist_repository_and_names_match_go() {
-    assert_eq!(ALLOW_SLUGS.len(), 3);
+    assert_eq!(ALLOW_SLUGS.len(), 2);
     assert!(is_allowed("packetstream"));
-    assert!(is_allowed("traffmonetizer"));
+    assert!(!is_allowed("traffmonetizer"));
     assert!(!is_allowed("proxybase"));
     assert_eq!(allow_image("packetstream"), Some("packetstream/psclient"));
     assert_eq!(
@@ -119,6 +119,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
                 slug: "packetstream".into(),
                 name: "PacketStream".into(),
                 on_host: true,
+                terms: None,
                 placement_record: String::new(),
             }]
         }),

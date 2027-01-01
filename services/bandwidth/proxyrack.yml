@@ -26,7 +26,9 @@ referral:
 terms:
   url: "https://www.proxyrack.com/terms-of-use/"
   checked: "2026-12-31"
-  vm: allowed
+  # Any device is covered. Virtual machines are not mentioned.
+  vm: unstated
+  vm_quote: "Device means any device that can access the Service such as a computer, a cellphone or a digital tablet."
 
 docker:
   image: proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc

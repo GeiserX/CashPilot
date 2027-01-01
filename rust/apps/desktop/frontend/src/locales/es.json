@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Las últimas desconexiones, en palabras del propio guardián:",
   "securevm.linux.cutAt": "Desconectada a las {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub no puede leer ahora qué servicios hay en la VM. Todos los que estén en ella se eliminan con la VM. Sus ajustes guardados se conservan.",
+  "securevm.linux.termsSilent": "Los términos de {name} no mencionan las máquinas virtuales.",
+  "securevm.linux.readTerms": "Leer los términos",
   "securevm.linux.net.worker": "El worker de la VM responde",
   "securevm.linux.net.docker": "Docker está listo en la VM",
   "securevm.linux.net.internet": "La VM llega a internet",

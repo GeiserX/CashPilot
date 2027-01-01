@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Son kesintiler, bekçinin kendi sözleriyle:",
   "securevm.linux.cutAt": "{time} anında kesildi:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub şu anda VM'de hangi hizmetlerin olduğunu okuyamıyor. İçindeki her hizmet VM ile birlikte silinir. Kayıtlı ayarları kalır.",
+  "securevm.linux.termsSilent": "{name} şartlarında sanal makinelerden söz edilmiyor.",
+  "securevm.linux.readTerms": "Şartları oku",
   "securevm.linux.net.worker": "VM'in worker'ı yanıt veriyor",
   "securevm.linux.net.docker": "VM'de Docker hazır",
   "securevm.linux.net.internet": "VM internete ulaşıyor",

@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Ang mga huling pagputol, sa sariling salita ng bantay:",
   "securevm.linux.cutAt": "Pinutol noong {time}:",
   "securevm.linux.undoEarnersUnread": "Hindi mabasa ng CashPilotClub ngayon kung aling mga serbisyo ang nasa VM. Ang bawat isang naroon ay mabubura kasama ng VM. Mananatili ang mga naka-save nilang setting.",
+  "securevm.linux.termsSilent": "Hindi binabanggit ng mga tuntunin ng {name} ang mga virtual machine.",
+  "securevm.linux.readTerms": "Basahin ang mga tuntunin",
   "securevm.linux.net.worker": "Sumasagot ang worker ng VM",
   "securevm.linux.net.docker": "Handa na ang Docker sa VM",
   "securevm.linux.net.internet": "Naaabot ng VM ang internet",

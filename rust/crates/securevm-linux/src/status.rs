@@ -380,7 +380,8 @@ pub fn rows(
     let on_offer = apps.iter().filter(|app| is_allowed(&app.slug));
     let all = on_offer.cloned().chain(others);
     let row = |app: LinuxAppSpec| {
-        let offered = is_allowed(&app.slug);
+        // The list of the app leaves out what the catalog does not let in.
+        let offered = is_allowed(&app.slug) && known(&app.slug);
         let inside = listed.iter().find(|c| c.slug == app.slug);
         let (installed, running) = match (now, inside) {
             (None, _) => (Tri::Unknown, Tri::Unknown),

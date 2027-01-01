@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "最近の切断（ガード自身の言葉で）：",
   "securevm.linux.cutAt": "{time} に切断：",
   "securevm.linux.undoEarnersUnread": "CashPilotClub は現在、VM にどのサービスがあるかを読み取れません。中にあるサービスはすべて VM と一緒に削除されます。保存した設定は残ります。",
+  "securevm.linux.termsSilent": "{name} の利用規約には、仮想マシンについての記載がありません。",
+  "securevm.linux.readTerms": "利用規約を読む",
   "securevm.linux.net.worker": "VM のワーカーが応答する",
   "securevm.linux.net.docker": "VM 内の Docker が準備完了",
   "securevm.linux.net.internet": "VM がインターネットに届く",

@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Các lần ngắt gần nhất, theo lời của chính bộ canh gác:",
   "securevm.linux.cutAt": "Ngắt lúc {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub hiện không đọc được những dịch vụ nào đang ở trong VM. Mọi dịch vụ trong đó sẽ bị xóa cùng VM. Cài đặt đã lưu của chúng vẫn còn.",
+  "securevm.linux.termsSilent": "Điều khoản của {name} không nhắc đến máy ảo.",
+  "securevm.linux.readTerms": "Đọc điều khoản",
   "securevm.linux.net.worker": "Worker của VM phản hồi",
   "securevm.linux.net.docker": "Docker trong VM đã sẵn sàng",
   "securevm.linux.net.internet": "VM truy cập được internet",

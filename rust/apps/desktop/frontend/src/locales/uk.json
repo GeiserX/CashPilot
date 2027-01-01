@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Останні відключення, словами самого вартового:",
   "securevm.linux.cutAt": "Відключено о {time}:",
   "securevm.linux.undoEarnersUnread": "CashPilotClub зараз не може прочитати, які сервіси є у VM. Усі, що в ній є, буде видалено разом із VM. Їхні збережені налаштування залишаться.",
+  "securevm.linux.termsSilent": "В умовах {name} віртуальні машини не згадуються.",
+  "securevm.linux.readTerms": "Прочитати умови",
   "securevm.linux.net.worker": "Робочий агент VM відповідає",
   "securevm.linux.net.docker": "Docker у VM готовий",
   "securevm.linux.net.internet": "VM виходить в інтернет",

@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "การตัดครั้งล่าสุด ตามคำของตัวเฝ้าระวังเอง:",
   "securevm.linux.cutAt": "ตัดเมื่อ {time}:",
   "securevm.linux.undoEarnersUnread": "ตอนนี้ CashPilotClub อ่านไม่ได้ว่ามีบริการใดอยู่ใน VM ทุกบริการที่อยู่ในนั้นจะถูกลบไปพร้อมกับ VM การตั้งค่าที่บันทึกไว้จะยังอยู่",
+  "securevm.linux.termsSilent": "ข้อกำหนดของ {name} ไม่ได้กล่าวถึงเครื่องเสมือน",
+  "securevm.linux.readTerms": "อ่านข้อกำหนด",
   "securevm.linux.net.worker": "เวิร์กเกอร์ของ VM ตอบกลับ",
   "securevm.linux.net.docker": "Docker ใน VM พร้อมแล้ว",
   "securevm.linux.net.internet": "VM เข้าถึงอินเทอร์เน็ตได้",

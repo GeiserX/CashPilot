@@ -25,7 +25,9 @@ referral:
 terms:
   url: "https://packetstream.io/terms-of-service/"
   checked: "2026-12-31"
-  vm: allowed
+  # It names our way of running it, on a device of the user's own (section 5). It says nothing about VMs.
+  vm: unstated
+  vm_quote: "On Linux, the app runs in Docker and is installed with the one-line install command shown in the dashboard."
 
 docker:
   image: packetstream/psclient:v2.5.2@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522

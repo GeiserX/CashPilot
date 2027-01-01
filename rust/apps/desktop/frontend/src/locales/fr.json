@@ -2537,6 +2537,8 @@
   "securevm.linux.changesHead": "Les dernières coupures, selon les propres mots du gardien :",
   "securevm.linux.cutAt": "Coupure à {time} :",
   "securevm.linux.undoEarnersUnread": "CashPilotClub ne peut pas lire pour le moment quels services sont dans la VM. Tous ceux qui s'y trouvent sont supprimés avec elle. Leurs réglages enregistrés restent.",
+  "securevm.linux.termsSilent": "Les conditions de {name} ne mentionnent pas les machines virtuelles.",
+  "securevm.linux.readTerms": "Lire les conditions",
   "securevm.linux.net.worker": "Le worker de la VM répond",
   "securevm.linux.net.docker": "Docker est prêt dans la VM",
   "securevm.linux.net.internet": "La VM atteint internet",

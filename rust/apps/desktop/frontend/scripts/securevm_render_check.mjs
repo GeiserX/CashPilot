@@ -382,6 +382,17 @@ check("RULE 6: a Linux VM row that is no longer on offer says why, and only leav
   lxGone.includes("data-securevm-locked") && lxGone.includes("no longer offered for the Secure VM") &&
   lxGone.includes(`data-securevm-place="host" data-slug="proxylite">${t("securevm.linux.takeOut")}<`) &&
   /data-securevm-place="vm" data-slug="proxylite" disabled/.test(lxGone), lxGone);
+// The terms of one on offer do not mention virtual machines: its row says so before the start.
+const lxClause = { slug: "proxyrack", quote: "Any <b>device</b>.", url: "https://rack.example/terms?a=1&b=2" };
+const lxTerms = (over, status = {}) => renderSecureVM(linux({ terms: [lxClause], apps: [app({ slug: "proxyrack", name: "ProxyRack", ...over })], ...status }), { now });
+const lxSilent = lxTerms({});
+check("RULE 6: a Linux row says that the terms do not mention VMs, with the clause and the link",
+  lxSilent.includes("data-securevm-terms") && lxSilent.includes("ProxyRack's terms do not mention virtual machines.") &&
+  lxSilent.includes('<q lang="en">Any &lt;b&gt;device&lt;/b&gt;.</q>') && lxSilent.includes('data-url="https://rack.example/terms?a=1&amp;b=2"') &&
+  lxSilent.indexOf("data-securevm-terms") < lxSilent.indexOf('data-securevm-place="vm"'), lxSilent);
+check("RULE 6: the sentence is there before the install too", lxTerms({}, { installed: false, network: "absent", fence: "unproven" }).includes("data-securevm-terms"));
+check("RULE 6: no such sentence in the VM, on a locked row, for another earner or on macOS",
+  ![lxTerms({ placement: "vm" }), lxTerms({ canVm: false, locked: "x" }), lxTerms({ slug: "other" }), lxTerms({}, { platform: "macos" })].some((html) => html.includes("data-securevm-terms")));
 check("RULE 6: macOS keeps This computer on a VM row",
   renderSecureVM(base({ apps: [app({ placement: "vm" })] }), { now }).includes(`data-securevm-place="host" data-slug="grass">${t("securevm.host")}<`));
 check("RULE 6: Linux never starts an earner here from the page",

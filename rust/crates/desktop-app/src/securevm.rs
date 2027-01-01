@@ -28,19 +28,54 @@ pub fn guest_layers() -> Vec<String> {
 }
 
 /// `allow.go:22 Slugs`: the earners that can run in the Secure VM on Linux. They keep no data that
-/// matters and need no GPU, USB device or large memory, and a person read the terms of the provider
-/// and found no ban on virtual machines: `terms.vm` of the service is `allowed`.
-pub const LINUX_VM_SLUGS: &[&str] = &["packetstream", "proxyrack", "traffmonetizer"];
+/// matters and need no GPU, USB device or large memory, and a person read the terms of the provider.
+/// [`linux_vm_terms`] says which terms let one in.
+pub const LINUX_VM_SLUGS: &[&str] = &["packetstream", "proxyrack"];
 
 /// No longer on that list. One that is in a VM can still be taken out. It may start on this computer
 /// once the VM says that it has no copy. An earner that leaves the list above comes here.
-pub const LINUX_VM_TAKE_OUT_ONLY: &[&str] = &["earnfm", "proxybase", "proxylite", "repocket"];
+pub const LINUX_VM_TAKE_OUT_ONLY: &[&str] = &[
+    "earnfm",
+    "proxybase",
+    "proxylite",
+    "repocket",
+    "traffmonetizer",
+];
+
+/// The terms of a provider that do not mention virtual machines, and the clause that covers our
+/// setup. The page shows both before the start.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecureVmTerms {
+    pub slug: String,
+    pub quote: String,
+    pub url: String,
+}
+
+/// Whether the `terms` of a catalog entry let it into the Secure VM on Linux. `None`: no.
+/// `Some(None)`: the quoted clause names virtual machines. `Some(Some(_))`: the terms do not mention
+/// them, and the quoted clause covers our setup, which the user has to know before the start.
+pub fn linux_vm_terms(slug: &str, terms: &serde_json::Value) -> Option<Option<SecureVmTerms>> {
+    let text = |key: &str| terms[key].as_str().unwrap_or_default().trim().to_owned();
+    let (quote, url) = (text("vm_quote"), text("url"));
+    if quote.is_empty() || !url.starts_with("https://") {
+        return None;
+    }
+    let slug = slug.to_owned();
+    match terms["vm"].as_str() {
+        Some("allowed") => Some(None),
+        Some("unstated") => Some(Some(SecureVmTerms { slug, quote, url })),
+        _ => None,
+    }
+}
 
 /// The text that says why `slug` cannot go into the Secure VM on Linux.
 pub fn linux_vm_refusal(slug: &str) -> &'static str {
     match slug {
         "repocket" => "app.row.discontinued_title",
-        _ if LINUX_VM_TAKE_OUT_ONLY.contains(&slug) => "go.linuxvm.termsUnclear",
+        _ if LINUX_VM_TAKE_OUT_ONLY.contains(&slug) || LINUX_VM_SLUGS.contains(&slug) => {
+            "go.linuxvm.termsUnclear"
+        }
         _ => "go.linuxvm.notAllowed",
     }
 }
@@ -228,6 +263,9 @@ pub struct SecureVmStatus {
     pub cost: SecureVmCost,
     pub proof: Option<Proof>,
     pub apps: Option<Vec<SecureVmApp>>,
+    /// Linux: the earners on offer whose terms do not mention virtual machines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terms: Vec<SecureVmTerms>,
     pub removal: Option<RemoveResult>,
 }
 
@@ -270,6 +308,7 @@ impl Default for SecureVmStatus {
             cost: SecureVmCost::default(),
             proof: None,
             apps: None,
+            terms: Vec::new(),
             removal: None,
         }
     }
