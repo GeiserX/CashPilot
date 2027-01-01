@@ -46,6 +46,10 @@ ALLOWED_IN = {
         "crates/desktop-app/src/links.rs",
         r"^https://github\.com/GeiserX/CashPilot-Club/?$",
     ): "address of the project after a rename",
+    (
+        "crates/desktop-app/src/links.rs",
+        r"^https://geiserx\.github\.io/CashPilot-Club/$",
+    ): "address of the documentation after a rename",
     ("crates/desktop-fleet/src/hub.rs", r"^CashPilot Desktop$"): "mark that a server knows the Desktop by",
     (
         "crates/desktop-runtime/src/handover/texts.rs",

@@ -2,9 +2,9 @@
 //! packet captures sit behind [`ProofNet`]; the real ones are in
 //! `crate::real`.
 
-use crate::bridge::{Bridge, default_route};
+use crate::bridge::{Bridge, Prefix4, default_route};
 use crate::daemon::{Daemon, Live};
-use crate::host::{Canary, MacHost, NetIf};
+use crate::host::{Canary, MacHost, NetIf, Peer};
 use crate::names::{DENY_FILE, DESIRED_FILE, PROOF_FILE, VERDICT_FILE, tart_exe};
 use crate::pf::{Hole, parse_deny, rule_counters};
 use crate::start::{AGENT_WAIT, StartOptions};
@@ -15,7 +15,7 @@ use cashpilot_securevm_core::types::{
 };
 use cashpilot_securevm_core::{Ctx, GoTime, read_json, write_json};
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::time::Duration;
 
 /// proof.go:28
@@ -26,6 +26,21 @@ pub const TOKEN_LEN: usize = 4 + 16;
 pub const MAX_LABELS: usize = 256;
 /// proof.go:518
 const RED_TRIES: usize = 3;
+/// How often a closed check sends its probes. One lost packet must not pass
+/// for a closed fence.
+const GREEN_ROUNDS: usize = 2;
+/// How long the guest may take for one round of probes. The start of the packet
+/// capture and `PROOF_WAIT` do not count.
+const PROBE_LIMIT: Duration = Duration::from_secs(80);
+/// How long a whole proof may take before it ends without a green verdict. The
+/// app takes the guard for silent after `PROOF_LIMIT`. A normal cut and a normal
+/// stop fit in the rest. A VM that refuses to stop can take longer: the app then
+/// reports the fence as unknown (`guardStale`) while the cleanup goes on.
+///
+/// A slow but healthy proof stays below it: 9 rounds of 80 s with 3 s of waiting
+/// and 10 s for each capture are 14 min, and two boots with 5 min for the guest
+/// agent are 10 min.
+pub(crate) const PROOF_TIME: Duration = Duration::from_secs(26 * 60);
 
 /// proof.go:31 `Target`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -114,6 +129,44 @@ pub fn host_targets(
     ts
 }
 
+/// Whether `peer` is on the guest's bridge and is not this Mac. The host's own
+/// control comes from one of this Mac's addresses, so it never counts. Another
+/// device on the LAN does not either: it says nothing about the fence.
+fn from_guest(peer: &Peer, bridge: &Bridge, ifs: &[NetIf]) -> bool {
+    let local = matches!(peer.addr, IpAddr::V6(a) if a.is_unicast_link_local());
+    if local && peer.zone != bridge.name {
+        return false;
+    }
+    // Two interfaces can have the same link-local address.
+    let own =
+        |i: &NetIf| (!local || i.name == peer.zone) && i.addrs.iter().any(|(a, _)| *a == peer.addr);
+    if ifs.iter().any(own) || bridge.addr.is_some_and(|a| peer.addr == a) {
+        return false;
+    }
+    match peer.addr {
+        IpAddr::V4(a) => bridge
+            .prefix
+            .is_some_and(|p| Prefix4::masked(a, p.bits) == p),
+        IpAddr::V6(a) => {
+            local
+                || ifs
+                    .iter()
+                    .filter(|i| i.name == bridge.name)
+                    .flat_map(|i| &i.addrs)
+                    .any(|(net, bits)| match net {
+                        IpAddr::V6(net) => same_prefix6(a, *net, *bits),
+                        IpAddr::V4(_) => false,
+                    })
+        }
+    }
+}
+
+/// A prefix length of 0 means that the system gave no mask, so nothing is in it.
+fn same_prefix6(a: Ipv6Addr, b: Ipv6Addr, bits: u8) -> bool {
+    let differ = u128::from(a) ^ u128::from(b);
+    bits != 0 && differ.leading_zeros() >= u32::from(bits)
+}
+
 /// proof.go:346 `probeScript`.
 pub const PROBE_SCRIPT: &str = "tok=$1; port=$2
 while read -r label addr; do
@@ -149,6 +202,8 @@ struct Prover {
     steps: Vec<ProofStep>,
     router: Option<IpAddr>,
     r_iface: String,
+    /// The guest's bridge in the current boot.
+    bridge: Bridge,
 }
 
 impl<H: MacHost> Daemon<H> {
@@ -266,7 +321,7 @@ impl<H: MacHost> Daemon<H> {
         for t in targets {
             input += &format!("{} {}\n", t.label, t.dial());
         }
-        let c = ctx.with_timeout(Duration::from_secs(90));
+        let c = ctx.with_timeout(PROBE_LIMIT);
         let err = self
             .guest_run(
                 &c,
@@ -379,6 +434,34 @@ impl<H: MacHost> Daemon<H> {
         true
     }
 
+    /// Everything that reached this Mac, the LAN, the router or the own public
+    /// IP while the fence was closed. A connection or a datagram from the guest
+    /// counts also without any data.
+    fn leaks(&self, ctx: &Ctx, p: &Prover, targets: &[Target]) -> Result<Vec<String>, String> {
+        let ifs = self
+            .h
+            .proof_net()
+            .interfaces()
+            .map_err(|e| format!("could not list this Mac's addresses: {e}"))?;
+        // What came before belongs to another check.
+        if let Some(c) = &p.can {
+            c.take_peers();
+        }
+        for _ in 0..GREEN_ROUNDS {
+            let (mut leaked, captured) = self.send(ctx, p, targets)?;
+            leaked.extend(captured);
+            for peer in p.can.iter().flat_map(|c| c.take_peers()) {
+                if from_guest(&peer, &p.bridge, &ifs) {
+                    leaked.push(format!("this Mac from {}/{}", peer.addr, peer.proto));
+                }
+            }
+            if !leaked.is_empty() {
+                return Ok(leaked);
+            }
+        }
+        Ok(Vec::new())
+    }
+
     /// proof.go:558 `green`.
     fn green(
         &self,
@@ -389,15 +472,13 @@ impl<H: MacHost> Daemon<H> {
         targets: &[Target],
         witnessed: Option<&dyn Fn() -> (bool, String)>,
     ) -> bool {
-        let (arrived, captured) = match self.send(ctx, p, targets) {
+        let leaked = match self.leaks(ctx, p, targets) {
             Ok(x) => x,
             Err(e) => {
                 self.add(p, id, KIND_GREEN, BROKEN, &e);
                 return false;
             }
         };
-        let mut leaked = arrived;
-        leaked.extend(captured);
         if !leaked.is_empty() {
             self.add(
                 p,
@@ -505,9 +586,11 @@ impl<H: MacHost> Daemon<H> {
             steps: Vec::new(),
             router: None,
             r_iface: String::new(),
+            bridge: Bridge::default(),
         };
+        let proof_ctx = ctx.with_timeout(PROOF_TIME);
         let steps = match self.revoke_verdict() {
-            Ok(()) => self.prove_steps(ctx, &mut p),
+            Ok(()) => self.prove_steps(&proof_ctx, &mut p),
             Err(why) => Err(why),
         };
         let (green, why) = match steps {
@@ -525,11 +608,12 @@ impl<H: MacHost> Daemon<H> {
         } else {
             Some(p.steps.clone())
         };
-        if pf.green && ctx.err().is_some() {
+        if pf.green && proof_ctx.err().is_some() {
             pf.green = false;
             pf.why = "the proof was stopped before its verdict was saved".into();
         }
         if !pf.green {
+            self.stop_failed = false;
             self.cut_now(&ctx.without_cancel());
         }
         if pf.green {
@@ -692,6 +776,7 @@ impl<H: MacHost> Daemon<H> {
             iface: String::new(),
         });
         self.connect_for(ctx, &b)?;
+        p.bridge = b.clone();
         let ok_red = self.red(ctx, p, "red-both-layers-open", &red_targets);
 
         self.load_fence(ctx, &b, &p.deny, &[])
@@ -747,6 +832,7 @@ impl<H: MacHost> Daemon<H> {
         self.load_fence(ctx, &b, &p.deny, &holes)
             .map_err(|e| e.to_string())?;
         self.connect_for(ctx, &b)?;
+        p.bridge = b.clone();
         let ok_l1 = self.green(
             ctx,
             p,
@@ -871,6 +957,17 @@ impl<H: MacHost> Daemon<H> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_prefix_without_bits_has_no_member() {
+        let (a, b): (Ipv6Addr, Ipv6Addr) = (
+            "fd00:97::106".parse().unwrap(),
+            "fd00:97::1".parse().unwrap(),
+        );
+        assert!(same_prefix6(a, b, 64) && same_prefix6(a, a, 128));
+        assert!(!same_prefix6(a, b, 128));
+        assert!(!same_prefix6(a, b, 0) && !same_prefix6(a, a, 0));
+    }
 
     #[test]
     fn host_targets_vector() {
