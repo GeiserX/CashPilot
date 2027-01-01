@@ -26,7 +26,26 @@ fn extension(slug: &str, auth: AuthState) -> ExtensionState {
         auth,
         installed: Some(true),
         expires_at: Some(1_800_000_000),
-        ..ExtensionState::unknown(slug, id)
+        ..ExtensionState::unknown(slug, id, provider(slug))
+    }
+}
+
+/// As the catalog has them.
+fn provider(slug: &str) -> Provider {
+    let allows = slug == "titan";
+    Provider {
+        name: format!("{}{}", slug[..1].to_uppercase(), &slug[1..]),
+        terms: Some(ProviderTerms {
+            state: if allows {
+                TermsState::AllowsServers
+            } else {
+                TermsState::NotAddressed
+            },
+            source: format!("https://{slug}.example/terms"),
+            checked_on: "2027-01-01".into(),
+        }),
+        one_per_household: !allows,
+        home_connection_only: slug == "teneo",
     }
 }
 
@@ -111,6 +130,60 @@ fn sign_in_states_and_a_silent_worker_are_said() {
     assert!(html(|m| screen(&[worker(1, Some(vec![]))], m)).contains("No browsers yet"));
 }
 
+/// Before the extension is added, and on the card of a browser that has it.
+#[test]
+fn the_owner_reads_what_the_terms_leave_open() {
+    const SILENT: &str = "do not say whether servers or containers are allowed.";
+    const RISK: &str = "could limit or close your account.";
+    let places = |slug: &str, provider: &Provider| {
+        let mut one = desktop("one", InstanceStatus::Stopped);
+        let mut has_it = extension(slug, AuthState::Unknown);
+        has_it.provider = provider.clone();
+        one.extensions = vec![has_it];
+        [
+            html(|m| target(&[worker(1, Some(vec![]))], slug, provider, m)),
+            html(|m| screen(&[worker(1, Some(vec![one]))], m)),
+        ]
+    };
+    for (slug, name) in [("grass", "Grass"), ("dawn", "Dawn"), ("teneo", "Teneo")] {
+        for page in places(slug, &provider(slug)) {
+            for text in [
+                SILENT,
+                &format!("{name} {RISK}"),
+                &format!("Run only one {name} in your household."),
+                &format!("href=\"https://{slug}.example/terms\""),
+                "read on 2027-01-01",
+            ] {
+                assert!(page.contains(text), "{slug}: {text}: {page}");
+            }
+            assert_eq!(
+                page.contains("Do not use a VPN or a data centre"),
+                slug == "teneo"
+            );
+            // In plain sight: in no tooltip and in nothing that must be opened first.
+            let before = page.split("role=\"note\"").next().unwrap();
+            let open = |tag: &str| before.matches(tag).count();
+            assert_eq!(open("<details"), open("</details>"), "{slug}");
+            for attribute in page.split("title=\"").skip(1) {
+                assert!(!attribute.split('"').next().unwrap().contains("servers"));
+            }
+        }
+    }
+    for page in places("titan", &provider("titan")) {
+        assert!(!page.contains("role=\"note\""), "{page}");
+        assert!(!page.contains("allow"), "no hint of an approval: {page}");
+    }
+    // Without the terms nobody knows, so the warning is there.
+    for page in places("new", &Provider::default()) {
+        assert!(page.contains(SILENT) && page.contains(&format!("new {RISK}")));
+    }
+    let mut bad = provider("grass");
+    bad.terms.as_mut().unwrap().source = "javascript:alert(1)".into();
+    for page in places("grass", &bad) {
+        assert!(!page.contains("javascript:"), "{page}");
+    }
+}
+
 #[test]
 fn names_from_outside_are_escaped() {
     let mut one = desktop("one", InstanceStatus::Error);
@@ -134,7 +207,7 @@ fn the_best_browser_is_picked_already() {
         worker(2, Some(vec![desktop("on", InstanceStatus::Running)])),
         worker(3, None),
     ];
-    let page = html(|m| target(&workers, "grass", m));
+    let page = html(|m| target(&workers, "grass", &provider("grass"), m));
     let values: Vec<_> = page
         .split("value=\"")
         .skip(1)

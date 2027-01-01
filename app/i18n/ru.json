@@ -7015,6 +7015,22 @@
     "text": "Ожидающие средства",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "Не используйте {name} через VPN или подключение из дата-центра.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "В условиях {name} не сказано, разрешены ли серверы или контейнеры. {name} может ограничить или закрыть ваш аккаунт.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Запускайте только один экземпляр {name} в своём доме.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "Условия {name}, прочитаны {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "Каковы правила для аккаунтов и мультиаккаунтов?",
     "source": "049f940c4357"

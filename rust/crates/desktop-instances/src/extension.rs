@@ -55,12 +55,59 @@ pub enum AuthState {
     Unknown,
 }
 
+/// What a provider's terms say about running its software on a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TermsState {
+    /// The terms allow servers in words.
+    AllowsServers,
+    /// The terms say nothing about it. Also the answer for a state this version does not know.
+    #[default]
+    #[serde(other)]
+    NotAddressed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProviderTerms {
+    pub state: TermsState,
+    /// The page that was read, and the date: `2027-01-01`.
+    pub source: String,
+    pub checked_on: String,
+}
+
+/// What the owner must know about a provider before and while its extension runs here. From
+/// the catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Provider {
+    #[serde(default)]
+    pub name: String,
+    /// `None` counts as [`TermsState::NotAddressed`].
+    #[serde(default)]
+    pub terms: Option<ProviderTerms>,
+    /// Only one browser of all workers may have this extension. The server enforces it.
+    #[serde(default)]
+    pub one_per_household: bool,
+    /// The provider does not accept or does not pay for a VPN and a data centre connection.
+    #[serde(default)]
+    pub home_connection_only: bool,
+}
+
+impl Provider {
+    pub fn terms_allow_servers(&self) -> bool {
+        self.terms
+            .as_ref()
+            .is_some_and(|terms| terms.state == TermsState::AllowsServers)
+    }
+}
+
 /// What the profile says about one extension. It carries no token, no cookie and no key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionState {
     /// The catalog service it belongs to.
     pub slug: String,
     pub extension_id: ExtensionId,
+    #[serde(default)]
+    pub provider: Provider,
     /// `None` when the profile could not be read.
     #[serde(default)]
     pub installed: Option<bool>,
@@ -81,10 +128,11 @@ pub struct ExtensionState {
 
 impl ExtensionState {
     /// Before the first probe: nothing is known.
-    pub fn unknown(slug: impl Into<String>, extension_id: ExtensionId) -> Self {
+    pub fn unknown(slug: impl Into<String>, extension_id: ExtensionId, provider: Provider) -> Self {
         Self {
             slug: slug.into(),
             extension_id,
+            provider,
             installed: None,
             version: None,
             auth: AuthState::Unknown,
@@ -98,6 +146,54 @@ impl ExtensionState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_answer_carries_the_terms_and_the_limits() {
+        let id = ExtensionId::new("flemjfpeajijmofcpgfgckfbmomdflck").unwrap();
+        let provider = Provider {
+            name: "Example".into(),
+            terms: Some(ProviderTerms {
+                state: TermsState::NotAddressed,
+                source: "https://provider.example/terms".into(),
+                checked_on: "2027-01-01".into(),
+            }),
+            one_per_household: true,
+            home_connection_only: false,
+        };
+        let state = ExtensionState::unknown("example", id, provider);
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(
+            json["provider"],
+            serde_json::json!({
+                "name": "Example",
+                "terms": {
+                    "state": "not_addressed",
+                    "source": "https://provider.example/terms",
+                    "checked_on": "2027-01-01",
+                },
+                "one_per_household": true,
+                "home_connection_only": false,
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<ExtensionState>(json).unwrap(),
+            state
+        );
+    }
+
+    #[test]
+    fn only_a_clear_yes_says_that_the_terms_allow_servers() {
+        let provider = |state: &str| -> Provider {
+            serde_json::from_value(serde_json::json!({
+                "terms": {"state": state, "source": "", "checked_on": ""}
+            }))
+            .unwrap()
+        };
+        assert!(provider("allows_servers").terms_allow_servers());
+        assert!(!provider("not_addressed").terms_allow_servers());
+        assert!(!provider("a_later_state").terms_allow_servers());
+        assert!(!Provider::default().terms_allow_servers());
+    }
 
     #[test]
     fn extension_id_cannot_carry_anything_into_a_policy_or_a_path() {
