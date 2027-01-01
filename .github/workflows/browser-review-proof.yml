@@ -3,7 +3,8 @@ name: Browser review proof
 # Never merge. Only for the branch that proves the fixes of the browser review.
 on:
   push:
-    branches: ["rust/ci-browser-review-**"]
+    # The second one starts no other workflow, and only the job for block C.
+    branches: ["rust/ci-browser-review-**", "proof/browser-review-c-**"]
 
 concurrency:
   group: browser-review-proof-${{ github.ref }}
@@ -18,6 +19,11 @@ env:
 
 jobs:
   red-and-green:
+    name: red-and-green (${{ matrix.block }})
+    strategy:
+      fail-fast: false
+      matrix:
+        block: ${{ fromJSON(startsWith(github.ref_name, 'proof/') && '["c"]' || '["b","c"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -27,9 +33,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Every new test passes with its fix and fails without it
-        run: .github/scripts/prove-browser-review.sh
+        run: .github/scripts/prove-browser-review.sh ${{ matrix.block }}
 
   store-and-wait-budget:
+    if: ${{ !startsWith(github.ref_name, 'proof/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -62,6 +69,7 @@ jobs:
           [ "$passed" = 20 ]
 
   live-chrome:
+    if: ${{ !startsWith(github.ref_name, 'proof/') }}
     strategy:
       fail-fast: false
       matrix:
