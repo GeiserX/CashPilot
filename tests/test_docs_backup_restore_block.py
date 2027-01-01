@@ -263,6 +263,31 @@ def test_backup_stops_when_the_folder_exists(tmp_path: Path, shell: str, suffix:
     assert not log_file.exists()
 
 
+@pytest.mark.parametrize("shell", _shells())
+def test_backup_checks_the_folder_again_inside_the_lock(tmp_path: Path, shell: str) -> None:
+    """Another backup with the same name can finish between the first check and the lock."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    data_dir = tmp_path / "container_data"
+    _seed_container_data(data_dir, tag="new")
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    first = work_dir / f"cashpilot-backup-{FIRST}"
+    fake = bin_dir / "docker"
+    finish = f'[ -e "{first}" ] || {{ mkdir "{first}"; printf db-old > "{first}/cashpilot.db"; }}'
+    fake.write_text(fake.read_text(encoding="utf-8").replace("set -u\n", f"set -u\n{finish}\n", 1), encoding="utf-8")
+    log_file = tmp_path / "docker.log"
+
+    res = _run_block(shell, work_dir, bin_dir, data_dir, log_file)
+    assert res.returncode != 0
+    assert "already exists. Nothing was changed." in res.stderr
+    assert [p.name for p in work_dir.iterdir()] == [first.name]
+    assert [(p.name, p.read_text(encoding="utf-8")) for p in first.iterdir()] == [("cashpilot.db", "db-old")]
+    assert not (data_dir / ".restore.lock").exists()
+    assert [line.split()[0] for line in log_file.read_text(encoding="utf-8").splitlines()] == ["inspect", "run", "run"]
+
+
 def _settings_block(page: Path) -> str:
     blocks = re.findall(r"^ *```(?:bash|sh)\n(.*?)^ *```$", page.read_text(encoding="utf-8"), re.M | re.S)
     (block,) = [b for b in blocks if "cashpilot-settings-" in b]
@@ -284,7 +309,7 @@ def test_settings_copy_is_private_and_keeps_the_earlier_one(tmp_path: Path, shel
 
     res = run(FIRST)
     assert res.returncode != 0
-    assert "No Compose file here" in res.stderr
+    assert "docker-compose.yml is not in this folder" in res.stderr
     assert not list(home.iterdir())
 
     (install / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
@@ -301,6 +326,14 @@ def test_settings_copy_is_private_and_keeps_the_earlier_one(tmp_path: Path, shel
     assert run(SECOND).returncode == 0
     assert (first / ".env").read_text(encoding="utf-8") == "KEY=1\n"
     assert (home / f"cashpilot-settings-{SECOND}" / ".env").read_text(encoding="utf-8") == "KEY=2\n"
+
+    # A Compose file with another name: the reader puts it in the first line.
+    (install / "docker-compose.yml").rename(install / "compose.yaml")
+    block = block.replace("COMPOSE=docker-compose.yml", "COMPOSE=compose.yaml", 1)
+    assert run("20261111-031502").returncode == 0
+    third = home / "cashpilot-settings-20261111-031502"
+    assert sorted(p.name for p in third.iterdir()) == [".env", "compose.yaml"]
+    assert {stat.S_IMODE(p.stat().st_mode) for p in third.iterdir()} == {0o600}
 
 
 @pytest.mark.parametrize("shell", _shells())

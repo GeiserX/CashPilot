@@ -194,22 +194,24 @@ A standalone Desktop needs no server.
    files in a private folder outside the installation. Keep your original
    project name and install directory. In the folder that holds the Compose
    file, this block copies the Compose files and `.env` into a new folder in
-   your home folder:
+   your home folder. If the Compose file has another name, such as
+   `docker-compose.worker.yml` or `compose.yaml`, put the name in the first line:
 
    ```sh
+   COMPOSE=docker-compose.yml
    ( umask 077
-   [ -f docker-compose.yml ] || [ -f docker-compose.fleet.yml ] || [ -f docker-compose.worker.yml ] || { echo "No Compose file here. Go to the folder that holds it first." >&2; exit 1; }
+   [ -f "$COMPOSE" ] || { echo "$COMPOSE is not in this folder. Go to the folder that holds it, or set COMPOSE to the name of your file." >&2; exit 1; }
    dir="$HOME/cashpilot-settings-$(date +%Y%m%d-%H%M%S)"
    mkdir "$dir" || exit 1
-   for file in docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml docker-compose.override.yml .env; do
-     [ ! -f "$file" ] || { cp "$file" "$dir/$file" && chmod 600 "$dir/$file"; } || exit 1
+   for file in "$COMPOSE" docker-compose.fleet.yml docker-compose.worker.yml docker-compose.override.yml .env; do
+     [ ! -f "$file" ] || { cp "$file" "$dir/" && chmod 600 "$dir/${file##*/}"; } || exit 1
    done
    echo "Saved in $dir" && ls -la "$dir" )
    ```
 
    `.env` can hold your keys, so every copied file has mode 600 and only you
    can open the folder. Copy the proxy configuration, external key files and
-   Compose files with other names into it yourself.
+   any more Compose files with other names into it yourself.
 3. While 3.7 is still running, [back up and verify the database and keys](https://geiserx.github.io/CashPilot/backup-restore/).
    Only the verification step needs Python. Use the 3.7 dashboard image
    for that check.
