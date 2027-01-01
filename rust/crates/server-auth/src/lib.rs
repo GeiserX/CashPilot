@@ -659,6 +659,10 @@ pub async fn enforce_server_auth(
     // 4. Resolve the Bearer key, else the session cookie (3.x app/auth.py:160-190).
     let principal = match auth.bearer.authenticate_headers(request.headers()) {
         BearerOutcome::Matched(p) => Some(p),
+        // Static files ignore who is signed in, so they need no database read.
+        BearerOutcome::Absent if class == AccessClass::Public && path.starts_with("/static/") => {
+            None
+        }
         BearerOutcome::Absent => match auth.authenticate_session(request.headers(), &base_path) {
             Ok(principal) => principal,
             // Public routes stay up, signed out. All others refuse until the cutoff is readable.
