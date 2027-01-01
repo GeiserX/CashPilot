@@ -2371,6 +2371,7 @@ async fn deploy_honeygain(router: &Router) -> String {
         Some(json!({
             "earner": {"image": "honeygain/honeygain:latest"},
             "proxy": {"kind": "socks5", "host": "proxy.example.test", "port": 1080},
+            "acknowledged": ["account_risk"],
             "expected_container": "none"
         })),
         Some("en"),
@@ -2467,6 +2468,7 @@ async fn a_proxy_host_that_no_longer_resolves_stops_a_deploy_and_a_start() {
         Some(json!({
             "earner": {"image": "honeygain/honeygain:latest"},
             "proxy": proxy,
+            "acknowledged": ["account_risk"],
             "expected_container": earner
         })),
         Some("en"),
@@ -2640,26 +2642,61 @@ async fn the_sweep_leaves_a_test_tunnel_of_a_running_test_alone() {
     assert_eq!(s.containers.keys().collect::<Vec<_>>(), ["new"]);
 }
 
-/// The heartbeat starts a stopped copy again when it finds it beside a ready tunnel.
+/// A copy of an older worker: honeygain `aaa` through proxy 7, in `bbb`, a tunnel of its own.
+fn add_old_pair(docker: &SharedDocker, earner: &str, tunnel: &str) {
+    for (id, name, status, role) in [
+        ("aaa", "cashpilot-honeygain-p7", earner, None),
+        (
+            "bbb",
+            "cashpilot-tunnel-honeygain-p7",
+            tunnel,
+            Some("tunnel"),
+        ),
+    ] {
+        let mut labels = BTreeMap::from([
+            ("cashpilot.managed".to_owned(), "true".to_owned()),
+            ("cashpilot.service".to_owned(), "honeygain".to_owned()),
+            ("cashpilot.proxy".to_owned(), "7".to_owned()),
+        ]);
+        if let Some(role) = role {
+            labels.insert("cashpilot.role".to_owned(), role.to_owned());
+        }
+        let made = FakeContainer {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            status: status.to_owned(),
+            created: "2026-12-23T00:00:00Z".to_owned(),
+            started_at: "2026-12-23T12:00:00Z".to_owned(),
+            labels,
+            host_config: match role {
+                None => json!({"NetworkMode": "container:bbb"}),
+                Some(_) => json!({"RestartPolicy": {"Name": "no"}}),
+            },
+            ..FakeContainer::default()
+        };
+        docker
+            .lock()
+            .unwrap()
+            .containers
+            .insert(id.to_owned(), made);
+    }
+}
+
+/// The heartbeat starts a stopped copy again when it finds it beside a ready tunnel. A shared
+/// tunnel serves other copies too, so there the copy stops first.
 #[tokio::test]
 async fn a_stop_takes_the_tunnel_first_and_is_not_undone_when_it_fails_halfway() {
     for refused in [
         None,
-        Some("cashpilot-tunnel-p7"),
+        Some("cashpilot-tunnel-honeygain-p7"),
         Some("cashpilot-honeygain-p7"),
     ] {
         let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        add_old_pair(&docker, "running", "running");
+        docker.lock().unwrap().fail_stop_contains = refused.map(str::to_owned);
         let host = spawn_fake_docker(docker.clone()).await;
         let dir = TempDir::new().unwrap();
         let (_state, router) = make_worker(&host, &dir).await;
-        let earner = deploy_honeygain(&router).await;
-        let tunnel = {
-            let mut s = docker.lock().unwrap();
-            s.call_log.clear();
-            s.fail_stop_contains = refused.map(str::to_owned);
-            let tunnel = s.find_by_id_or_name("cashpilot-tunnel-p7").unwrap();
-            tunnel.id.clone()
-        };
         let stop = "/api/proxied/honeygain/7/stop";
         let (status, body) = send_json(&router, Method::POST, stop, None, None).await;
         assert_eq!(
@@ -2668,17 +2705,13 @@ async fn a_stop_takes_the_tunnel_first_and_is_not_undone_when_it_fails_halfway()
             "{refused:?}: {body}"
         );
         let s = docker.lock().unwrap();
-        let at = |id: &str| {
-            let call = format!("POST /containers/{id}/stop");
-            s.call_log.iter().position(|seen| *seen == call)
-        };
         if refused.is_none() {
-            assert!(at(&tunnel).unwrap() < at(&earner).unwrap());
+            let stops = ["POST /containers/bbb/stop", "POST /containers/aaa/stop"];
+            assert_eq!(s.call_log, stops);
         }
-        let up = |id: &str| s.containers[id].status == "running";
         let held = std::fs::read_to_string(dir.path().join(".proxied_held")).unwrap_or_default();
         assert!(
-            held.contains("cashpilot-honeygain-p7") || !up(&tunnel) || up(&earner),
+            held.contains("cashpilot-honeygain-p7"),
             "{refused:?}: the heartbeat would start the copy again"
         );
     }
@@ -2708,6 +2741,7 @@ async fn a_refusal_of_docker_never_shows_the_login_of_the_proxy() {
                 json!({
                     "earner": {"image": "honeygain/honeygain:latest"},
                     "proxy": proxy,
+                    "acknowledged": ["account_risk"],
                     "expected_container": "none"
                 }),
             ),
@@ -2719,6 +2753,11 @@ async fn a_refusal_of_docker_never_shows_the_login_of_the_proxy() {
                 "{path}: {body}"
             );
             assert!(!body.to_string().contains("s3cr3t-pass"), "{path}: {body}");
+            let asked = std::mem::take(&mut docker.lock().unwrap().call_log);
+            assert!(
+                asked.iter().any(|call| call.contains("/containers/create")),
+                "{path} was refused before Docker: {body}"
+            );
         }
     }
 }
@@ -2795,42 +2834,7 @@ async fn a_stop_says_whether_a_copy_with_its_own_tunnel_was_running() {
         ("exited", "exited", true, false),
     ] {
         let docker = Arc::new(Mutex::new(FakeDockerState::new()));
-        for (id, name, status, role) in [
-            ("aaa", "cashpilot-honeygain-p7", earner, None),
-            (
-                "bbb",
-                "cashpilot-tunnel-honeygain-p7",
-                tunnel,
-                Some("tunnel"),
-            ),
-        ] {
-            let mut labels = BTreeMap::from([
-                ("cashpilot.managed".to_owned(), "true".to_owned()),
-                ("cashpilot.service".to_owned(), "honeygain".to_owned()),
-                ("cashpilot.proxy".to_owned(), "7".to_owned()),
-            ]);
-            if let Some(role) = role {
-                labels.insert("cashpilot.role".to_owned(), role.to_owned());
-            }
-            let made = FakeContainer {
-                id: id.to_owned(),
-                name: name.to_owned(),
-                status: status.to_owned(),
-                created: "2026-12-23T00:00:00Z".to_owned(),
-                started_at: "2026-12-23T12:00:00Z".to_owned(),
-                labels,
-                host_config: match role {
-                    None => json!({"NetworkMode": "container:bbb"}),
-                    Some(_) => json!({"RestartPolicy": {"Name": "no"}}),
-                },
-                ..FakeContainer::default()
-            };
-            docker
-                .lock()
-                .unwrap()
-                .containers
-                .insert(id.to_owned(), made);
-        }
+        add_old_pair(&docker, earner, tunnel);
         let host = spawn_fake_docker(docker.clone()).await;
         let dir = TempDir::new().unwrap();
         if was_held {

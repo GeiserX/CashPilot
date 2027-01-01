@@ -1019,8 +1019,9 @@ fn inner_probes(whole: &str) -> Vec<(u64, u64)> {
 fn a_probe_of_an_isolated_copy_ends_while_the_worker_waits() {
     let whole = script("cp-inner");
     let probes = inner_probes(&whole);
-    let (early, late): (Vec<_>, Vec<_>) = probes
+    let (early, late): (Vec<(u64, u64)>, Vec<_>) = probes
         .iter()
+        .copied()
         .partition(|(start, _)| *start <= ready_timeout());
     assert_eq!(early[0].0, 0);
     assert!(early.iter().all(|(_, end)| *end == 40), "{probes:?}");
