@@ -831,6 +831,46 @@
     "text": "لا تزال آلة تعمل بهذا المعرّف؛ أزل الخدمة من هناك أولًا",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "تعذّرت قراءة رد العامل بشأن متصفحاته.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "يجري الآن تغيير آخر على هذا المتصفح. أعد المحاولة بعد قليل.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "تعذّر على الخادم قراءة قائمة متصفحاته أو حفظها. السبب مذكور في سجله.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "المتصفح \"{browser}\" موجود بالفعل.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} ليس إضافة متصفح في كتالوج الخادم.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "لا يوجد متصفح \"{browser}\" على هذا العامل.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "لا يزال هذا المتصفح موجودًا على العامل. أعد المحاولة.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "تعذّر على العامل تنفيذ ذلك. السبب مذكور في سجله.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "لم يرد العامل في الوقت المحدد. ربما لا يزال يعمل على ذلك.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "هذا العامل أقدم من 4.1 ولا يمكنه تشغيل المتصفحات. حدّثه أولًا.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "لا يمكنك حذف نفسك",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "ملف WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "تغيّرت حاوية المتصفح بعد إنشائها ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "تعذّر على هذا العامل قراءة حاوية المتصفح ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "قيمة CASHPILOT_CONTAINER_DNS على هذا العامل ليست قائمة عناوين.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "تعذّر على Docker تنفيذ ذلك على هذا العامل ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "لا يستجيب Docker على هذا العامل ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "المتصفح \"{browser}\" موجود بالفعل.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "توقّف المتصفح فور بدء تشغيله.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "تعذّر على هذا العامل وضع حاجزه ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "حاجز هذا العامل غير مكتمل، لذلك يبقى المتصفح متوقفًا حتى يستعيده العامل.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "عزل الشبكة غير مفعّل على هذا العامل (وضعه هو {mode})، ولا يعمل المتصفح إلا خلفه.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "تعذّر على هذا العامل قراءة حاجزه ({error})، لذلك يبقى المتصفح متوقفًا.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "تعذّر على هذا العامل قراءة قائمة متصفحاته {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "تعذّر على هذا العامل حفظ قائمة متصفحاته ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "يتكوّن الاسم من 1 إلى {max} من الأحرف.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "توجد حاوية باسم {name}، ولم ينشئها هذا العامل.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "تم ضبط CASHPILOT_PROXIED_ONLY على هذا العامل، لذلك يحتاج المتصفح إلى وكيل.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "بدأ المتصفح دون عنوان شبكة.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "هذا العامل إصدار تطوير، لذلك لا توجد له صورة متصفح.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "لا يوجد لدى هذا العامل سجل لهذا المتصفح.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} ليس إضافة متصفح في كتالوج هذا العامل.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "لا يوجد لدى هذا العامل متصفح \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "لا يجوز أن يعمل المتصفح الآن، وتعذّر على هذا العامل إيقافه ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "تعذّر تنزيل {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "الحد الأقصى لعدد المتصفحات على العامل الواحد هو {max}.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "لا يعمل على هذا العامل أي نفق لذلك الوكيل.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "نفق ذلك الوكيل غير جاهز.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "أُعيد تشغيل نفق ذلك الوكيل أثناء بدء تشغيل المتصفح.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "تعذّر على هذا العامل قراءة نفق ذلك الوكيل ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "توجد وحدة تخزين باسم {name}، ولم ينشئها هذا العامل. أعد تسميتها أو أزلها أولًا.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "حاجز الشبكة المحلية غير مكتمل على هذا المضيف، لذا تبقى العقدة متوقفة حتى يعيد العامل بناءه",

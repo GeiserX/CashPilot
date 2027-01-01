@@ -831,6 +831,46 @@
     "text": "この ID で動作しているマシンがまだあります。先にそちらでサービスを削除してください",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "ワーカーのブラウザーに関する応答を読み取れませんでした。",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "このブラウザーには別の変更が進行中です。しばらくしてからもう一度お試しください。",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "サーバーはブラウザーの一覧を読み取れないか、保存できませんでした。理由はサーバーのログにあります。",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "ブラウザー「{browser}」は既に存在します。",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} は、サーバーのカタログではブラウザー拡張機能ではありません。",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "このワーカーにブラウザー「{browser}」はありません。",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "このブラウザーはまだワーカーに残っています。もう一度お試しください。",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "ワーカーはこの操作を実行できませんでした。理由はワーカーのログにあります。",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "ワーカーが時間内に応答しませんでした。まだ処理中の可能性があります。",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "このワーカーは 4.1 より古いため、ブラウザーを実行できません。先に更新してください。",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "自分自身は削除できません",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard ファイル",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "ブラウザーのコンテナが作成後に変更されました ({fields})。",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "このワーカーはブラウザーのコンテナを読み取れませんでした ({error})。",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "このワーカーの CASHPILOT_CONTAINER_DNS はアドレスの一覧ではありません。",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "このワーカーの Docker はこの操作を実行できませんでした ({error})。",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "このワーカーの Docker が応答しません ({error})。",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "ブラウザー「{browser}」は既に存在します。",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "ブラウザーは起動直後に終了しました。",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "このワーカーはフェンスを設置できませんでした ({error})。",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "このワーカーのフェンスが不完全なため、ワーカーが復元するまでブラウザーは停止したままです。",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "このワーカーではネットワーク分離が有効になっていません (モード: {mode})。ブラウザーはネットワーク分離の内側でのみ動作します。",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "このワーカーはフェンスを読み取れませんでした ({error})。そのため、ブラウザーは停止したままです。",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "このワーカーはブラウザーの一覧 {file} を読み取れませんでした ({error})。",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "このワーカーはブラウザーの一覧を保存できませんでした ({error})。",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "名前は 1～{max} 文字です。",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "{name} という名前のコンテナが存在しますが、このワーカーが作成したものではありません。",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "このワーカーには CASHPILOT_PROXIED_ONLY が設定されているため、ブラウザーにはプロキシが必要です。",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "ブラウザーがネットワークアドレスなしで起動しました。",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "このワーカーは開発ビルドのため、対応するブラウザーイメージがありません。",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "このワーカーにはこのブラウザーの記録がありません。",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} は、このワーカーのカタログではブラウザー拡張機能ではありません。",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "このワーカーにはブラウザー「{browser}」がありません。",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "ブラウザーは現在実行が許可されていませんが、このワーカーは停止できませんでした ({error})。",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} をダウンロードできませんでした ({error})。",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "1 つのワーカーで実行できるブラウザーは最大 {max} 個です。",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "このワーカーでは、そのプロキシのトンネルが実行されていません。",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "そのプロキシのトンネルは準備ができていません。",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "ブラウザーの起動中に、そのプロキシのトンネルが再起動しました。",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "このワーカーはそのプロキシのトンネルを読み取れませんでした ({error})。",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "{name} という名前のボリュームが存在しますが、このワーカーが作成したものではありません。先に名前を変更するか、削除してください。",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "このホストでは LAN フェンスが完全ではないため、ワーカーがフェンスを元に戻すまでノードは停止したままです",

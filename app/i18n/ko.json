@@ -831,6 +831,46 @@
     "text": "아직 이 ID로 실행되는 머신이 있습니다. 먼저 그곳에서 서비스를 제거하십시오",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "워커가 보낸 브라우저 정보를 읽을 수 없습니다.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "이 브라우저에 다른 변경이 진행 중입니다. 잠시 후 다시 시도하십시오.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "서버가 브라우저 목록을 읽거나 저장하지 못했습니다. 이유는 서버 로그에 있습니다.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "브라우저 \"{browser}\"이(가) 이미 있습니다.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service}은(는) 서버의 카탈로그에서 브라우저 확장 프로그램이 아닙니다.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "이 워커에는 브라우저 \"{browser}\"이(가) 없습니다.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "이 브라우저가 아직 워커에 있습니다. 다시 시도하십시오.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "워커가 이 작업을 수행하지 못했습니다. 이유는 워커 로그에 있습니다.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "워커가 제시간에 응답하지 않았습니다. 아직 작업 중일 수 있습니다.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "이 워커는 4.1보다 오래되어 브라우저를 실행할 수 없습니다. 먼저 업데이트하십시오.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "자기 자신은 삭제할 수 없습니다",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard 파일",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "브라우저의 컨테이너가 생성된 후 변경되었습니다({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "이 워커가 브라우저의 컨테이너를 읽지 못했습니다({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "이 워커의 CASHPILOT_CONTAINER_DNS가 주소 목록이 아닙니다.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "이 워커의 Docker가 이 작업을 수행하지 못했습니다({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "이 워커에서 Docker가 응답하지 않습니다({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "브라우저 \"{browser}\"이(가) 이미 있습니다.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "브라우저가 시작 직후 종료되었습니다.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "이 워커가 차단벽을 설치하지 못했습니다({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "이 워커의 차단벽이 완전하지 않으므로 워커가 복원할 때까지 브라우저는 중지된 상태로 유지됩니다.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "이 워커에서 네트워크 격리가 켜져 있지 않습니다(모드: {mode}). 브라우저는 네트워크 격리 안에서만 실행됩니다.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "이 워커가 차단벽을 읽지 못했으므로({error}) 브라우저는 중지된 상태로 유지됩니다.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "이 워커가 브라우저 목록 {file}을(를) 읽지 못했습니다({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "이 워커가 브라우저 목록을 저장하지 못했습니다({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "이름은 1~{max}자입니다.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "이름이 {name}인 컨테이너가 있으며, 이 워커가 만든 것이 아닙니다.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "이 워커에 CASHPILOT_PROXIED_ONLY가 설정되어 있으므로 브라우저에 프록시가 필요합니다.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "브라우저가 네트워크 주소 없이 시작되었습니다.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "이 워커는 개발 빌드이므로 사용할 수 있는 브라우저 이미지가 없습니다.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "이 워커에는 이 브라우저의 기록이 없습니다.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service}은(는) 이 워커의 카탈로그에서 브라우저 확장 프로그램이 아닙니다.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "이 워커는 브라우저 \"{browser}\"을(를) 가지고 있지 않습니다.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "브라우저는 지금 실행되면 안 되지만 이 워커가 중지하지 못했습니다({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image}을(를) 다운로드하지 못했습니다({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "워커 하나는 브라우저를 최대 {max}개까지 실행합니다.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "이 워커에서 해당 프록시의 터널이 실행되고 있지 않습니다.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "해당 프록시의 터널이 준비되지 않았습니다.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "브라우저가 시작되는 동안 해당 프록시의 터널이 다시 시작되었습니다.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "이 워커가 해당 프록시의 터널을 읽지 못했습니다({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "이름이 {name}인 볼륨이 있으며, 이 워커가 만든 것이 아닙니다. 먼저 이름을 바꾸거나 제거하십시오.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "이 호스트에서 LAN 차단벽이 완전하지 않으므로, 워커가 차단벽을 복구할 때까지 노드는 중지된 채로 있습니다",

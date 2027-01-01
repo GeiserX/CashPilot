@@ -831,6 +831,46 @@
     "text": "Jakaś maszyna nadal działa z tym identyfikatorem; najpierw usuń tam usługę",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Nie udało się odczytać odpowiedzi workera o jego przeglądarkach.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Trwa inna zmiana tej przeglądarki. Spróbuj ponownie za chwilę.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Serwer nie mógł odczytać lub zapisać swojej listy przeglądarek. Przyczyna jest w jego logu.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Przeglądarka „{browser}” już istnieje.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} nie jest rozszerzeniem przeglądarki w katalogu serwera.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Na tym workerze nie ma przeglądarki „{browser}”.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "Worker nadal ma tę przeglądarkę. Spróbuj ponownie.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Worker nie mógł tego zrobić. Przyczyna jest w jego logu.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "Worker nie odpowiedział na czas. Być może nadal nad tym pracuje.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Ten worker jest starszy niż 4.1 i nie może uruchamiać przeglądarek. Najpierw go zaktualizuj.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Nie możesz usunąć samego siebie",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "Plik WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Kontener przeglądarki zmienił się po utworzeniu ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Ten worker nie mógł odczytać kontenera przeglądarki ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS na tym workerze nie jest listą adresów.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker na tym workerze nie mógł tego zrobić ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker nie odpowiada na tym workerze ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Przeglądarka „{browser}” już istnieje.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Przeglądarka zakończyła działanie zaraz po uruchomieniu.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Ten worker nie mógł ustawić swojej bariery ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Bariera tego workera nie jest kompletna, więc przeglądarka pozostaje zatrzymana, dopóki worker jej nie przywróci.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Izolacja sieci nie jest włączona na tym workerze (jego tryb to {mode}), a przeglądarka działa tylko za nią.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Ten worker nie mógł odczytać swojej bariery ({error}), więc przeglądarka pozostaje zatrzymana.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Ten worker nie mógł odczytać swojej listy przeglądarek, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Ten worker nie mógł zapisać swojej listy przeglądarek ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Nazwa ma od 1 do {max} znaków.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Istnieje kontener o nazwie {name}, którego ten worker nie utworzył.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "Na tym workerze ustawiono CASHPILOT_PROXIED_ONLY, więc przeglądarka wymaga proxy.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "Przeglądarka uruchomiła się bez adresu sieciowego.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Ten worker to wersja deweloperska, więc nie ma dla niego obrazu przeglądarki.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "Ten worker nie ma żadnego wpisu o tej przeglądarce.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} nie jest rozszerzeniem przeglądarki w katalogu tego workera.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Ten worker nie ma przeglądarki „{browser}”.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Przeglądarka nie może teraz działać, a ten worker nie mógł jej zatrzymać ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Nie udało się pobrać {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "Liczba przeglądarek na jednym workerze to najwyżej {max}.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "Na tym workerze nie działa żaden tunel dla tego proxy.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "Tunel tego proxy nie jest gotowy.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "Tunel tego proxy uruchomił się ponownie podczas uruchamiania przeglądarki.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "Ten worker nie mógł odczytać tunelu tego proxy ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Istnieje wolumin o nazwie {name}, którego ten worker nie utworzył. Najpierw zmień jego nazwę albo go usuń.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "bariera LAN na tym hoście nie jest kompletna, więc węzeł pozostaje zatrzymany, dopóki worker jej nie odtworzy",

@@ -831,6 +831,46 @@
     "text": "Una macchina funziona ancora con questo id; rimuovi prima il servizio da lì",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Non è stato possibile leggere la risposta del worker sui suoi browser.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "È in corso un'altra modifica a questo browser. Riprova tra un momento.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Il server non è riuscito a leggere o salvare il suo elenco di browser. Il motivo è nel suo log.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Il browser \"{browser}\" esiste già.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} non è un'estensione del browser nel catalogo del server.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Su questo worker non c'è nessun browser \"{browser}\".",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "Il worker ha ancora questo browser. Riprova.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Il worker non è riuscito a farlo. Il motivo è nel suo log.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "Il worker non ha risposto in tempo. Forse ci sta ancora lavorando.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Questo worker è precedente alla versione 4.1 e non può eseguire browser. Aggiornalo prima.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Non puoi eliminare te stesso",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "File WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Il container del browser è cambiato dopo la creazione ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Questo worker non è riuscito a leggere il container del browser ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS su questo worker non è un elenco di indirizzi.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker su questo worker non è riuscito a farlo ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker non risponde su questo worker ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Il browser \"{browser}\" esiste già.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Il browser si è chiuso subito dopo l'avvio.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Questo worker non è riuscito a mettere in atto la sua barriera ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "La barriera di questo worker non è completa, quindi il browser resta fermo finché il worker non l'ha ripristinata.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "L'isolamento di rete non è attivo su questo worker (la sua modalità è {mode}), e un browser gira solo dietro di esso.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Questo worker non è riuscito a leggere la sua barriera ({error}), quindi il browser resta fermo.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Questo worker non è riuscito a leggere il suo elenco di browser, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Questo worker non è riuscito a salvare il suo elenco di browser ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Un nome ha da 1 a {max} caratteri.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Esiste un container di nome {name} che questo worker non ha creato.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "CASHPILOT_PROXIED_ONLY è impostato su questo worker, quindi un browser ha bisogno di un proxy.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "Il browser si è avviato senza un indirizzo di rete.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Questo worker è una build di sviluppo, quindi non esiste un'immagine del browser per questa versione.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "Questo worker non ha traccia di questo browser.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} non è un'estensione del browser nel catalogo di questo worker.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Questo worker non ha nessun browser \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Il browser non può essere in esecuzione ora, e questo worker non è riuscito a fermarlo ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Non è stato possibile scaricare {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "Un worker esegue al massimo {max} browser.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "Su questo worker non è in esecuzione nessun tunnel per quel proxy.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "Il tunnel di quel proxy non è pronto.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "Il tunnel di quel proxy si è riavviato durante l'avvio del browser.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "Questo worker non è riuscito a leggere il tunnel di quel proxy ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Esiste un volume di nome {name} che questo worker non ha creato. Prima rinominalo o rimuovilo.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "la barriera LAN non è completa su questo host, quindi il nodo resta arrestato finché il worker non la ripristina",

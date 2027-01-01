@@ -831,6 +831,46 @@
     "text": "Якась машина досі працює з цим ID; спершу видаліть сервіс там",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Не вдалося прочитати відповідь воркера про його браузери.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Цей браузер уже змінює інший запит. Спробуйте ще раз трохи згодом.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Серверу не вдалося прочитати або зберегти свій список браузерів. Причину вказано в його журналі.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Браузер «{browser}» уже існує.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} не є розширенням браузера в каталозі сервера.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "На цьому воркері немає браузера «{browser}».",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "Цей браузер досі є на воркері. Спробуйте ще раз.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Воркеру не вдалося це зробити. Причину вказано в його журналі.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "Воркер не відповів вчасно. Можливо, він ще виконує запит.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Цей воркер старіший за версію 4.1 і не може запускати браузери. Спершу оновіть його.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Неможливо видалити себе",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "Файл WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Контейнер браузера змінився після створення ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Цьому воркеру не вдалося прочитати контейнер браузера ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS на цьому воркері не є списком адрес.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker на цьому воркері не зміг це зробити ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker на цьому воркері не відповідає ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Браузер «{browser}» уже існує.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Браузер завершив роботу одразу після запуску.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Цьому воркеру не вдалося встановити свій бар'єр ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Бар'єр цього воркера неповний, тому браузер залишається зупиненим, доки воркер його не відновить.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Мережеву ізоляцію на цьому воркері не ввімкнено (його режим: {mode}), а браузер працює лише за нею.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Цьому воркеру не вдалося прочитати свій бар'єр ({error}), тому браузер залишається зупиненим.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Цьому воркеру не вдалося прочитати свій список браузерів, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Цьому воркеру не вдалося зберегти свій список браузерів ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Довжина назви — від 1 до {max} символів.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Контейнер із назвою {name} існує, і створив його не цей воркер.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "На цьому воркері задано CASHPILOT_PROXIED_ONLY, тому браузеру потрібен проксі.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "Браузер запустився без мережевої адреси.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Цей воркер — збірка для розробки, тому образу браузера для нього немає.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "Цей воркер не має запису про цей браузер.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} не є розширенням браузера в каталозі цього воркера.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Цей воркер не має браузера «{browser}».",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Браузер зараз не повинен працювати, але цьому воркеру не вдалося його зупинити ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Не вдалося завантажити {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "Найбільша кількість браузерів на одному воркері: {max}.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "На цьому воркері не запущено тунель для цього проксі.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "Тунель цього проксі не готовий.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "Тунель цього проксі перезапустився під час запуску браузера.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "Цьому воркеру не вдалося прочитати тунель цього проксі ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Том із назвою {name} існує, і створив його не цей воркер. Спершу перейменуйте або видаліть його.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "бар'єр LAN на цьому хості неповний, тож вузол залишається зупиненим, доки воркер його не відновить",

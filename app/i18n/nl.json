@@ -831,6 +831,46 @@
     "text": "Er draait nog een machine met deze id; verwijder de dienst daar eerst",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Het antwoord van de worker over zijn browsers kon niet worden gelezen.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Er loopt al een andere wijziging aan deze browser. Probeer het zo opnieuw.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "De server kon zijn lijst met browsers niet lezen of opslaan. De reden staat in zijn logboek.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "De browser \"{browser}\" bestaat al.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} is geen browserextensie in de catalogus van de server.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Er is geen browser \"{browser}\" op deze worker.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "De worker heeft deze browser nog. Probeer het opnieuw.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "De worker kon dit niet doen. De reden staat in zijn logboek.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "De worker antwoordde niet op tijd. Misschien is hij er nog mee bezig.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Deze worker is ouder dan 4.1 en kan geen browsers draaien. Werk hem eerst bij.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Je kunt jezelf niet verwijderen",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard-bestand",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "De container van de browser is na het aanmaken gewijzigd ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Deze worker kon de container van de browser niet lezen ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS op deze worker is geen lijst met adressen.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker op deze worker kon dit niet doen ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker antwoordt niet op deze worker ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "De browser \"{browser}\" bestaat al.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "De browser stopte meteen na het starten.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Deze worker kon zijn afscherming niet aanbrengen ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "De afscherming van deze worker is niet compleet, dus de browser blijft gestopt tot de worker haar heeft hersteld.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Netwerkisolatie staat niet aan op deze worker (de modus is {mode}), en een browser draait alleen daarachter.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Deze worker kon zijn afscherming niet lezen ({error}), dus de browser blijft gestopt.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Deze worker kon zijn lijst met browsers, {file}, niet lezen ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Deze worker kon zijn lijst met browsers niet opslaan ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Een naam heeft 1 tot {max} tekens.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Er bestaat een container met de naam {name} die deze worker niet heeft gemaakt.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "CASHPILOT_PROXIED_ONLY is ingesteld op deze worker, dus een browser heeft een proxy nodig.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "De browser is gestart zonder netwerkadres.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Deze worker is een ontwikkelversie, dus er is geen browserimage voor.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "Deze worker heeft geen gegevens over deze browser.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} is geen browserextensie in de catalogus van deze worker.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Deze worker heeft geen browser \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "De browser mag nu niet draaien, en deze worker kon hem niet stoppen ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} kon niet worden gedownload ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "Een worker draait hoogstens {max} browsers.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "Er draait geen tunnel voor die proxy op deze worker.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "De tunnel van die proxy is niet klaar.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "De tunnel van die proxy is opnieuw gestart terwijl de browser startte.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "Deze worker kon de tunnel van die proxy niet lezen ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Er bestaat een volume met de naam {name} dat deze worker niet heeft gemaakt. Hernoem of verwijder het eerst.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "de LAN-afscherming is niet volledig op deze host, dus de node blijft gestopt tot de worker die herstelt",

@@ -831,6 +831,46 @@
     "text": "ยังมีเครื่องที่ทำงานด้วย ID นี้อยู่ โปรดลบบริการที่นั่นก่อน",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "อ่านคำตอบของเวิร์กเกอร์เกี่ยวกับเบราว์เซอร์ไม่ได้",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "กำลังมีการเปลี่ยนแปลงอื่นกับเบราว์เซอร์นี้ โปรดลองอีกครั้งในอีกสักครู่",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "เซิร์ฟเวอร์อ่านหรือบันทึกรายการเบราว์เซอร์ไม่ได้ ดูสาเหตุได้ในบันทึกของเซิร์ฟเวอร์",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "มีเบราว์เซอร์ “{browser}” อยู่แล้ว",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} ไม่ใช่ส่วนขยายเบราว์เซอร์ในแคตตาล็อกของเซิร์ฟเวอร์",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "ไม่มีเบราว์เซอร์ “{browser}” บนเวิร์กเกอร์นี้",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "เวิร์กเกอร์ยังมีเบราว์เซอร์นี้อยู่ โปรดลองอีกครั้ง",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "เวิร์กเกอร์ทำสิ่งนี้ไม่ได้ ดูสาเหตุได้ในบันทึกของเวิร์กเกอร์",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "เวิร์กเกอร์ไม่ตอบภายในเวลาที่กำหนด อาจยังดำเนินการอยู่",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "เวิร์กเกอร์นี้เก่ากว่า 4.1 และเรียกใช้เบราว์เซอร์ไม่ได้ โปรดอัปเดตก่อน",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "ลบบัญชีของตัวเองไม่ได้",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "ไฟล์ WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "คอนเทนเนอร์ของเบราว์เซอร์เปลี่ยนไปหลังจากสร้างแล้ว ({fields})",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านคอนเทนเนอร์ของเบราว์เซอร์ไม่ได้ ({error})",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS บนเวิร์กเกอร์นี้ไม่ใช่รายการที่อยู่",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker บนเวิร์กเกอร์นี้ทำสิ่งนี้ไม่ได้ ({error})",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker ไม่ตอบสนองบนเวิร์กเกอร์นี้ ({error})",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "มีเบราว์เซอร์ “{browser}” อยู่แล้ว",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "เบราว์เซอร์ปิดตัวลงทันทีหลังจากเริ่มทำงาน",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "เวิร์กเกอร์นี้ติดตั้งรั้วกั้นของตัวเองไม่ได้ ({error})",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "รั้วกั้นของเวิร์กเกอร์นี้ไม่ครบถ้วน เบราว์เซอร์จึงหยุดอยู่จนกว่าเวิร์กเกอร์จะกู้คืนรั้วกั้น",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "ไม่ได้เปิดการแยกเครือข่ายบนเวิร์กเกอร์นี้ (โหมดคือ {mode}) และเบราว์เซอร์ทำงานได้เฉพาะหลังการแยกเครือข่ายเท่านั้น",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านรั้วกั้นของตัวเองไม่ได้ ({error}) เบราว์เซอร์จึงหยุดอยู่",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านรายการเบราว์เซอร์ของตัวเอง {file} ไม่ได้ ({error})",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "เวิร์กเกอร์นี้บันทึกรายการเบราว์เซอร์ของตัวเองไม่ได้ ({error})",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "ชื่อต้องมี 1 ถึง {max} อักขระ",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "มีคอนเทนเนอร์ชื่อ {name} อยู่ และเวิร์กเกอร์นี้ไม่ได้เป็นผู้สร้าง",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "มีการตั้งค่า CASHPILOT_PROXIED_ONLY บนเวิร์กเกอร์นี้ เบราว์เซอร์จึงต้องใช้พร็อกซี",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "เบราว์เซอร์เริ่มทำงานโดยไม่มีที่อยู่เครือข่าย",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "เวิร์กเกอร์นี้เป็นบิลด์สำหรับการพัฒนา จึงไม่มีอิมเมจเบราว์เซอร์สำหรับเวิร์กเกอร์นี้",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "เวิร์กเกอร์นี้ไม่มีข้อมูลของเบราว์เซอร์นี้",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} ไม่ใช่ส่วนขยายเบราว์เซอร์ในแคตตาล็อกของเวิร์กเกอร์นี้",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "เวิร์กเกอร์นี้ไม่มีเบราว์เซอร์ “{browser}”",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "ขณะนี้เบราว์เซอร์ต้องไม่ทำงาน แต่เวิร์กเกอร์นี้หยุดเบราว์เซอร์ไม่ได้ ({error})",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "ดาวน์โหลด {image} ไม่ได้ ({error})",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "เวิร์กเกอร์หนึ่งตัวเรียกใช้เบราว์เซอร์ได้สูงสุด {max} ตัว",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "ไม่มีทันเนลสำหรับพร็อกซีนั้นทำงานอยู่บนเวิร์กเกอร์นี้",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "ทันเนลของพร็อกซีนั้นยังไม่พร้อม",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "ทันเนลของพร็อกซีนั้นเริ่มใหม่ขณะที่เบราว์เซอร์กำลังเริ่มทำงาน",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านทันเนลของพร็อกซีนั้นไม่ได้ ({error})",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "มีวอลุ่มชื่อ {name} อยู่ และเวิร์กเกอร์นี้ไม่ได้เป็นผู้สร้าง โปรดเปลี่ยนชื่อหรือลบออกก่อน",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "รั้วกั้น LAN บนโฮสต์นี้ไม่สมบูรณ์ โหนดจึงหยุดอยู่จนกว่าเวิร์กเกอร์จะสร้างรั้วกั้นกลับคืนมา",

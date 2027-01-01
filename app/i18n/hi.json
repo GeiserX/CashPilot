@@ -831,6 +831,46 @@
     "text": "एक मशीन अब भी इस ID के साथ चल रही है; पहले वहाँ से सेवा हटाएँ",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "वर्कर के ब्राउज़रों के बारे में उसका जवाब पढ़ा नहीं जा सका।",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "इस ब्राउज़र में एक और बदलाव चल रहा है। थोड़ी देर में फिर कोशिश करें।",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "सर्वर अपने ब्राउज़रों की सूची पढ़ या सहेज नहीं सका। कारण उसके लॉग में है।",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "ब्राउज़र \"{browser}\" पहले से मौजूद है।",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "सर्वर के कैटलॉग में {service} ब्राउज़र एक्सटेंशन नहीं है।",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "इस वर्कर पर \"{browser}\" नाम का कोई ब्राउज़र नहीं है।",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "यह ब्राउज़र वर्कर पर अब भी है। फिर कोशिश करें।",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "वर्कर यह नहीं कर सका। कारण उसके लॉग में है।",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "वर्कर ने समय पर जवाब नहीं दिया। हो सकता है कि वह अब भी इस पर काम कर रहा हो।",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "यह वर्कर 4.1 से पुराना है और ब्राउज़र नहीं चला सकता। पहले इसे अपडेट करें।",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "आप ख़ुद को नहीं हटा सकते",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard फ़ाइल",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "बनने के बाद ब्राउज़र का कंटेनर बदल गया ({fields})।",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "यह वर्कर ब्राउज़र का कंटेनर नहीं पढ़ सका ({error})।",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "इस वर्कर पर CASHPILOT_CONTAINER_DNS पतों की सूची नहीं है।",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "इस वर्कर पर Docker यह नहीं कर सका ({error})।",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "इस वर्कर पर Docker जवाब नहीं दे रहा ({error})।",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "ब्राउज़र \"{browser}\" पहले से मौजूद है।",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "ब्राउज़र शुरू होते ही बंद हो गया।",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "यह वर्कर अपना सुरक्षा घेरा नहीं लगा सका ({error})।",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "इस वर्कर का सुरक्षा घेरा पूरा नहीं है, इसलिए वर्कर के उसे बहाल करने तक ब्राउज़र रुका रहेगा।",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "इस वर्कर पर नेटवर्क पृथक्करण चालू नहीं है (इसका मोड {mode} है), और ब्राउज़र केवल उसके पीछे चलता है।",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "यह वर्कर अपना सुरक्षा घेरा नहीं पढ़ सका ({error}), इसलिए ब्राउज़र रुका रहेगा।",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "यह वर्कर अपने ब्राउज़रों की सूची, {file}, नहीं पढ़ सका ({error})।",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "यह वर्कर अपने ब्राउज़रों की सूची नहीं सहेज सका ({error})।",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "नाम में 1 से {max} वर्ण होते हैं।",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "{name} नाम का कंटेनर मौजूद है, और उसे इस वर्कर ने नहीं बनाया।",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "इस वर्कर पर CASHPILOT_PROXIED_ONLY सेट है, इसलिए ब्राउज़र को प्रॉक्सी चाहिए।",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "ब्राउज़र बिना नेटवर्क पते के शुरू हुआ।",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "यह वर्कर एक डेवलपमेंट बिल्ड है, इसलिए इसके लिए कोई ब्राउज़र इमेज नहीं है।",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "इस वर्कर के पास इस ब्राउज़र का कोई रिकॉर्ड नहीं है।",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "इस वर्कर के कैटलॉग में {service} ब्राउज़र एक्सटेंशन नहीं है।",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "इस वर्कर के पास \"{browser}\" नाम का कोई ब्राउज़र नहीं है।",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "ब्राउज़र को अभी नहीं चलना चाहिए, और यह वर्कर उसे रोक नहीं सका ({error})।",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} डाउनलोड नहीं हो सका ({error})।",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "एक वर्कर अधिकतम {max} ब्राउज़र चलाता है।",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "इस वर्कर पर उस प्रॉक्सी का कोई टनल नहीं चल रहा है।",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "उस प्रॉक्सी का टनल तैयार नहीं है।",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "ब्राउज़र शुरू होते समय उस प्रॉक्सी का टनल फिर से शुरू हो गया।",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "यह वर्कर उस प्रॉक्सी का टनल नहीं पढ़ सका ({error})।",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "{name} नाम का वॉल्यूम मौजूद है, और उसे इस वर्कर ने नहीं बनाया। पहले उसका नाम बदलें या उसे हटाएँ।",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "इस होस्ट पर LAN सुरक्षा घेरा पूरा नहीं है, इसलिए जब तक वर्कर इसे बहाल नहीं करता, नोड रुका रहता है",

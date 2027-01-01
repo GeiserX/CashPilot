@@ -831,6 +831,46 @@
     "text": "Bir makine hâlâ bu ID ile çalışıyor; önce hizmeti oradan kaldırın",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Worker'ın tarayıcılarıyla ilgili yanıtı okunamadı.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Bu tarayıcıda başka bir değişiklik sürüyor. Birazdan tekrar deneyin.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Sunucu, tarayıcı listesini okuyamadı veya kaydedemedi. Nedeni günlüğünde yazıyor.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "\"{browser}\" tarayıcısı zaten var.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service}, sunucunun kataloğunda bir tarayıcı uzantısı değil.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Bu worker'da \"{browser}\" adlı bir tarayıcı yok.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_still_there": {
+    "text": "Bu tarayıcı worker'da hâlâ var. Tekrar deneyin.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Worker bunu yapamadı. Nedeni günlüğünde yazıyor.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_worker_silent": {
+    "text": "Worker zamanında yanıt vermedi. Hâlâ bunun üzerinde çalışıyor olabilir.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Bu worker 4.1'den eski ve tarayıcı çalıştıramaz. Önce onu güncelleyin.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Kendinizi silemezsiniz",
     "source": "9913ca7b8468"
@@ -13014,6 +13054,122 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard dosyası",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Tarayıcının konteyneri oluşturulduktan sonra değişti ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Bu worker, tarayıcının konteynerini okuyamadı ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "Bu worker'daki CASHPILOT_CONTAINER_DNS bir adres listesi değil.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Bu worker'daki Docker bunu yapamadı ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker bu worker'da yanıt vermiyor ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "\"{browser}\" tarayıcısı zaten var.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Tarayıcı başlatıldıktan hemen sonra kapandı.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Bu worker bariyerini kuramadı ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Bu worker'ın bariyeri tam değil, bu yüzden worker onu geri yükleyene kadar tarayıcı durdurulmuş kalır.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Bu worker'da ağ yalıtımı açık değil (modu: {mode}) ve bir tarayıcı yalnızca onun arkasında çalışır.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Bu worker bariyerini okuyamadı ({error}), bu yüzden tarayıcı durdurulmuş kalır.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Bu worker, tarayıcı listesini ({file}) okuyamadı ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Bu worker, tarayıcı listesini kaydedemedi ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Bir ad 1 ila {max} karakterden oluşur.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "{name} adlı bir konteyner var ve onu bu worker oluşturmadı.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "Bu worker'da CASHPILOT_PROXIED_ONLY ayarlı, bu yüzden bir tarayıcının proxy'ye ihtiyacı var.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "Tarayıcı bir ağ adresi olmadan başladı.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Bu worker bir geliştirme derlemesi, bu yüzden onun için bir tarayıcı imajı yok.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "Bu worker'da bu tarayıcıya ait bir kayıt yok.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service}, bu worker'ın kataloğunda bir tarayıcı uzantısı değil.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Bu worker'ın \"{browser}\" adlı bir tarayıcısı yok.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Tarayıcı şu anda çalışmamalı, ancak bu worker onu durduramadı ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} indirilemedi ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "Bir worker en fazla {max} tarayıcı çalıştırır.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "Bu worker'da o proxy için çalışan bir tünel yok.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "O proxy'nin tüneli hazır değil.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "Tarayıcı başlarken o proxy'nin tüneli yeniden başladı.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "Bu worker, o proxy'nin tünelini okuyamadı ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "{name} adlı bir birim var ve onu bu worker oluşturmadı. Önce adını değiştirin veya onu kaldırın.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "LAN bariyeri bu ana makinede tamamlanmamış, bu yüzden düğüm, worker bariyeri onarana kadar durdurulmuş kalır",
