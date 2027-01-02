@@ -23,6 +23,7 @@ use super::sidecar::{
     self, LIVE_STATES, age_seconds, going, is_earner, is_shared, is_tunnel, is_tunnel_for, own_key,
     started_at, tunnel_id_of,
 };
+use super::status;
 use super::tunnel_mgr;
 use super::watchdog;
 use super::{MOVING_SUFFIX, ProxyError, SIDECAR_STOP_SECONDS, STAGED_SUFFIX, UNREAD_TRIP_PASSES};
@@ -1086,12 +1087,13 @@ pub async fn finish_stale_staged(
     if !is_shared(Some(staged), Some(pid)) {
         return None;
     }
+    let busy = || {
+        let key = "reason.tunnel.busy";
+        Some((t(key, json!({})), Some(json!({"code": key, "params": {}}))))
+    };
     let lock = state.proxied.proxy_lock(pid);
     let Ok(_guard) = lock.try_lock() else {
-        return Some((
-            t("reason.tunnel.busy", json!({})),
-            Some(json!({"code": "reason.tunnel.busy", "params": {}})),
-        ));
+        return busy();
     };
     let key = own_key(Some(staged));
     let final_name = shared_tunnel_name(pid, key);
@@ -1124,18 +1126,9 @@ pub async fn finish_stale_staged(
         ));
     }
     if tunnel_mgr::replaced_before_use(staged) {
-        let failed = state
-            .proxied
-            .replace_failed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(f) = failed
-            .get(id_of(staged))
-            .or_else(|| current.as_ref().and_then(|c| failed.get(id_of(c))))
-        {
-            return Some((f.reason.clone(), f.reason_wire.clone()));
-        }
-        return Some(("Waiting to replace an older tunnel.".to_owned(), None));
+        return status::own_replacement_failure(state, id_of(staged))
+            .or_else(|| status::own_replacement_failure(state, id_of(current.as_ref()?)))
+            .or_else(busy);
     }
     let res = tunnel_mgr::finish_staged(
         state,
@@ -1151,13 +1144,7 @@ pub async fn finish_stale_staged(
         Ok(_) => None,
         Err(tunnel_mgr::FinishStagedError::Unusable(msg)) => Some((msg, None)),
         Err(tunnel_mgr::FinishStagedError::Proxy(ProxyError::DeployTargetChanged { .. })) => {
-            Some((
-                t("reason.tunnel.recovery_skipped_target_changed", json!({})),
-                Some(json!({
-                    "code": "reason.tunnel.recovery_skipped_target_changed",
-                    "params": {}
-                })),
-            ))
+            Some(status::recovery_skipped())
         }
         Err(tunnel_mgr::FinishStagedError::Proxy(err)) => {
             let txt = redact::redact(&err.message(), &[]);
