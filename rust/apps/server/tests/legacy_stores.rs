@@ -101,16 +101,16 @@ fn snapshot(path: &Path, account_ddl: bool) -> Snapshot {
         let tokens = regex::Regex::new(r"--[^\n]*|'(?:''|[^'])*'|\w+|\S").unwrap();
         for row in rows(
             &db,
-            "SELECT name,sql FROM sqlite_schema WHERE sql IS NOT NULL",
+            "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL",
         ) {
-            let [Value::Text(name), Value::Text(sql)] = row.as_slice() else {
+            let [Value::Text(kind), Value::Text(name), Value::Text(sql)] = row.as_slice() else {
                 unreachable!()
             };
             let ddl = tokens
                 .find_iter(sql)
                 .map(|m| Value::Text(m.as_str().into()))
                 .collect();
-            result.insert(format!("ddl {name}"), vec![ddl]);
+            result.insert(format!("ddl {kind} {name}"), vec![ddl]);
         }
     }
     result
@@ -147,7 +147,7 @@ fn rejects_changed_worker_identity() {
 }
 
 #[test]
-#[should_panic(expected = "store differs at ddl rotate_collector_DELETE")]
+#[should_panic(expected = "store differs at ddl trigger rotate_collector_DELETE")]
 fn rejects_changed_trigger_body() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cashpilot.db");
@@ -161,6 +161,24 @@ fn rejects_changed_trigger_body() {
         )
         .unwrap();
     same(&snapshot(&path, true), &before);
+}
+
+#[test]
+#[should_panic(expected = "store differs at ddl table shared")]
+fn trigger_with_same_name_cannot_hide_a_changed_table_constraint() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema = |limit: i32| {
+        let path = dir.path().join(format!("{limit}.db"));
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE shared(n INTEGER CHECK(n>{limit}));
+                 CREATE TRIGGER shared AFTER INSERT ON shared BEGIN SELECT 1; END;"
+            ))
+            .unwrap();
+        snapshot(&path, true)
+    };
+    same(&schema(1), &schema(0));
 }
 
 fn fixture_key() -> String {
@@ -469,6 +487,7 @@ fn release_37_upgrades_twice_and_restores_over_a_live_wal() {
         0,
     );
     assert!(!wal.exists());
+    assert!(!shm.exists());
     let restored = snapshot(&path, false);
     original.insert("journal_mode".into(), restored["journal_mode"].clone());
     same(&restored, &original);

@@ -1,5 +1,5 @@
-//! The tests of `scripts/cashpilot-vm`. It runs on Linux hosts only: it reads `/proc`
-//! and needs bash 4, flock and the GNU tools.
+//! Tests for `scripts/cashpilot-vm` run on Linux and read `/proc`.
+//! They require Bash 4, `flock`, `jq` and the GNU tools.
 #![cfg(target_os = "linux")]
 #![expect(
     dead_code,

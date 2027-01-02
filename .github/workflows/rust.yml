@@ -219,7 +219,7 @@ jobs:
         run: |
           cargo build --locked -p cashpilot-store-server -p cashpilot-account-upgrade-replay
           CASHPILOT_REPLAY_BIN="$PWD/target/debug" cargo test --locked -p cashpilot-server --test legacy_stores -- --include-ignored | tee "$RUNNER_TEMP/stores.log"
-          grep -q '^test result: ok\. 5 passed;' "$RUNNER_TEMP/stores.log"
+          grep -q '^test result: ok\. 6 passed;' "$RUNNER_TEMP/stores.log"
 
       - name: Compare ASGI routes and health responses with both binaries
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'

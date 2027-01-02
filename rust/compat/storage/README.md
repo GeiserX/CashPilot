@@ -3,8 +3,9 @@
 [legacy_stores.rs](../../apps/server/tests/legacy_stores.rs) replays the server
 upgrade cases on Linux. Run the [verification commands](../../crates/store-server/README.md#verification)
 to build the two helper programs and include the three integration tests.
-The other two tests change a worker identity and a trigger body to check that
-the comparison catches both.
+Three negative tests change a worker identity, a trigger body and a table
+constraint. The last case gives the table and trigger the same name so the
+snapshot must distinguish them by type.
 
 `stores.json.gz` contains 25 named SQL dumps, including the empty input for a
 fresh install. The 4.0.7 compatibility drivers at `93dda27bb` used three older
