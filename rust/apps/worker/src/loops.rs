@@ -1048,6 +1048,8 @@ pub async fn run_docker_guard_loop(
     }
 
     if docker_ready {
+        let earner_mode = crate::secret_env::resolve_for_state(&state).await;
+        crate::secret_env::log_resolved_mode(&state, earner_mode);
         run_hold_direct_earners_isolated(state.clone()).await;
         refresh_egress_ip(&state).await;
         let started = Instant::now();
@@ -1094,6 +1096,8 @@ pub async fn run_docker_guard_loop(
                     std::io::stderr(),
                     "INFO: Docker: direct ({access}, came back after start)"
                 );
+                let earner_mode = crate::secret_env::resolve_for_state(&state).await;
+                crate::secret_env::log_resolved_mode(&state, earner_mode);
                 run_hold_direct_earners_isolated(state.clone()).await;
                 refresh_egress_ip(&state).await;
                 let started = Instant::now();

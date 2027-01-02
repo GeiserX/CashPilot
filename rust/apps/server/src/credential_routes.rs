@@ -229,18 +229,42 @@ async fn remove(
     .map_err(|_| unavailable())?
 }
 
+fn secret_keys_for(slug: &str) -> Vec<String> {
+    load_catalog()
+        .get(slug)
+        .and_then(|s| s.data()["docker"]["env"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|v| v["secret"] == true)
+        .filter_map(|v| v["key"].as_str())
+        .filter(|k| !k.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
 fn covered(slug: &str) -> bool {
     !slug.starts_with("custom-")
         && load_catalog().get(slug).is_some_and(|s| {
-            let docker = &s.data()["docker"];
-            docker["secrets_in_file"] != false
-                && docker["env"].as_array().is_some_and(|fields| {
-                    fields.iter().any(|v| {
-                        v["secret"] == true && v["key"].as_str().is_some_and(|k| !k.is_empty())
-                    })
-                })
+            s.data()["docker"]["secrets_in_file"] != false && !secret_keys_for(slug).is_empty()
         })
 }
+
+/// Whether the worker would move this container's credential into a file.
+/// Uses `shape.secrets_in_config` when reported by the worker; for an older worker
+/// that sends only variable names, counts the container when it has one of the secret keys.
+fn secret_in_config(shape: &Value, slug: &str) -> bool {
+    if let Some(said) = shape.get("secrets_in_config").and_then(Value::as_bool) {
+        return said;
+    }
+    let keys = secret_keys_for(slug);
+    shape["env_keys"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|k| keys.iter().any(|secret| secret == k))
+}
+
 async fn earners(State(auth): State<Arc<AuthState>>) -> Answer {
     let mut rows = auth.store.list_workers().map_err(|_| unavailable())?;
     rows.sort_by(|a, b| a.name.cmp(&b.name));
@@ -276,7 +300,7 @@ async fn earners(State(auth): State<Arc<AuthState>>) -> Answer {
             if covered(slug) {
                 if c["shape"]["secrets_file"] == true {
                     file += 1
-                } else {
+                } else if secret_in_config(&c["shape"], slug) {
                     config += 1
                 }
             }
@@ -295,7 +319,25 @@ async fn earners(State(auth): State<Arc<AuthState>>) -> Answer {
         let mode = info["earner_secrets"]
             .as_str()
             .filter(|v| matches!(*v, "file" | "env" | "unavailable"));
-        result.push(json!({"worker_id":w.id,"worker":w.name,"kind":kind,"mode":mode,"status":w.status,"in_file":known.then_some(file),"in_config":known.then_some(config)}));
+        let source = info["earner_secrets_source"]
+            .as_str()
+            .filter(|v| matches!(*v, "setting" | "default"));
+        let can_switch = kind == "docker"
+            && info["features"].as_array().is_some_and(|arr| {
+                arr.iter()
+                    .any(|f| f.as_str() == Some("earner_secrets_switch"))
+            });
+        result.push(json!({
+            "worker_id": w.id,
+            "worker": w.name,
+            "kind": kind,
+            "mode": mode,
+            "status": w.status,
+            "source": source,
+            "can_switch": can_switch,
+            "in_file": known.then_some(file),
+            "in_config": known.then_some(config),
+        }));
     }
     Ok(Json(result).into_response())
 }

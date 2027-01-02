@@ -776,9 +776,9 @@ recreate any container.
 
 ### Optional: switch existing installs to file-backed earner secrets
 
-On a fresh install the README installer sets `CASHPILOT_EARNER_SECRETS=file` in `.env`. Existing installs keep the 3.x default (`env`) so nothing changes unexpectedly on upgrade.
+With `CASHPILOT_EARNER_SECRETS` unset (or empty), a new install defaults to `file` mode automatically and records the choice in `/data/.earner_secrets_file`. An upgraded install keeps `env` mode while any earner holds a password in Docker's container settings, so nothing restarts or changes unexpectedly on upgrade. Once the last such earner is removed, the worker counts as new and uses `file` mode on its next start or deploy.
 
-To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` (or set **Earner credentials** to `file` in your worker template) and recreate `cashpilot-worker`. Newly deployed or recreated earner containers then receive their credentials via read-only `0400` files instead of container environment variables, so `docker inspect` no longer exposes them.
+To switch an upgraded box right away, use **Switch to file mode** in **Settings > Earner credentials**, or set `CASHPILOT_EARNER_SECRETS=file` in `.env` (or in your worker template) and recreate `cashpilot-worker`. To force the old behaviour explicitly, set `CASHPILOT_EARNER_SECRETS=env`. Newly deployed or recreated earner containers in `file` mode receive their credentials via read-only `0400` files instead of container environment variables, so `docker inspect` no longer exposes them.
 
 ### Docker hosts (`DOCKER_HOST` and TLS variables)
 

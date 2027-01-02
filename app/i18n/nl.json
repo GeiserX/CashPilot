@@ -3607,6 +3607,62 @@
     "text": "De verdien-apps op {box} beschermen",
     "source": "650912368ca5"
   },
+  "app.es.switch.confirm": {
+    "text": "{box} overschakelen naar bestandsmodus? CashPilot Club rolt daarna elke draaiende verdien-app opnieuw uit die een wachtwoord in de Docker-configuratie bewaart, waardoor elke app één keer herstart. Gestopte verdien-apps, een dienst met een gestopte kopie en een proxykopie blijven ongewijzigd en schakelen over bij de volgende uitrol. Om terug te gaan, stel CASHPILOT_EARNER_SECRETS=env in op de worker.",
+    "source": "b08fe1dc7ff6"
+  },
+  "app.es.switch.failed_item": {
+    "text": "{slug}: {error}",
+    "source": "5425364d98cc"
+  },
+  "app.es.switch.later": {
+    "text": "Deze schakelen over bij de volgende uitrol: {names}.",
+    "source": "3451257a1def"
+  },
+  "app.es.switch.move": {
+    "text": "Nu opnieuw uitrollen",
+    "source": "599832d255c9"
+  },
+  "app.es.switch.moving": {
+    "text": "{slug} opnieuw uitrollen ({i} van {n})…",
+    "source": "7aec055783a5"
+  },
+  "app.es.switch.not_confirmed": {
+    "text": "{slug} is opnieuw uitgerold, maar de worker heeft dit niet bevestigd: {error}",
+    "source": "0426024ec4a1"
+  },
+  "app.es.switch.offer": {
+    "text": "Deze machine is bijgewerkt, waardoor wachtwoorden in de Docker-configuratie zijn gebleven. Nieuwe installaties bewaren ze in een bestand.",
+    "source": "56ec671ea872"
+  },
+  "app.es.switch.on": {
+    "text": "Bestandsmodus staat aan.",
+    "source": "48175ccdd19f"
+  },
+  "app.es.switch.on_failed": {
+    "text": "Overschakelen naar bestandsmodus mislukt: {error}",
+    "source": "9135004dae5d"
+  },
+  "app.es.switch.on_moved": {
+    "text": "Bestandsmodus staat aan. Opnieuw uitgerold: {names}.",
+    "source": "b462dab8c68b"
+  },
+  "app.es.switch.on_partial": {
+    "text": "{done} Niet gelukt: {failed}",
+    "source": "743477e07a79"
+  },
+  "app.es.switch.still_in_config": {
+    "text": "{slug} bewaart het wachtwoord nog in de Docker-configuratie omdat het niet vanuit een bestand kan starten. Het worker-logboek vermeldt de reden",
+    "source": "74a4122a6c23"
+  },
+  "app.es.switch.turn_on": {
+    "text": "Overschakelen naar bestandsmodus",
+    "source": "18affbbb2153"
+  },
+  "app.es.switch.turning_on": {
+    "text": "Overschakelen naar bestandsmodus…",
+    "source": "54e51d423946"
+  },
   "app.es.to_redeploy": {
     "text": "{n, plural, one {# verdien-app om na stap 2 opnieuw uit te rollen} other {# verdien-apps om na stap 2 opnieuw uit te rollen}}",
     "source": "987f0a6aa92a"

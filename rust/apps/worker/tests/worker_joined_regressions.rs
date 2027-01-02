@@ -1175,6 +1175,7 @@ async fn restore_through_proxy_uses_container_network_and_no_restart_policy() {
         wallet_seed: None,
         settle_seconds: 0.0,
         expect_image: String::new(),
+        only_if_running: false,
     };
 
     let out = restore::restore_state(state.clone(), "mysterium".into(), archives, spec)

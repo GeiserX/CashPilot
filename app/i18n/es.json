@@ -3607,6 +3607,62 @@
     "text": "Proteger las apps de ingresos de {box}",
     "source": "650912368ca5"
   },
+  "app.es.switch.confirm": {
+    "text": "¿Cambiar {box} al modo archivo? CashPilot Club volverá a desplegar cada app de ingresos en ejecución que guarde una contraseña en la configuración de Docker, por lo que cada una se reiniciará una vez. Una app de ingresos detenida, un servicio con una copia detenida y una copia por proxy se quedan como están y pasan al modo archivo la próxima vez que se desplieguen. Para volver atrás, define CASHPILOT_EARNER_SECRETS=env en el worker.",
+    "source": "b08fe1dc7ff6"
+  },
+  "app.es.switch.failed_item": {
+    "text": "{slug}: {error}",
+    "source": "5425364d98cc"
+  },
+  "app.es.switch.later": {
+    "text": "Estas pasarán al modo archivo la próxima vez que se desplieguen: {names}.",
+    "source": "3451257a1def"
+  },
+  "app.es.switch.move": {
+    "text": "Volver a desplegarlas ahora",
+    "source": "599832d255c9"
+  },
+  "app.es.switch.moving": {
+    "text": "Volviendo a desplegar {slug} ({i} de {n})…",
+    "source": "7aec055783a5"
+  },
+  "app.es.switch.not_confirmed": {
+    "text": "{slug} se volvió a desplegar, pero el worker no lo confirmó: {error}",
+    "source": "0426024ec4a1"
+  },
+  "app.es.switch.offer": {
+    "text": "Este equipo se actualizó, así que sus contraseñas quedaron en la configuración de Docker. Las instalaciones nuevas las guardan en un archivo.",
+    "source": "56ec671ea872"
+  },
+  "app.es.switch.on": {
+    "text": "El modo archivo está activado.",
+    "source": "48175ccdd19f"
+  },
+  "app.es.switch.on_failed": {
+    "text": "No se pudo cambiar al modo archivo: {error}",
+    "source": "9135004dae5d"
+  },
+  "app.es.switch.on_moved": {
+    "text": "El modo archivo está activado. Desplegadas de nuevo: {names}.",
+    "source": "b462dab8c68b"
+  },
+  "app.es.switch.on_partial": {
+    "text": "{done} No completado: {failed}",
+    "source": "743477e07a79"
+  },
+  "app.es.switch.still_in_config": {
+    "text": "{slug} sigue guardando su contraseña en la configuración de Docker porque no puede iniciarse desde un archivo. El registro del worker explica el motivo",
+    "source": "74a4122a6c23"
+  },
+  "app.es.switch.turn_on": {
+    "text": "Cambiar al modo archivo",
+    "source": "18affbbb2153"
+  },
+  "app.es.switch.turning_on": {
+    "text": "Cambiando al modo archivo…",
+    "source": "54e51d423946"
+  },
   "app.es.to_redeploy": {
     "text": "{n, plural, one {# app de ingresos por volver a desplegar tras el paso 2} many {# apps de ingresos por volver a desplegar tras el paso 2} other {# apps de ingresos por volver a desplegar tras el paso 2}}",
     "source": "987f0a6aa92a"
