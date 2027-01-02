@@ -150,7 +150,12 @@ pub fn status_error(status: u16) -> Option<Output> {
     match status {
         200..=299 => None,
         401 | 403 => Some(Output::error(ErrorKind::Auth)),
-        429 | 500..=599 => Some(Output::error(ErrorKind::Transient)),
+        // The number tells a limit on requests from a provider that is down.
+        429 => Some(Output::with_error(
+            ErrorKind::Transient,
+            "temporary provider failure (HTTP 429)",
+        )),
+        500..=599 => Some(Output::error(ErrorKind::Transient)),
         _ => Some(Output::unclassified(format!("HTTP {status}"))),
     }
 }

@@ -969,6 +969,16 @@ mod tests {
             out.error_kind = kind;
             assert_eq!(classify(&out), want, "{error}");
         }
+        // The shared texts for an HTTP status keep a limit apart from a provider that is down.
+        for (status, want) in [
+            (403, "bad_credentials"),
+            (429, "provider_rate_limited"),
+            (500, "provider_down"),
+            (503, "provider_down"),
+        ] {
+            let out = collectors::status_error(status).unwrap();
+            assert_eq!(classify(&out), want, "{status}: {}", out.error);
+        }
     }
 
     /// Runs the "Test login" button for `slug` against a provider that gives these answers.
