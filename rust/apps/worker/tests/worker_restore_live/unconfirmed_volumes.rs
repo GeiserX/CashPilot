@@ -114,7 +114,7 @@ async fn a_volume_that_stayed_without_its_helper_is_reported_as_unverified() {
             &target,
             300,
             None,
-            "del-helper-lost",
+            &uuid::Uuid::new_v4().to_string(),
         )
         .unwrap();
         let qs: String = url::form_urlencoded::Serializer::new(String::new())

@@ -1905,9 +1905,10 @@ mod tests {
     }
 
     /// The single line of `text`, read where a line without a type is SOCKS5.
+    #[track_caller]
     fn one(text: &str) -> Line {
         let mut lines = parse_lines(Tr::EN, text, "socks5").unwrap();
-        assert_eq!(lines.len(), 1, "{text}");
+        assert_eq!(lines.len(), 1);
         lines.remove(0)
     }
 
@@ -1996,22 +1997,25 @@ mod tests {
             (seed >> 16) as usize % below
         };
         let hidden = |text: &str| -> String { text.bytes().map(|b| format!("%{b:02X}")).collect() };
-        for _ in 0..300 {
+        for case in 0..300 {
             let length = 1 + next(24);
             let password: String = (0..length).map(|_| signs[next(signs.len())]).collect();
             let user = format!("u_{}", next(1000));
             let encoded = format!("{}:{}", hidden(&user), hidden(&password));
-            for text in [
+            for (way, text) in [
                 format!("socks5://{encoded}@gate.example.net:7000"),
                 format!("http://{encoded}@gate.example.net:7000"),
                 format!("{user}:{password}@gate.example.net:7000"),
                 format!("203.0.113.9:7000:{user}:{password}"),
-            ] {
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let line = one(&text);
                 assert_eq!(
                     (line.error.as_str(), &line.username, &line.password),
                     ("", &user, &password),
-                    "{text}"
+                    "case {case}, way {way}"
                 );
             }
         }

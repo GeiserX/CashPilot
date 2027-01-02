@@ -123,11 +123,10 @@ fn money4band(more: Value) -> Value {
 }
 
 fn without_secrets(text: &[u8]) {
-    for secret in SECRETS {
+    for (n, secret) in SECRETS.iter().enumerate() {
         assert!(
             !text.windows(secret.len()).any(|w| w == secret.as_bytes()),
-            "a secret ({}...) is readable",
-            &secret[..9]
+            "secret {n} of the list is readable"
         );
     }
 }

@@ -37,12 +37,13 @@ fn daemon_error() -> Value {
 }
 
 impl TestBox {
-    async fn restore(&self, nonce: &str) -> (StatusCode, Value) {
+    async fn restore(&self) -> (StatusCode, Value) {
         let bundle = make_bundle(SLUG, PB_FOLDER, b"key", 0, 0o600);
         let mut body = proxybase_catalog_spec(&self.state);
         body["bundle_b64"] = json!(STANDARD.encode(&bundle));
         body["passphrase"] = json!(PASS);
-        body["approval"] = json!(sign_restore(&self.state, SLUG, &bundle, nonce));
+        let nonce = uuid::Uuid::new_v4().to_string();
+        body["approval"] = json!(sign_restore(&self.state, SLUG, &bundle, &nonce));
         let uri = format!("/api/containers/{SLUG}/restore");
         req(&self.app, Method::POST, &uri, Some(body), &[]).await
     }
@@ -50,7 +51,7 @@ impl TestBox {
     /// A restore that wrote its volume and then failed: the helper and the volume stay.
     async fn unfinished(&self) {
         self.docker.inner.lock().unwrap().mutate_readback_bytes = true;
-        let (st, got) = self.restore("unfinished").await;
+        let (st, got) = self.restore().await;
         assert_eq!(st, StatusCode::CONFLICT, "{got}");
         assert!(self.has_container(HELPER));
         assert!(self.has_volume());
@@ -122,14 +123,15 @@ impl TestBox {
     }
 }
 
-fn approval(key: &str, target: &str, nonce: &str) -> String {
+/// Each approval has a nonce of its own, so two of them are never one.
+fn approval(key: &str, target: &str) -> String {
     step_up::sign(
         key,
         step_up::ACTION_DELETE_CRITICAL,
         target,
         300,
         None,
-        nonce,
+        &uuid::Uuid::new_v4().to_string(),
     )
     .unwrap()
 }
@@ -157,12 +159,12 @@ async fn an_approval_to_delete_data_counts_for_one_service_one_box_and_one_time(
         ("junk", Some("junk".to_owned())),
         (
             "another service",
-            Some(approval(WORKER_KEY, &other_service, "d1")),
+            Some(approval(WORKER_KEY, &other_service)),
         ),
-        ("another box", Some(approval(WORKER_KEY, &other_box, "d2"))),
+        ("another box", Some(approval(WORKER_KEY, &other_box))),
         (
             "another key",
-            Some(approval("the-key-of-another-worker-0123456", &mine, "d3")),
+            Some(approval("the-key-of-another-worker-0123456", &mine)),
         ),
     ] {
         let (st, got) = b.delete(&query, token.as_deref()).await;
@@ -179,7 +181,7 @@ async fn an_approval_to_delete_data_counts_for_one_service_one_box_and_one_time(
         .unwrap()
         .fail_delete_volume_names
         .insert(volume);
-    let token = approval(WORKER_KEY, &mine, "d4");
+    let token = approval(WORKER_KEY, &mine);
     let (st, got) = b.delete(&query, Some(&token)).await;
     assert_eq!(st, StatusCode::OK, "{got}");
     assert_eq!(got["failed_volumes"], json!([PB_VOL]));
@@ -234,7 +236,7 @@ async fn nothing_is_removed_while_the_hold_cannot_be_written() {
     std::fs::create_dir(dir.join(".restore_unfinished.tmp")).unwrap();
     let target = step_up::delete_target(SLUG, &b.state.client_id, Some(&set));
     let before = b.writes();
-    let token = approval(WORKER_KEY, &target, "h1");
+    let token = approval(WORKER_KEY, &target);
     let (st, got) = b.delete(&confirmed(&set), Some(&token)).await;
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE, "{got}");
     assert_eq!(b.writes(), before);
@@ -242,7 +244,7 @@ async fn nothing_is_removed_while_the_hold_cannot_be_written() {
     assert!(b.has_volume());
 
     std::fs::remove_dir(dir.join(".restore_unfinished.tmp")).unwrap();
-    let token = approval(WORKER_KEY, &target, "h2");
+    let token = approval(WORKER_KEY, &target);
     let (st, got) = b.delete(&confirmed(&set), Some(&token)).await;
     assert_eq!(st, StatusCode::OK, "{got}");
     assert!(!b.has_container(HELPER));
@@ -252,7 +254,7 @@ async fn nothing_is_removed_while_the_hold_cannot_be_written() {
 #[tokio::test]
 async fn a_service_that_must_use_a_proxy_is_not_restored_without_one() {
     let only_proxied = a_box(|state| state.proxied_only = true).await;
-    let (st, got) = only_proxied.restore("p1").await;
+    let (st, got) = only_proxied.restore().await;
     assert_eq!(st, StatusCode::FORBIDDEN, "{got}");
     let text = got["detail"].as_str().unwrap();
     assert!(text.contains("CASHPILOT_PROXIED_ONLY"), "{text}");
@@ -260,7 +262,7 @@ async fn a_service_that_must_use_a_proxy_is_not_restored_without_one() {
 
     let routed = a_box(|_| {}).await;
     guards::route_mark(&routed.state.data_dir, SLUG, 7).unwrap();
-    let (st, got) = routed.restore("p2").await;
+    let (st, got) = routed.restore().await;
     assert_eq!(st, StatusCode::FORBIDDEN, "{got}");
     assert!(routed.writes().is_empty(), "{:?}", routed.writes());
     for b in [&only_proxied, &routed] {
@@ -284,7 +286,7 @@ async fn a_volume_that_cannot_be_checked_counts_as_there() {
     ] {
         let b = a_box(|_| {}).await;
         b.refuse(Method::GET, "/volumes/proxybase-data", status, body);
-        let (st, got) = b.restore("v1").await;
+        let (st, got) = b.restore().await;
         assert_eq!(st, StatusCode::CONFLICT, "{got}");
         assert_eq!(got["restored"], false, "{got}");
         let text = got["detail"].as_str().unwrap();
@@ -315,7 +317,7 @@ async fn an_empty_helper_goes_before_the_next_restore_and_one_that_stays_refuses
         );
         inner.fail_delete_container_names.insert(HELPER.into());
     }
-    let (st, got) = b.restore("e1").await;
+    let (st, got) = b.restore().await;
     assert_eq!(st, StatusCode::CONFLICT, "{got}");
     assert_eq!(got["restored"], false, "{got}");
     let text = got["detail"].as_str().unwrap();
@@ -326,7 +328,7 @@ async fn an_empty_helper_goes_before_the_next_restore_and_one_that_stays_refuses
 
     let inner = &b.docker.inner;
     inner.lock().unwrap().fail_delete_container_names.clear();
-    let (st, got) = b.restore("e2").await;
+    let (st, got) = b.restore().await;
     assert_eq!(st, StatusCode::OK, "{got}");
     assert!(!b.has_container(HELPER));
     assert!(b.has_container("cashpilot-proxybase-xyz"));
@@ -345,14 +347,14 @@ async fn a_restore_shows_the_socket_proxys_reason_and_never_dockers_words() {
             StatusCode::INTERNAL_SERVER_ERROR,
             daemon_error(),
         );
-        let (st, got) = b.restore("w1").await;
+        let (st, got) = b.restore().await;
         assert!(!st.is_success(), "{part}: {got}");
         assert!(!got.to_string().contains("daemon-words"), "{part}: {got}");
 
         let b = a_box(|_| {}).await;
         let reason = "this request is not allowlisted";
         b.refuse(method, part, StatusCode::FORBIDDEN, sockguard(reason));
-        let (st, got) = b.restore("w2").await;
+        let (st, got) = b.restore().await;
         assert_eq!(st, refused, "{part}: {got}");
         let text = got["detail"].as_str().unwrap();
         assert!(text.contains(reason), "{part}: {text}");
