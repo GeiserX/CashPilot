@@ -39,6 +39,9 @@ struct Docker {
     ignores_filters: bool,
     /// The socket proxy of 4.0.
     old_proxy: bool,
+    stop_fails: bool,
+    /// Runs when a browser is looked at, once.
+    on_look: Option<Box<dyn FnOnce() + Send>>,
     made: usize,
     log: Vec<String>,
 }
@@ -170,10 +173,16 @@ async fn list(
 }
 
 async fn inspect(State(docker): State<Shared>, Path(id): Path<String>) -> Response {
-    match docker.lock().unwrap().find(&id) {
-        Some(container) => Json(container.clone()).into_response(),
-        None => missing(),
+    let mut docker = docker.lock().unwrap();
+    let Some(container) = docker.find(&id).cloned() else {
+        return missing();
+    };
+    if name_of(&container) == BROWSER
+        && let Some(then) = docker.on_look.take()
+    {
+        then();
     }
+    Json(container).into_response()
 }
 
 async fn remove(State(docker): State<Shared>, Path(id): Path<String>) -> Response {
@@ -192,6 +201,9 @@ fn name_of(container: &Value) -> String {
 
 async fn act(State(docker): State<Shared>, Path((id, action)): Path<(String, String)>) -> Response {
     let mut docker = docker.lock().unwrap();
+    if docker.stop_fails && action == "stop" {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let Some(container) = docker.find(&id) else {
         return missing();
     };
@@ -572,6 +584,63 @@ async fn losing_the_fence_stops_the_browser_until_it_is_back() {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     worker.is("running").await;
+}
+
+/// The guard read "off", and the owner presses Start before it acts on that.
+#[tokio::test]
+async fn the_guard_does_not_stop_a_browser_that_was_just_started() {
+    let worker = Box_::new().await;
+    worker.make().await;
+    worker.is("running").await;
+    let list = worker.state.data_dir.join("desktops.json");
+    let save = |running: bool| {
+        let list = list.clone();
+        move || {
+            let mut saved: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+            saved["default"]["running"] = json!(running);
+            std::fs::write(&list, saved.to_string()).unwrap();
+        }
+    };
+    worker.log();
+
+    save(false)();
+    worker.docker.lock().unwrap().on_look = Some(Box::new(save(true)));
+    desktops::guard(&worker.state).await;
+    assert!(worker.docker.lock().unwrap().on_look.is_none());
+    assert!(worker.running());
+    assert!(worker.log().is_empty());
+
+    // A stop that Docker did not finish is still finished here.
+    save(false)();
+    desktops::guard(&worker.state).await;
+    assert!(!worker.running());
+}
+
+#[tokio::test]
+async fn a_running_browser_still_says_what_went_wrong() {
+    let worker = Box_::new().await;
+    worker.make().await;
+    worker.is("running").await;
+    // This Docker downloads no image, so the browser of before stays.
+    worker
+        .ask(Method::POST, "/default/update-image", Value::Null)
+        .await;
+    let browser = worker.is("running").await;
+    assert_eq!(
+        browser["status_reason"]["code"], "reason.browser.pull_failed",
+        "{browser}"
+    );
+
+    // Without its fence it must stop. When Docker does not stop it, the page says so.
+    worker.fence(false);
+    worker.docker.lock().unwrap().stop_fails = true;
+    desktops::guard(&worker.state).await;
+    assert!(worker.running());
+    let browser = worker.is("held").await;
+    assert_eq!(
+        browser["status_reason"]["code"], "reason.browser.not_stopped",
+        "{browser}"
+    );
 }
 
 /// After a later version was taken back.

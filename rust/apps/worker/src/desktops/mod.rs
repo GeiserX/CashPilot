@@ -597,8 +597,15 @@ pub async fn guard(state: &Arc<WorkerState>) {
         if let Ok(saved) = &saved
             && saved.get(&id).is_some_and(|entry| !entry.running)
         {
-            // A stop that Docker did not finish.
-            let _ = stop(state, &container).await;
+            // A stop that Docker did not finish, unless the owner pressed Start since that read.
+            // Whoever holds the lock changes this browser now, so the next pass looks again.
+            let lock = state.desktops.change_lock(&id);
+            if let Ok(_change) = lock.try_lock()
+                && saved::read(state)
+                    .is_ok_and(|now| now.get(&id).is_some_and(|entry| !entry.running))
+            {
+                let _ = stop(state, &container).await;
+            }
             continue;
         }
         let problem = match saved.as_ref().map(|all| all.get(&id)) {
@@ -878,9 +885,12 @@ impl Runtime {
         let is_up = container.as_ref().is_some_and(is_active);
         let (status, status_detail) = match live.problem {
             _ if live.working > 0 => (InstanceStatus::Starting, None),
-            _ if is_up => (InstanceStatus::Running, None),
+            // Also while it still runs, because Docker did not stop it.
             Some(Problem::Held(why)) => (InstanceStatus::Held, Some(why)),
+            // An update that failed leaves the browser of before running.
+            Some(Problem::Failed(why)) if is_up => (InstanceStatus::Running, Some(why)),
             Some(Problem::Failed(why)) => (InstanceStatus::Error, Some(why)),
+            None if is_up => (InstanceStatus::Running, None),
             None if saved.running => (InstanceStatus::Starting, None),
             None => (InstanceStatus::Stopped, None),
         };
