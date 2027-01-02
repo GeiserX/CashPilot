@@ -49,9 +49,10 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     live_routes::{catalog_overlay, load_catalog, loaded_catalog, resolve_locale},
+    net_earnings_routes::audit_done,
     worker_proxy::{
         ACTION_CUSTOM_IMAGE, ACTION_DELETE_CRITICAL, ACTION_LEAVE_ROUTE, APPROVAL_HEADER, ApiError,
-        WorkerRecord, audit, command_timeout, delete_target, deploy_target, deploy_target_id_re,
+        WorkerRecord, command_timeout, delete_target, deploy_target, deploy_target_id_re,
         deploy_timeout, list_workers, load_worker, proxy_to_worker, resolve_worker_id_for,
         sign_for_worker_for, tr, verify_owner_step_up_password,
     },
@@ -1817,7 +1818,7 @@ async fn svc_remove_validated(
         } else {
             "none_deleted"
         };
-        let _ = audit(
+        audit_done(
             &state.store,
             principal,
             "delete_critical_volumes",
@@ -1855,6 +1856,11 @@ async fn svc_remove_validated(
             if result.get("proxied_error").is_none() {
                 tx.execute(
                     "DELETE FROM proxied_copies WHERE slug=? AND worker_id=?",
+                    args,
+                )?;
+                tx.execute(
+                    "UPDATE device_identities SET status='retired',retired_at=datetime('now') \
+                     WHERE slug=? AND worker_id=? AND instance LIKE 'p%' AND kind!='backup' AND status='active'",
                     args,
                 )?;
                 if let Some(info_raw) = tx
@@ -3366,7 +3372,7 @@ async fn deploy_locked(
         let held = match Hold::reserve(&state.store, &slug, worker_id, n, &copy_spec["env"], locale)
         {
             Ok(h) => h,
-            Err(e) => return e.into_response(),
+            Err(_) => return deployment::ids_not_recorded(locale, &n.to_string()).into_response(),
         };
         record_health_event_best_effort(
             &state.store,

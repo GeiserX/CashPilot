@@ -162,7 +162,7 @@ async fn change_inner(
     if !response.status().is_success() {
         return Ok(response);
     }
-    audit(
+    audit_done(
         store,
         Some(&actor),
         "identity_change",
@@ -170,7 +170,7 @@ async fn change_inner(
         "changed",
         Some(wid),
         "",
-    )?;
+    );
     let mut out: Value = serde_json::from_slice(
         &axum::body::to_bytes(response.into_body(), usize::MAX)
             .await

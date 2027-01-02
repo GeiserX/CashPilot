@@ -847,6 +847,9 @@ async fn s3_worker_command_route_proxies_actions_and_guards_deploy() {
     assert_eq!(owner_deploy.status(), StatusCode::OK);
 }
 
+#[path = "server_actions_live/identity_in_use.rs"]
+mod identity_in_use;
+
 #[path = "server_actions_live/live_helpers.rs"]
 mod live_helpers;
 

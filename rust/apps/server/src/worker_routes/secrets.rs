@@ -148,7 +148,7 @@ pub(super) async fn restore(
                 worker_id_display(wid_val),
                 sha_prefix
             );
-            let _ = crate::worker_proxy::audit(
+            crate::net_earnings_routes::audit_done(
                 api.store(),
                 Some(&user),
                 "restore",
@@ -229,7 +229,7 @@ async fn restore_inner(
                     _ => "",
                 };
                 let truncated: String = msg.chars().take(300).collect();
-                let _ = crate::worker_proxy::audit(
+                crate::net_earnings_routes::audit_done(
                     store,
                     Some(&user),
                     "restore",
@@ -501,7 +501,7 @@ async fn restore_execute(
     if box_plain_http {
         audit_detail.push_str("; passphrase sent over plain HTTP, as the owner accepted");
     }
-    let _ = crate::worker_proxy::audit(
+    crate::net_earnings_routes::audit_done(
         store,
         Some(user),
         "restore",
