@@ -831,6 +831,78 @@
     "text": "아직 이 ID로 실행되는 머신이 있습니다. 먼저 그곳에서 서비스를 제거하십시오",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "워커가 보낸 브라우저 정보를 읽을 수 없습니다.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "이 브라우저에 다른 변경이 진행 중입니다. 잠시 후 다시 시도하십시오.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "서버가 브라우저 목록을 읽거나 저장하지 못했습니다. 이유는 서버 로그에 있습니다.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "브라우저 \"{browser}\"이(가) 이미 있습니다.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service}은(는) 서버의 카탈로그에서 브라우저 확장 프로그램이 아닙니다.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "이 워커에는 브라우저 \"{browser}\"이(가) 없습니다.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "브라우저가 실행 중이 아닙니다. 먼저 시작하십시오.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "먼저 플릿 페이지에서 이 워커를 페어링하십시오. 다른 컴퓨터의 브라우저는 고정된 연결을 통해서만 열립니다.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "서버가 이 워커의 페어링 여부를 읽지 못했습니다. 이유는 서버 로그에 있습니다.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "이 페이지를 열려면 대시보드에 로그인하십시오. API 키로는 열 수 없습니다.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "브라우저가 아직 시작되는 중입니다. 잠시 후 다시 시도하십시오.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "이 브라우저가 아직 워커에 있습니다. 다시 시도하십시오.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "워커가 이 작업을 수행하지 못했습니다. 이유는 워커 로그에 있습니다.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "워커가 제시간에 응답하지 않았습니다. 잠시 후 다시 시도하십시오.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "이 브라우저는 이미 허용된 최대 개수({max})만큼 열려 있습니다. 그중 하나를 닫고 다시 시도하십시오.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "브라우저 화면을 이미 허용된 최대 개수({max})만큼 열어 두었습니다. 그중 하나를 닫고 다시 시도하십시오.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "워커가 제시간에 응답하지 않았습니다. 아직 작업 중일 수 있습니다.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "이 워커는 4.1보다 오래되어 브라우저를 실행할 수 없습니다. 먼저 업데이트하십시오.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "자기 자신은 삭제할 수 없습니다",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "메인",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "브라우저",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "카탈로그",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "새 지갑",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "그런 다음 카탈로그에서 브라우저 확장 프로그램인 서비스를 열고 이 브라우저에 추가하십시오.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "이름",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "브라우저 추가",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "브라우저 추가",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "서버",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "브라우저는 실행되는 서버의 연결을 사용합니다. 아직 프록시를 사용할 수 없습니다.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "이 브라우저의 모든 사이트에서 로그아웃되고, 지갑 등 확장 프로그램이 저장한 내용이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "{name}과(와) 로그인을 삭제하시겠습니까?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "브라우저가 중지되고 확장 프로그램은 더 이상 수익을 내지 않습니다. 로그인은 서버에 남습니다.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "{name}을(를) 삭제하시겠습니까?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "지금 브라우저를 실행할 수 있는 서버가 없습니다. 버전 4.1 이상의 온라인 워커가 필요합니다.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "목록을 새로 고치지 못했습니다. {time} 기준 상태를 표시합니다.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "이 브라우저에 추가",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "확장 프로그램을 추가했습니다. 브라우저를 열고 로그인하십시오.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "확장 프로그램을 추가하는 중입니다. 1분 정도 걸릴 수 있습니다.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "이 브라우저는 직접 사용하는 브라우저와 별도로 서버에서 실행됩니다.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "브라우저 열기",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "서버의 브라우저에서 실행",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker}은(는) 4.1보다 오래되어 브라우저를 실행할 수 없습니다. 먼저 업데이트하십시오.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "브라우저 목록으로 돌아가기",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "브라우저에 연결하는 중입니다.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "연결이 종료되었습니다. 브라우저는 계속 실행됩니다. 한동안 아무도 사용하지 않아도 연결이 종료됩니다.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "전체 화면",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "화면이 선택되어 있는 동안 키 입력은 이 브라우저로 전달됩니다. 페이지로 돌아가려면 Esc를 두 번 누르십시오.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "화면을 열 수 없습니다. 다른 컴퓨터의 워커는 먼저 이 서버와 페어링해야 합니다. 그렇지 않으면 입력하는 비밀번호가 보호되지 않은 채 네트워크를 지나갑니다.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "이 브라우저는 실행 중이 아닙니다.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "보내기",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "브라우저가 시작되는 중입니다.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "화면 제어",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "텍스트 입력",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "텍스트는 브라우저에서 선택된 필드에 한 번 입력됩니다. 저장되지 않습니다.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "브라우저에 입력할 텍스트 또는 비밀번호",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "현금화",

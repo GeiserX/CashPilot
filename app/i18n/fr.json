@@ -831,6 +831,78 @@
     "text": "Une machine tourne encore avec cet identifiant ; supprimez d'abord le service à cet endroit",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "La réponse du worker au sujet de ses navigateurs n'a pas pu être lue.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Une autre modification de ce navigateur est en cours. Réessayez dans un instant.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Le serveur n'a pas pu lire ou enregistrer sa liste de navigateurs. La raison figure dans son journal.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Le navigateur « {browser} » existe déjà.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} n'est pas une extension de navigateur dans le catalogue du serveur.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Il n'y a pas de navigateur « {browser} » sur ce worker.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Le navigateur n'est pas en cours d'exécution. Démarrez-le d'abord.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Associez d'abord ce worker sur la page Parc. Un navigateur situé sur une autre machine ne s'ouvre que par la liaison épinglée.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Le serveur n'a pas pu lire si ce worker est associé. La raison figure dans son journal.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Connectez-vous au tableau de bord pour ouvrir cette page. Une clé API ne permet pas de l'ouvrir.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Le navigateur est encore en train de démarrer. Réessayez dans un instant.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Le worker a toujours ce navigateur. Réessayez.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Le worker n'a pas pu le faire. La raison figure dans son journal.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Le worker n'a pas répondu à temps. Réessayez dans un instant.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Ce navigateur est déjà ouvert à autant d'endroits que permis ({max}). Fermez-en un, puis réessayez.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Vous avez déjà autant d'écrans de navigateur ouverts que permis ({max}). Fermez-en un, puis réessayez.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Le worker n'a pas répondu à temps. Il y travaille peut-être encore.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Ce worker est antérieur à la version 4.1 et ne peut pas exécuter de navigateurs. Mettez-le d'abord à jour.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Vous ne pouvez pas vous supprimer vous-même",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "Principale",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Navigateurs",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Catalogue",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Votre nouveau portefeuille",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Ouvrez ensuite, dans le catalogue, un service qui est une extension de navigateur, et ajoutez-le à ce navigateur.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Nom",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Ajouter un navigateur",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Ajouter un navigateur",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Serveur",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Le navigateur utilise la connexion de son serveur. Il ne peut pas encore utiliser de proxy.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Cela vous déconnecte de tous les sites de ce navigateur et supprime ce que ses extensions ont enregistré, par exemple un portefeuille. Cette action est irréversible.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Supprimer {name} et ses connexions ?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Le navigateur s'arrête et ses extensions ne gagnent plus rien. Ses connexions restent sur le serveur.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Supprimer {name} ?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Aucun serveur ne peut exécuter de navigateur pour l'instant. Il faut un worker en version 4.1 ou plus récente qui soit en ligne.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "La liste n'a pas pu être actualisée. Elle montre l'état à {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Ajouter à ce navigateur",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "L'extension a été ajoutée. Ouvrez le navigateur et connectez-vous-y.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Ajout de l'extension en cours. Cela peut prendre une minute.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Le navigateur s'exécute sur votre serveur, séparément de celui que vous utilisez vous-même.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Ouvrir le navigateur",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "L'exécuter dans un navigateur sur votre serveur",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} est antérieur à la version 4.1 et ne peut pas exécuter de navigateurs. Mettez-le d'abord à jour.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Retour aux navigateurs",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Connexion au navigateur.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "La connexion est terminée. Le navigateur continue de s'exécuter. Une connexion se termine aussi quand personne ne l'utilise pendant un certain temps.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Plein écran",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Les touches vont à ce navigateur tant que son écran est sélectionné. Appuyez deux fois sur Échap pour revenir à la page.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "L'écran n'a pas pu être ouvert. Un worker situé sur une autre machine doit d'abord être associé à ce serveur, sinon les mots de passe que vous saisissez traverseraient le réseau sans protection.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Ce navigateur n'est pas en cours d'exécution.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Envoyer",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Le navigateur démarre.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Commandes de l'écran",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Saisir du texte",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Le texte est saisi une seule fois dans le champ sélectionné dans le navigateur. Il n'est pas enregistré.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Texte ou mot de passe à saisir dans le navigateur",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Encaisser",

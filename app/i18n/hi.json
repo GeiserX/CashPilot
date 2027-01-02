@@ -831,6 +831,78 @@
     "text": "एक मशीन अब भी इस ID के साथ चल रही है; पहले वहाँ से सेवा हटाएँ",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "वर्कर के ब्राउज़रों के बारे में उसका जवाब पढ़ा नहीं जा सका।",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "इस ब्राउज़र में एक और बदलाव चल रहा है। थोड़ी देर में फिर कोशिश करें।",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "सर्वर अपने ब्राउज़रों की सूची पढ़ या सहेज नहीं सका। कारण उसके लॉग में है।",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "ब्राउज़र \"{browser}\" पहले से मौजूद है।",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "सर्वर के कैटलॉग में {service} ब्राउज़र एक्सटेंशन नहीं है।",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "इस वर्कर पर \"{browser}\" नाम का कोई ब्राउज़र नहीं है।",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "ब्राउज़र चल नहीं रहा है। पहले उसे शुरू करें।",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "पहले फ़्लीट पेज पर इस वर्कर को पेयर करें। दूसरी मशीन का ब्राउज़र केवल पिन किए गए कनेक्शन से खुलता है।",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "सर्वर यह नहीं पढ़ सका कि यह वर्कर पेयर है या नहीं। कारण उसके लॉग में है।",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "यह पेज खोलने के लिए डैशबोर्ड में साइन इन करें। इसे API कुंजी से नहीं खोला जा सकता।",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "ब्राउज़र अभी शुरू हो रहा है। थोड़ी देर में फिर कोशिश करें।",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "यह ब्राउज़र वर्कर पर अब भी है। फिर कोशिश करें।",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "वर्कर यह नहीं कर सका। कारण उसके लॉग में है।",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "वर्कर ने समय पर जवाब नहीं दिया। थोड़ी देर में फिर कोशिश करें।",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "यह ब्राउज़र पहले से ही अधिकतम अनुमत जगहों ({max}) पर खुला है। उनमें से एक को बंद करें, फिर दोबारा कोशिश करें।",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "आपकी अधिकतम अनुमत ब्राउज़र स्क्रीन ({max}) पहले से खुली हैं। उनमें से एक को बंद करें, फिर दोबारा कोशिश करें।",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "वर्कर ने समय पर जवाब नहीं दिया। हो सकता है कि वह अब भी इस पर काम कर रहा हो।",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "यह वर्कर 4.1 से पुराना है और ब्राउज़र नहीं चला सकता। पहले इसे अपडेट करें।",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "आप ख़ुद को नहीं हटा सकते",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "मुख्य",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "ब्राउज़र",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "कैटलॉग",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "आपका नया वॉलेट",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "इसके बाद कैटलॉग में ऐसी सेवा खोलें जो ब्राउज़र एक्सटेंशन हो, और उसे इस ब्राउज़र में जोड़ें।",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "नाम",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "ब्राउज़र जोड़ें",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "ब्राउज़र जोड़ें",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "सर्वर",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "ब्राउज़र अपने सर्वर के कनेक्शन का उपयोग करता है। यह अभी प्रॉक्सी का उपयोग नहीं कर सकता।",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "इससे आप इस ब्राउज़र में हर साइट से साइन आउट हो जाते हैं, और इसके एक्सटेंशन का सहेजा हुआ डेटा, जैसे वॉलेट, हट जाता है। इसे पूर्ववत नहीं किया जा सकता।",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "{name} और उसके लॉगिन हटाएँ?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "ब्राउज़र रुक जाता है और उसके एक्सटेंशन आगे कमाई नहीं करते। उसके लॉगिन सर्वर पर बने रहते हैं।",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "{name} हटाएँ?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "अभी कोई सर्वर ब्राउज़र नहीं चला सकता। इसके लिए 4.1 या उससे नए संस्करण का ऑनलाइन वर्कर चाहिए।",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "सूची रीफ़्रेश नहीं हो सकी। इसमें {time} की स्थिति दिख रही है।",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "इस ब्राउज़र में जोड़ें",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "एक्सटेंशन जोड़ दिया गया। ब्राउज़र खोलें और उसमें साइन इन करें।",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "एक्सटेंशन जोड़ा जा रहा है। इसमें एक मिनट लग सकता है।",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "ब्राउज़र आपके सर्वर पर चलता है, उस ब्राउज़र से अलग जिसे आप खुद इस्तेमाल करते हैं।",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "ब्राउज़र खोलें",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "इसे अपने सर्वर के ब्राउज़र में चलाएँ",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} 4.1 से पुराना है और ब्राउज़र नहीं चला सकता। पहले इसे अपडेट करें।",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "ब्राउज़रों पर वापस जाएँ",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "ब्राउज़र से कनेक्ट हो रहा है।",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "कनेक्शन समाप्त हो गया। ब्राउज़र चलता रहता है। कुछ समय तक कोई इस्तेमाल न करे तो भी कनेक्शन समाप्त हो जाता है।",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "पूरी स्क्रीन",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "जब तक इस ब्राउज़र की स्क्रीन चुनी हुई है, कुंजियाँ इसी में जाती हैं। पेज पर लौटने के लिए Esc दो बार दबाएँ।",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "स्क्रीन नहीं खुल सकी। दूसरी मशीन के वर्कर को पहले इस सर्वर से पेयर करना ज़रूरी है, वरना आपके टाइप किए पासवर्ड नेटवर्क से बिना सुरक्षा के गुज़रेंगे।",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "यह ब्राउज़र चल नहीं रहा है।",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "भेजें",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "ब्राउज़र शुरू हो रहा है।",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "स्क्रीन नियंत्रण",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "टेक्स्ट टाइप करें",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "टेक्स्ट ब्राउज़र में चुने हुए फ़ील्ड में एक बार टाइप होता है। इसे सहेजा नहीं जाता।",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "ब्राउज़र में टाइप करने के लिए टेक्स्ट या पासवर्ड",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "कैश आउट",

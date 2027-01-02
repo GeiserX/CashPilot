@@ -38,8 +38,10 @@ the root and under `/demo`.
 **Partial DOM** checks HTTP 200 and HTML media, absence of redirect and
 cache headers, the first h1, language, direction and theme. It checks the
 ordered top navigation destinations and active state, owner Settings link,
-separate owner Setup action, non-owner Setup tab and role badge. Settings
-must expose the import target and its localized heading. The standalone
+separate owner Setup action, non-owner Setup tab and role badge. The pinned
+Python release has no Browsers page, so only the candidate must show that one
+tab, after Catalog and for every role. Settings must expose the import target
+and its localized heading. The standalone
 onboarding page uses the first welcome heading and ignores saved preferences.
 Heading comparisons decode HTML entities and collapse whitespace.
 

@@ -831,6 +831,78 @@
     "text": "Todavía hay un equipo que se ejecuta con este ID; elimina primero el servicio allí",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "No se pudo leer la respuesta del worker sobre sus navegadores.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Hay otro cambio en curso en este navegador. Inténtalo de nuevo en un momento.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "El servidor no pudo leer o guardar su lista de navegadores. El motivo está en su registro.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "El navegador «{browser}» ya existe.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} no es una extensión de navegador en el catálogo del servidor.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "No hay ningún navegador «{browser}» en este worker.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "El navegador no está en ejecución. Inícialo primero.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Vincula primero este worker en la página Flota. Un navegador de otra máquina solo se abre a través del enlace fijado.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "El servidor no pudo leer si este worker está vinculado. El motivo está en su registro.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Inicia sesión en el panel para abrir esta página. No se puede abrir con una clave de API.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "El navegador todavía se está iniciando. Inténtalo de nuevo en un momento.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "El worker todavía tiene este navegador. Inténtalo de nuevo.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "El worker no pudo hacer esto. El motivo está en su registro.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "El worker no respondió a tiempo. Inténtalo de nuevo en un momento.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Este navegador ya está abierto en tantos sitios como se permite ({max}). Cierra uno de ellos y vuelve a intentarlo.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Ya tienes abiertas tantas pantallas de navegador como se permite ({max}). Cierra una de ellas y vuelve a intentarlo.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "El worker no respondió a tiempo. Puede que aún esté trabajando en ello.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Este worker es anterior a la versión 4.1 y no puede ejecutar navegadores. Actualízalo primero.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "No puedes eliminarte a ti mismo",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "Principal",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Navegadores",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Catálogo",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Tu billetera nueva",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Después, abre en el catálogo un servicio que sea una extensión de navegador y añádelo a este navegador.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Nombre",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Añadir un navegador",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Añadir un navegador",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Servidor",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "El navegador usa la conexión de su servidor. Todavía no puede usar un proxy.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Esto cierra tu sesión en todos los sitios de este navegador y elimina lo que guardaron sus extensiones, por ejemplo una billetera. No se puede deshacer.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "¿Eliminar {name} y sus sesiones?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "El navegador se detiene y sus extensiones dejan de ganar. Sus sesiones se quedan en el servidor.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "¿Eliminar {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Ahora ningún servidor puede ejecutar un navegador. Hace falta un worker de la versión 4.1 o posterior que esté en línea.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "No se pudo actualizar la lista. Muestra el estado de {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Añadir a este navegador",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "La extensión se añadió. Abre el navegador e inicia sesión en ella.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Añadiendo la extensión. Puede tardar un minuto.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "El navegador se ejecuta en tu servidor, separado del que usas tú.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Abrir el navegador",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Ejecutarlo en un navegador de tu servidor",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} es anterior a la versión 4.1 y no puede ejecutar navegadores. Actualízalo primero.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Volver a los navegadores",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Conectando con el navegador.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "La conexión terminó. El navegador sigue en ejecución. Una conexión también termina cuando nadie la usa durante un tiempo.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Pantalla completa",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Las teclas van a este navegador mientras su pantalla está seleccionada. Pulsa Esc dos veces para volver a la página.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "No se pudo abrir la pantalla. Un worker de otra máquina debe vincularse primero con este servidor; de lo contrario, las contraseñas que escribas cruzarían la red sin protección.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Este navegador no está en ejecución.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Enviar",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "El navegador se está iniciando.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Controles de la pantalla",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Escribir texto",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "El texto se escribe una vez en el campo seleccionado en el navegador. No se guarda.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Texto o contraseña que se escribirá en el navegador",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Retirar",

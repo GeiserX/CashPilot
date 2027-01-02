@@ -17,6 +17,9 @@
 document.addEventListener('click', (event) => {
   const el = event.target.closest('[data-action]');
   if (!el) return;
+  // The browsers page names its actions itself (browsers.js). One of them is
+  // "stop", and window.stop would end the page's own requests.
+  if (el.closest('.cp-browsers')) return;
 
   // Rows are themselves clickable, so a button inside one has to stop the row
   // from also firing. This replaces the inline event.stopPropagation() calls.

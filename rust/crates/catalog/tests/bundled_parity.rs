@@ -136,9 +136,20 @@ fn every_bundled_entry_matches_disk_byte_for_byte() {
         "byte mismatch in bundled themes.json"
     );
 
-    // 4. Every static file under app/static/
+    // 4. Every static file under app/static/, and the viewer of the browsers (noVNC)
     let mut disk_static = BTreeMap::new();
     collect_disk_static(&root.join("app/static"), Path::new(""), &mut disk_static);
+    let novnc = root.join("rust/vendor/novnc");
+    let mut viewer = BTreeMap::new();
+    for part in ["core", "vendor"] {
+        collect_disk_static(&novnc, Path::new(part), &mut viewer);
+    }
+    for part in ["LICENSE.txt", "AUTHORS"] {
+        viewer.insert(part.to_owned(), fs::read(novnc.join(part)).unwrap());
+    }
+    for (path, bytes) in viewer {
+        disk_static.insert(format!("vendor/novnc-1.7.0/{path}"), bytes);
+    }
     let bundled_static = cashpilot_bundled_assets::static_files();
     assert_eq!(
         bundled_static.len(),

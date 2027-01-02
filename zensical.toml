@@ -173,6 +173,7 @@ nav = [
       { "Running on ARM" = "arm.md" },
       { "Custom services" = "custom-services.md" },
       { "Proxied copies" = "proxies.md" },
+      { "Browser desktops" = "browser-desktops.md" },
       { "IP quality per egress" = "ip-quality.md" },
       { "GPU services" = "gpu.md" },
       { "Livepeer Open Pool (guide only)" = "guides/livepeer-open-pool.md" },

@@ -831,6 +831,78 @@
     "text": "Vẫn còn một máy chạy với ID này; hãy gỡ dịch vụ ở đó trước",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Không đọc được câu trả lời của worker về các trình duyệt của nó.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Một thay đổi khác đối với trình duyệt này đang diễn ra. Hãy thử lại sau giây lát.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Máy chủ không đọc hoặc lưu được danh sách trình duyệt. Lý do có trong nhật ký của máy chủ.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Trình duyệt \"{browser}\" đã tồn tại.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} không phải là tiện ích trình duyệt trong danh mục của máy chủ.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Không có trình duyệt \"{browser}\" trên worker này.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Trình duyệt không chạy. Hãy khởi động nó trước.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Trước tiên hãy ghép nối worker này trên trang Đội máy. Trình duyệt trên máy khác chỉ mở qua kết nối đã ghim.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Máy chủ không đọc được worker này đã ghép nối hay chưa. Lý do có trong nhật ký của máy chủ.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Hãy đăng nhập vào bảng điều khiển để mở trang này. Không thể mở trang bằng khóa API.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Trình duyệt vẫn đang khởi động. Hãy thử lại sau giây lát.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Worker vẫn còn trình duyệt này. Hãy thử lại.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Worker không làm được việc này. Lý do có trong nhật ký của worker.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker không trả lời kịp thời. Hãy thử lại sau giây lát.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Trình duyệt này đã được mở ở số nơi tối đa cho phép ({max}). Hãy đóng một nơi rồi thử lại.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Bạn đã mở số màn hình trình duyệt tối đa cho phép ({max}). Hãy đóng một màn hình rồi thử lại.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Worker không trả lời kịp thời. Có thể nó vẫn đang xử lý.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Worker này cũ hơn 4.1 và không chạy được trình duyệt. Hãy cập nhật nó trước.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Không thể xóa chính bạn",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "Chính",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Trình duyệt",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Danh mục",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Ví mới của bạn",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Sau đó, hãy mở một dịch vụ là tiện ích trình duyệt trong danh mục và thêm nó vào trình duyệt này.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Tên",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Thêm trình duyệt",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Thêm trình duyệt",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Máy chủ",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Trình duyệt dùng kết nối của máy chủ chạy nó. Trình duyệt chưa thể dùng proxy.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Việc này đăng xuất bạn khỏi mọi trang web trong trình duyệt này và xóa những gì các tiện ích của nó đã lưu, ví dụ như ví. Không thể hoàn tác việc này.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Xóa {name} và các phiên đăng nhập của nó?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Trình duyệt dừng và các tiện ích của nó không còn kiếm tiền. Các phiên đăng nhập vẫn ở trên máy chủ.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Xóa {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Hiện không có máy chủ nào chạy được trình duyệt. Cần có một worker phiên bản 4.1 trở lên đang trực tuyến.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Không làm mới được danh sách. Danh sách hiển thị trạng thái lúc {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Thêm vào trình duyệt này",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Đã thêm tiện ích. Hãy mở trình duyệt và đăng nhập vào tiện ích.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Đang thêm tiện ích. Việc này có thể mất một phút.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Trình duyệt chạy trên máy chủ của bạn, tách biệt với trình duyệt bạn tự dùng.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Mở trình duyệt",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Chạy trong một trình duyệt trên máy chủ của bạn",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} cũ hơn 4.1 và không chạy được trình duyệt. Hãy cập nhật nó trước.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Quay lại các trình duyệt",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Đang kết nối với trình duyệt.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Kết nối đã kết thúc. Trình duyệt vẫn chạy. Kết nối cũng kết thúc khi không ai dùng trong một thời gian.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Toàn màn hình",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Phím bấm được gửi đến trình duyệt này khi màn hình của nó đang được chọn. Nhấn Esc hai lần để quay lại trang.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Không mở được màn hình. Worker trên máy khác phải được ghép nối với máy chủ này trước, nếu không mật khẩu bạn nhập sẽ đi qua mạng mà không được bảo vệ.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Trình duyệt này không chạy.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Gửi",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Trình duyệt đang khởi động.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Điều khiển màn hình",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Nhập văn bản",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Văn bản được nhập một lần vào ô đang chọn trong trình duyệt. Văn bản không được lưu.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Văn bản hoặc mật khẩu cần nhập vào trình duyệt",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Rút tiền",
