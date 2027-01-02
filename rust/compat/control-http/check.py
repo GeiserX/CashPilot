@@ -36,6 +36,36 @@ RENAMED = {
         "CashPilot Club does not claim this for you: the terms of Sample forbid any access other than their own site or app.",
     ),
 }
+# The pin returned the whole claim on disable. Later 3.x and Rust acknowledge only the new setting.
+PINNED_AUTO_OFF = {
+    "slug": "sample",
+    "name": "Sample",
+    "what": "Daily reward",
+    "how": "Open the panel",
+    "window": "day",
+    "hours": None,
+    "claim": "dashboard",
+    "url": "https://fixture.invalid/",
+    "manual": "open",
+    "due": True,
+    "state": "due",
+    "next_window_at": None,
+    "amount": None,
+    "currency": None,
+    "last": None,
+    "opened_at": None,
+    "auto": {
+        "offered": False,
+        "reason": "forbidden",
+        "enabled": False,
+        "paused": None,
+        "verdict": "forbidden",
+        "clause": None,
+        "source": None,
+        "checked": None,
+        "next_attempt_at": None,
+    },
+}
 
 
 def verify(source):
@@ -107,7 +137,18 @@ def compare(case, left, right):
         if reply[0] != case.status:
             raise ValueError(f"{side} expected HTTP {case.status}, got {reply[0]} {reply[2][:140]}")
     if case.group != "assets":
-        SERVER["compare"](renamed(case, SERVER["body"]("ASGI", case, left)), SERVER["body"]("Tower", case, right))
+        expected = SERVER["body"]("ASGI", case, left)
+        if (
+            case.group == "claims"
+            and case.role == "owner"
+            and case.method == "PUT"
+            and case.path == "/api/claims/sample/auto"
+            and case.status == 200
+            and case.request()["body"] == '{"enabled":false}'
+        ):
+            SERVER["compare"](PINNED_AUTO_OFF, expected)
+            expected = {"slug": "sample", "auto": {"enabled": False}}
+        SERVER["compare"](renamed(case, expected), SERVER["body"]("Tower", case, right))
         return
     if not left[1] or left[1] != right[1]:
         raise ValueError(f"Content-Type ASGI {left[1]!r}, Tower {right[1]!r}")
