@@ -769,7 +769,7 @@ async fn only_if_running_refused_on_command_desktop_and_routed_and_omitted_from_
             Some(&env.owner_cookie),
             None,
             Some(json!({
-                "action": "deploy",
+                "command": "deploy",
                 "slug": "honeygain",
                 "spec": {
                     "image": "honeygain/honeygain:latest",
@@ -783,6 +783,13 @@ async fn only_if_running_refused_on_command_desktop_and_routed_and_omitted_from_
             st,
             StatusCode::BAD_REQUEST,
             "raw command with only_if_running={raw_flag} must be 400: {resp}"
+        );
+        assert!(
+            resp["detail"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("only_if_running"),
+            "raw command 400 must be the only_if_running refusal: {resp}"
         );
     }
 
