@@ -6,6 +6,9 @@
 #   ci-scope.sh tests     prints tests=<files>: the Python tests to run. For a change in rust/
 #                         or the documentation alone these are the tests that read such files.
 #
+# A branch with "train" in its name is a train, a pull request that joins others. That name is
+# what gives it the full run, so every train needs it.
+#
 # Everything runs for a push, for a train, and whenever this script cannot tell: a file that it
 # does not know, no list of changes, a command that fails. ci-scope.test.sh holds it to that.
 #
@@ -37,7 +40,7 @@ everything() {
 read_changes() {
   [ "${EVENT:-}" = pull_request ] || everything "this is no pull request" || return
   case "${HEAD_REF:-}" in
-  train/* | rust/ci-train-*) everything "this is a train" || return ;;
+  *train*) everything "this is a train" || return ;;
   esac
   local head
   head=$(git rev-parse --quiet --verify 'HEAD^2') || everything "the merge commit is missing" || return

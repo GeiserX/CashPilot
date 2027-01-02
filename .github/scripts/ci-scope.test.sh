@@ -61,7 +61,7 @@ pull_request rust/crates/unknown/src/lib.rs; both "a crate without a manifest" a
 pull_request rust/tools-new/notes.txt; both "a folder that is no crate" all less
 for file in rust-toolchain.toml .github/workflows/rust.yml .github/scripts/ci-scope.sh app/i18n/de.json \
   app/static/js/app.js app/templates/base.html services/bandwidth/honeygain.yml docker-compose.yml \
-  unraid/cashpilot-ui.xml scripts/cashpilot-vm tests/desktop_links.json new-file; do
+  unraid/cashpilot-ui.xml scripts/cashpilot-vm tests/desktop_links.json invented/folder/file.xyz new-file; do
   pull_request "$file" docs/faq.md; both "$file" all all
 done
 pull_request app/main.py; both "Python" all all
@@ -69,8 +69,9 @@ pull_request rust/apps/server/check.py; both "Python among the Rust files" less 
 
 pull_request docs/faq.md
 EVENT=push both "a push" all all
-HEAD_REF=train/u both "a train" all all
-HEAD_REF=rust/ci-train-u-1234567 both "a side branch of a train" all all
+for name in train/u rust/ci-train-u-1234567 rust/z6-train-c ci/train-d-ci-and-docs t3/4-1-0-train-t-tests; do
+  HEAD_REF=$name both "the train $name" all all
+done
 HEAD_SHA=$base both "another head" all all
 HEAD_SHA="" both "no head" all all
 pull_request; both "an empty list" all all
