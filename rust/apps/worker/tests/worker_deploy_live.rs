@@ -2475,23 +2475,29 @@ async fn volume_allowlist_compose_dir_and_proxy_bind_checks_match_3x() {
         handle.abort();
     }
 
-    // 2. CASHPILOT_COMPOSE_DIR refuses the compose dir, child, parent, and //double-slash spelling.
-    {
+    // 2. CASHPILOT_COMPOSE_DIR refuses the compose dir, child, parent, and every other spelling,
+    //    however the setting itself is written. A folder next to it stays open.
+    for compose_dir in ["/srv/cashpilot", "/srv/cashpilot/", "/srv/./cashpilot"] {
         let tmp = tempfile::tempdir().unwrap();
         let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
         let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
         let mut st = Arc::try_unwrap(make_worker_state(docker, tmp.path()))
             .ok()
             .unwrap();
-        st.compose_dir_env = "/srv/cashpilot".into();
-        st.allowed_volume_roots_env = "/srv/cashpilot/data".into();
+        st.compose_dir_env = compose_dir.into();
+        st.allowed_volume_roots_env = "/srv/cashpilot/data:/srv/cashpilot-data/storj".into();
         let router = build_worker_router_with_state(Arc::new(st));
 
         for bad in [
             "/srv/cashpilot",
             "/srv/cashpilot/data",
+            "/srv/./cashpilot",
             "/srv",
+            "/srv/",
+            "//srv",
             "//srv/cashpilot",
+            "///srv/cashpilot/.env",
+            "/Srv/CashPilot",
         ] {
             let (status, body) = post_deploy(
                 &router,
@@ -2515,6 +2521,16 @@ async fn volume_allowlist_compose_dir_and_proxy_bind_checks_match_3x() {
                 "expected compose dir message for {bad}: {body}"
             );
         }
+        let (status, body) = post_deploy(
+            &router,
+            "/api/containers/storj/deploy-checked",
+            json!({
+                "image": storj_img,
+                "volumes": {"/srv/cashpilot-data/storj": {"bind": "/app/config", "mode": "rw"}}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "a folder next to it: {body}");
         handle.abort();
     }
 
@@ -5291,3 +5307,25 @@ mod image_update_trial;
 mod init_image_refused;
 #[path = "worker_deploy_live/volumes.rs"]
 mod volumes;
+
+/// What a program prints is its log, so the test above runs again in a program of its own.
+#[test]
+fn no_log_line_of_the_worker_holds_the_wallet_phrase() {
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "wallet_seed_import_and_generate_keep_seed_out_of_container_env",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(log.contains("1 passed"), "{log}");
+    // The refused wallets did reach the log, so it is the right one.
+    assert!(log.contains("Deploy of sia-hostd refused"), "{log}");
+    assert!(!log.contains("abandon abandon"));
+}

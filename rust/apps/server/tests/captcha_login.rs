@@ -211,6 +211,73 @@ async fn login_page_shows_the_widget() {
     );
 }
 
+/// The provider's origins are for the page with its widget, never for the rest of the UI.
+#[tokio::test]
+async fn only_the_sign_in_form_gets_the_widget_and_its_origins() {
+    let env = setup();
+    let request = |path: &str, form: Option<String>, cookie: &str| {
+        let method = if form.is_some() { "POST" } else { "GET" };
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(form.unwrap_or_default()))
+            .unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([10, 1, 0, 20], 50000))));
+        env.app.clone().oneshot(request)
+    };
+    let sign_in = |pw: String, token: &str| {
+        let form = format!("username=owner&password={pw}&cf-turnstile-response={token}");
+        request("/login", Some(form), "")
+    };
+    let policy = |response: &axum::response::Response| {
+        response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    // The page after a failed check or a wrong password needs the widget again.
+    for (token, status) in [
+        ("bad-page", StatusCode::BAD_REQUEST),
+        ("good-page", StatusCode::UNAUTHORIZED),
+    ] {
+        let again = sign_in(wrong_password(), token).await.unwrap();
+        assert_eq!(again.status(), status);
+        assert!(policy(&again).contains("challenges.cloudflare.com"));
+        let html = to_bytes(again.into_body(), 1 << 20).await.unwrap();
+        assert!(String::from_utf8_lossy(&html).contains("cp-captcha"));
+    }
+    let done = sign_in(password(), "good-page-2").await.unwrap();
+    assert_eq!(done.status(), StatusCode::SEE_OTHER);
+    let cookie = done.headers()[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    for (path, status) in [
+        ("/register", StatusCode::OK),
+        ("/login", StatusCode::SEE_OTHER),
+        ("/settings", StatusCode::OK),
+        ("/static/js/delegate.js", StatusCode::OK),
+    ] {
+        let page = request(path, None, &cookie).await.unwrap();
+        assert_eq!(page.status(), status, "{path}");
+        let policy = policy(&page);
+        assert!(!policy.contains("challenges.cloudflare.com"), "{path}");
+        assert!(!policy.contains("frame-src"), "{path}");
+        let body = to_bytes(page.into_body(), 4 << 20).await.unwrap();
+        assert!(
+            !String::from_utf8_lossy(&body).contains("cp-captcha"),
+            "{path}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn no_token_is_refused_before_the_password() {
     let env = setup();

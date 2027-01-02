@@ -1550,3 +1550,110 @@ fn r3_f_fernet_key_from_base64_rejects_interior_vertical_tab_with_clear_error() 
         "expected InvalidKey explaining non-alphabet refusal, got: {msg}"
     );
 }
+
+/// An external key file that cannot be used stops the start. The other keys are not tried, and
+/// no new key is made: either would leave every stored login unreadable without a word.
+#[test]
+fn a_broken_external_key_file_stops_the_start_without_another_key() {
+    let dir = tempdir().unwrap();
+    let env_key = FernetKey::generate().unwrap();
+    let stored = FernetKey::generate().unwrap();
+    for (name, content) in [
+        ("missing", None),
+        ("empty", Some("")),
+        ("blank", Some(" \n")),
+        ("garbage", Some("not-a-key")),
+    ] {
+        for with_data_key in [false, true] {
+            let data_dir = dir.path().join(format!("{name}-{with_data_key}"));
+            fs::create_dir_all(&data_dir).unwrap();
+            let data_key = data_dir.join(FERNET_KEY_FILENAME);
+            if with_data_key {
+                fs::write(&data_key, stored.as_base64()).unwrap();
+            }
+            let external = data_dir.join("external.key");
+            if let Some(text) = content {
+                fs::write(&external, text).unwrap();
+            }
+            let result = resolve_fernet_key_for_db(
+                &data_dir,
+                &data_dir.join(SERVER_DB_FILENAME),
+                Some(&external),
+                Some(env_key.as_base64()),
+                true,
+                true,
+            );
+            assert!(
+                matches!(result, Err(FernetError::KeyFileUnreadable { .. })),
+                "{name}: {result:?}"
+            );
+            assert_eq!(
+                data_key.exists(),
+                with_data_key,
+                "{name}: a key was written"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_malformed_key_in_the_environment_does_not_stop_a_start_with_a_good_key_file() {
+    let dir = tempdir().unwrap();
+    let stored = FernetKey::generate().unwrap();
+    fs::write(dir.path().join(FERNET_KEY_FILENAME), stored.as_base64()).unwrap();
+    let resolved = resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        None,
+        Some("not-a-key"),
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(resolved.source, KeySource::Data);
+    assert!(resolved.key == stored);
+    assert_eq!(resolved.warnings.len(), 1, "{:?}", resolved.warnings);
+    assert!(resolved.warnings[0].contains("CASHPILOT_ENCRYPTION_KEY is not a valid Fernet key"));
+    assert!(!encryption_key_status(&resolved).env_same);
+}
+
+/// The environment holds the same key as the data folder, so the copy in the folder can go.
+#[test]
+fn a_data_key_that_the_environment_repeats_can_be_removed() {
+    let dir = tempdir().unwrap();
+    let data_key = dir.path().join(FERNET_KEY_FILENAME);
+    let key = FernetKey::generate().unwrap();
+    let other = FernetKey::generate().unwrap();
+    fs::write(&data_key, key.as_base64()).unwrap();
+    let resolve = |env: &FernetKey| {
+        resolve_fernet_key_for_db(
+            dir.path(),
+            &dir.path().join(SERVER_DB_FILENAME),
+            None,
+            Some(env.as_base64()),
+            false,
+            false,
+        )
+        .unwrap()
+    };
+
+    let differs = resolve(&other);
+    assert!(!encryption_key_status(&differs).removable);
+    assert_eq!(
+        remove_data_folder_key(&differs),
+        Err(FernetError::KeyNotRemovable)
+    );
+    assert!(data_key.is_file());
+
+    let same = resolve(&key);
+    let status = encryption_key_status(&same);
+    assert_eq!(status.source, KeySource::Data);
+    assert!(status.env_same && status.removable && !status.outside);
+    remove_data_folder_key(&same).unwrap();
+    assert!(!data_key.exists());
+
+    let next_start = resolve(&key);
+    assert_eq!(next_start.source, KeySource::Env);
+    assert!(next_start.key == key);
+    assert!(encryption_key_status(&next_start).outside);
+}

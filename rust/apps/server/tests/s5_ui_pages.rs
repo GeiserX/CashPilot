@@ -40,10 +40,14 @@ fn setup(seed_users: bool) -> TestEnv {
 }
 
 fn setup_router(seed_users: bool) -> TestEnv {
-    setup_behind(seed_users, Vec::new())
+    setup_behind(seed_users, Vec::new(), false)
 }
 
-fn setup_behind(seed_users: bool, base_path_proxies: Vec<ipnet::IpNet>) -> TestEnv {
+fn setup_behind(
+    seed_users: bool,
+    base_path_proxies: Vec<ipnet::IpNet>,
+    trusted_proxy: bool,
+) -> TestEnv {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     let store = Arc::new(store);
@@ -84,7 +88,7 @@ fn setup_behind(seed_users: bool, base_path_proxies: Vec<ipnet::IpNet>) -> TestE
         metrics_enabled: false,
         fleet_tls_enabled: false,
         collect_interval_minutes: 60,
-        trusted_proxy: false,
+        trusted_proxy,
         scheduler: None,
         rates: None,
         fixed_now: None,
@@ -1091,7 +1095,7 @@ async fn cache_headers_on_pages_api_answers_and_static_files() {
 /// Behind a trusted proxy the prefix is stripped first, so the same rule applies.
 #[tokio::test]
 async fn cache_headers_behind_a_trusted_base_path() {
-    let env = setup_behind(true, vec!["127.0.0.1/32".parse().unwrap()]);
+    let env = setup_behind(true, vec!["127.0.0.1/32".parse().unwrap()], false);
     let cookie = env
         .owner_cookie
         .replace("cashpilot_session=", "cashpilot_session_ingress=");
@@ -1169,4 +1173,62 @@ async fn cache_headers_on_forms_with_an_error() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(!body.contains(&typed));
     assert_eq!(cache, ["no-store"]);
+}
+
+/// The line carries the admin key, so behind a TLS proxy it must name the address the
+/// owner used. Anyone can send the headers, so without the setting they count for nothing.
+#[tokio::test]
+async fn the_curl_line_of_the_api_page_follows_a_trusted_proxy_only() {
+    for (trusted, want) in [
+        (false, "http://testserver/api/openapi.json"),
+        (true, "https://cp.example.net/api/openapi.json"),
+    ] {
+        let env = setup_behind(true, Vec::new(), trusted);
+        let (status, _, body) = send(
+            &env.app,
+            Method::GET,
+            "/api/docs",
+            Some(&env.owner_cookie),
+            None,
+            &[
+                ("x-forwarded-proto", "https"),
+                ("x-forwarded-host", "cp.example.net"),
+            ],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        assert!(html.contains(want), "{trusted}: {want}");
+        assert_eq!(html.contains("cp.example.net"), trusted);
+    }
+}
+
+#[tokio::test]
+async fn the_service_list_answers_in_the_language_of_the_page() {
+    let env = setup(true);
+    let mut seen = Vec::new();
+    for language in ["en", "es"] {
+        let (status, _, body) = send(
+            &env.app,
+            Method::GET,
+            "/api/services",
+            Some(&env.owner_cookie),
+            None,
+            &[("accept-language", language)],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let services: Vec<Value> = serde_json::from_slice(&body).unwrap();
+        let honeygain = services
+            .into_iter()
+            .find(|s| s["slug"] == "honeygain")
+            .unwrap();
+        seen.push(honeygain["description"].as_str().unwrap().to_owned());
+    }
+    assert!(
+        seen[0].contains("Share your unused internet"),
+        "{}",
+        seen[0]
+    );
+    assert!(seen[1].contains("Comparte"), "{}", seen[1]);
 }

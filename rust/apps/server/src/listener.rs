@@ -559,17 +559,7 @@ pub async fn prepare_with_store(
     let secret_key = resolve_or_create_secret_key(env, &data_dir)?;
     let bearer = resolve_bearer_keys(env, &fleet_dir);
 
-    let secure_cookie = match settings.secure_cookie {
-        Some(true) => SecureCookiePolicy::Always,
-        Some(false) => SecureCookiePolicy::Never,
-        None => SecureCookiePolicy::Auto {
-            base_url_https: settings
-                .base_url
-                .as_deref()
-                .is_some_and(|u| u.starts_with("https")),
-            trusted_proxy: settings.trusted_proxy,
-        },
-    };
+    let secure_cookie = secure_cookie_policy(settings);
 
     let fleet_key_for_jobs = bearer.fleet.clone();
     let store_for_jobs = store.clone();
@@ -875,6 +865,20 @@ pub fn default_bind_ip() -> IpAddr {
     IpAddr::V4(Ipv4Addr::UNSPECIFIED)
 }
 
+fn secure_cookie_policy(settings: &ServerSettings) -> SecureCookiePolicy {
+    match settings.secure_cookie {
+        Some(true) => SecureCookiePolicy::Always,
+        Some(false) => SecureCookiePolicy::Never,
+        None => SecureCookiePolicy::Auto {
+            base_url_https: settings
+                .base_url
+                .as_deref()
+                .is_some_and(|u| u.starts_with("https")),
+            trusted_proxy: settings.trusted_proxy,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -1033,6 +1037,47 @@ mod tests {
         );
     }
 
+    /// From the variables of `docs/configuration.md` to the `Secure` flag of the cookie.
+    #[test]
+    fn the_settings_decide_if_the_session_cookie_is_secure() {
+        const SECURE: &str = "CASHPILOT_SECURE_COOKIE";
+        const BASE: &str = "CASHPILOT_BASE_URL";
+        const PROXY: &str = "CASHPILOT_TRUSTED_PROXY";
+        let mut https = axum::http::HeaderMap::new();
+        https.insert("x-forwarded-proto", "https".parse().unwrap());
+        let plain = axum::http::HeaderMap::new();
+        /// The variables, then `Secure` without and with X-Forwarded-Proto: https.
+        type Case = (&'static [(&'static str, &'static str)], bool, bool);
+        let cases: [Case; 9] = [
+            (&[], false, false),
+            (&[(SECURE, "true")], true, true),
+            (&[(SECURE, "on"), (BASE, "http://cash.example")], true, true),
+            (
+                &[(SECURE, "false"), (BASE, "https://cash.example")],
+                false,
+                false,
+            ),
+            (&[(SECURE, "0"), (PROXY, "1")], false, false),
+            (
+                &[(SECURE, "auto"), (BASE, "https://cash.example")],
+                true,
+                true,
+            ),
+            (&[(BASE, "https://cash.example")], true, true),
+            (&[(BASE, "http://cash.example")], false, false),
+            (&[(PROXY, "1")], false, true),
+        ];
+        for (vars, direct, forwarded) in cases {
+            let settings = cashpilot_config::ServerSettings::parse(|key| {
+                vars.iter().find(|(name, _)| *name == key).map(|(_, v)| *v)
+            })
+            .unwrap();
+            let policy = super::secure_cookie_policy(&settings);
+            assert_eq!(policy.should_set_secure(&plain), direct, "{vars:?}");
+            assert_eq!(policy.should_set_secure(&https), forwarded, "{vars:?}");
+        }
+    }
+
     #[test]
     fn new_key_file_is_owner_only_and_create_new() {
         let dir = tempfile::tempdir().unwrap();
@@ -1081,6 +1126,24 @@ mod tests {
                 std::fs::read_to_string(dir.path().join(".secret_key")).unwrap(),
                 resolved.expose()
             );
+        }
+    }
+
+    // A new key at every start would sign everyone out.
+    #[test]
+    fn the_session_key_is_the_set_one_or_stays_the_same_between_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let none = Env::default();
+        let first = super::resolve_or_create_secret_key(&none, dir.path()).unwrap();
+        let second = super::resolve_or_create_secret_key(&none, dir.path()).unwrap();
+        assert!(first.expose() == second.expose());
+
+        let example = cashpilot_config::secrets::PLACEHOLDERS[1];
+        let set = ["a", "key", "of", "the", "owner"].join("-");
+        for (value, expected) in [(example, first.expose()), (&set, &set)] {
+            let env = Env::from_pairs([("CASHPILOT_SECRET_KEY", value.to_owned())]);
+            let resolved = super::resolve_or_create_secret_key(&env, dir.path()).unwrap();
+            assert!(resolved.expose() == expected);
         }
     }
 

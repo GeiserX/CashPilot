@@ -88,6 +88,23 @@ fn enrollment_field_validation_and_command_output() {
         "https://cp.example.com?a=1",
         "https://cp.example.com#frag",
         "https://cp.example.com$(id)",
+        "http://192.168.1.10:99999",
+        "http://192.168.1.10 :8080",
+        "https://exa'mple.com",
+        "https://cp.example.com\x7f",
+        // The new server itself, spelled so that it does not look like loopback.
+        "https://0.0.0.0",
+        "https://[::]",
+        "https://[::ffff:127.0.0.1]",
+        "https://[::ffff:0.0.0.0]",
+        "https://0",
+        "https://127.1",
+        "https://2130706433",
+        "https://0x7f.1",
+        "https://0.1.2.3",
+        // An IPv6 zone names an interface of the host that reads it, and is free text.
+        "https://[fd00::1%eth0]",
+        "https://[fd00::1%25eth0;id]",
     ] {
         assert_eq!(
             check_ui_url(bad_url).unwrap_err().field,
@@ -105,6 +122,15 @@ fn enrollment_field_validation_and_command_output() {
         "169.254.1.1",
         "::1",
         "box",
+        "",
+        "224.0.0.1",
+        "192.168.1.20:8081",
+        // Reserved for tests, and refused over plain http like any public address.
+        "198.18.0.5",
+        "192.0.2.10",
+        "198.51.100.7",
+        "203.0.113.4",
+        "0.0.0.1",
     ] {
         assert_eq!(
             check_bind_ip(bad_ip).unwrap_err().field,
@@ -118,12 +144,21 @@ fn enrollment_field_validation_and_command_output() {
         check_worker_host("worker.ts.net.", "10.0.0.5").unwrap(),
         "worker.ts.net"
     );
-    assert_eq!(
-        check_worker_host("example.com", "10.0.0.5")
-            .unwrap_err()
-            .field,
-        "hostname"
-    );
+    assert_eq!(check_worker_host("  ", "10.0.0.5").unwrap(), "10.0.0.5");
+    for bad_host in [
+        "example.com",
+        ".",
+        "...",
+        "box.lan..",
+        "box..lan",
+        "8.8.8.8",
+    ] {
+        assert_eq!(
+            check_worker_host(bad_host, "10.0.0.5").unwrap_err().field,
+            "hostname",
+            "should reject {bad_host}"
+        );
+    }
 
     assert_eq!(compose_ref(Some("4.0.0")), "v4.0.0");
     assert_eq!(compose_ref(Some("dev")), "main");
@@ -433,6 +468,158 @@ fn compose_ref_matches_the_reference_release_check() {
         assert_eq!(compose_ref(Some(other)), "main", "{other:?}");
     }
     assert_eq!(compose_ref(None), "main");
+}
+
+#[test]
+fn a_token_or_ref_out_of_shape_makes_no_command() {
+    let token = new_token().unwrap();
+    for (token, git_ref) in [
+        ("cpe_a;b", "main"),
+        (&token, "main;id"),
+        (&token, "v1.2;id"),
+    ] {
+        assert!(build_command(&spec(token, git_ref, false)).is_err());
+    }
+    assert!(build_command(&spec(&token, "main", false)).is_ok());
+}
+
+fn spec<'a>(token: &'a str, git_ref: &'a str, managed: bool) -> CommandSpec<'a> {
+    CommandSpec {
+        token,
+        name: "server-b",
+        ui_url: "http://192.168.1.10:8080",
+        bind_ip: "192.168.1.20",
+        worker_host: "192.168.1.20",
+        managed,
+        git_ref,
+    }
+}
+
+/// The pasted command in a real shell, with a `docker` and a `curl` that only note their calls.
+#[cfg(unix)]
+mod on_a_shell {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+
+    const CURL: &str = r#"#!/bin/sh
+if [ -e "$ROOT/curl-fails" ]; then exit 22; fi
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; esac; shift; done
+echo 'services: {}' > "${out:-docker-compose.worker.yml}"
+"#;
+    const DOCKER: &str = r#"#!/bin/sh
+if [ "$1 $2" = "container inspect" ]; then [ -e "$ROOT/worker-runs" ]; exit; fi
+echo "$*" >> "$ROOT/calls"
+"#;
+
+    struct Server(PathBuf);
+
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl Server {
+        /// A folder whose whole path is plain, wherever the system keeps its temporary files.
+        fn new(name: &str) -> Self {
+            let root = fs::canonicalize("/tmp")
+                .unwrap()
+                .join(format!("cp-enroll-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(root.join("bin")).unwrap();
+            for (program, text) in [("curl", CURL), ("docker", DOCKER)] {
+                let path = root.join("bin").join(program);
+                fs::write(&path, text).unwrap();
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            Self(root)
+        }
+
+        /// (it worked, its new folder, the docker calls)
+        fn paste(&self, folder: &str, managed: bool) -> (bool, PathBuf, String) {
+            let at = self.0.join(folder);
+            fs::create_dir_all(&at).unwrap();
+            let token = new_token().unwrap();
+            let done = Command::new("sh")
+                .arg("-c")
+                .arg(build_command(&spec(&token, "main", managed)).unwrap())
+                .current_dir(&at)
+                .env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        self.0.join("bin").display(),
+                        std::env::var("PATH").unwrap()
+                    ),
+                )
+                .env("ROOT", &self.0)
+                .output()
+                .unwrap();
+            (
+                done.status.success(),
+                at.join("cashpilot-worker"),
+                fs::read_to_string(self.0.join("calls")).unwrap_or_default(),
+            )
+        }
+    }
+
+    #[test]
+    fn it_installs_in_a_plain_folder_with_a_private_env_file() {
+        let server = Server::new("plain");
+        let (ok, made, calls) = server.paste("srv", true);
+        assert!(ok);
+        assert_eq!(
+            calls,
+            "ps -aq --filter label=cashpilot.managed=true\n\
+             compose -f docker-compose.worker.yml up -d\n"
+        );
+        assert!(made.join("docker-compose.worker.yml").exists());
+        let env = made.join(".env");
+        assert!(
+            fs::read_to_string(&env)
+                .unwrap()
+                .ends_with(&format!("\nCASHPILOT_COMPOSE_DIR={}\n", made.display()))
+        );
+        // It holds the token until the worker claims it.
+        assert_eq!(
+            fs::metadata(env).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    /// Compose names the project after the folder, so a second cashpilot-worker folder
+    /// would recreate the running worker with this new .env.
+    #[test]
+    fn it_stops_when_a_worker_already_runs() {
+        let server = Server::new("runs");
+        fs::write(server.0.join("worker-runs"), "").unwrap();
+        let (ok, made, calls) = server.paste("srv", false);
+        assert!(!ok && !made.exists() && calls.is_empty());
+    }
+
+    #[test]
+    fn managed_stops_in_a_folder_the_env_file_would_misread() {
+        for folder in ["box$HOME", "my #2", "a b", "x,y", "q'uote"] {
+            let server = Server::new("odd");
+            let (ok, made, calls) = server.paste(folder, true);
+            assert!(!ok && !made.exists() && calls.is_empty(), "{folder}");
+            // Without managed updates the folder is not written down, so any name works.
+            let (ok, _, calls) = server.paste(folder, false);
+            assert!(ok && calls.contains("up -d"), "{folder}");
+        }
+    }
+
+    #[test]
+    fn a_failed_download_leaves_nothing_so_the_same_command_runs_again() {
+        let server = Server::new("download");
+        let fails = server.0.join("curl-fails");
+        fs::write(&fails, "").unwrap();
+        let (ok, made, calls) = server.paste("srv", false);
+        assert!(!ok && !made.exists() && calls.is_empty());
+        fs::remove_file(fails).unwrap();
+        let (ok, _, calls) = server.paste("srv", false);
+        assert!(ok && calls.contains("up -d"));
+    }
 }
 
 /// Runs the pasted block in a real shell with stub `docker` and `curl`, and returns its `.env`.

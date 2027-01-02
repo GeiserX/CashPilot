@@ -275,3 +275,73 @@ fn format_py_dict(map: &serde_json::Map<String, Value>) -> String {
     out.push('}');
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn checked(key: Option<&str>, token: &str) -> Result<(), String> {
+        let store = NonceReplayStore::default();
+        check(
+            &store,
+            key,
+            Some(token),
+            ACTION_RESTORE,
+            "storj|box",
+            Some(NOW),
+        )
+        .map_err(|e| e.0)
+    }
+
+    fn signed(ttl: i64) -> String {
+        sign(
+            "own",
+            ACTION_RESTORE,
+            "storj|box",
+            ttl,
+            Some(NOW),
+            &uuid::Uuid::new_v4().to_string(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn an_approval_counts_only_while_it_is_fresh_and_as_it_was_signed() {
+        assert_eq!(checked(Some("own"), &signed(APPROVAL_TTL_SECONDS)), Ok(()));
+        assert_eq!(checked(Some("own"), &signed(MAX_TTL_SECONDS)), Ok(()));
+
+        // The same signature under other contents.
+        let good = signed(300);
+        let (body, mac) = good.split_once('.').unwrap();
+        let text = String::from_utf8(URL_SAFE_NO_PAD.decode(body).unwrap()).unwrap();
+        let other = URL_SAFE_NO_PAD.encode(text.replace("storj|box", "storj|xob"));
+        assert_ne!(other, body);
+
+        for (n, (key, token, says)) in [
+            (Some("own"), signed(0), "has expired"),
+            (Some("own"), signed(-1), "has expired"),
+            (Some("own"), signed(MAX_TTL_SECONDS + 1), "too long a life"),
+            (
+                Some("own"),
+                format!("{other}.{mac}"),
+                "not signed by this worker's UI",
+            ),
+            (
+                Some("other"),
+                good.clone(),
+                "not signed by this worker's UI",
+            ),
+            (Some("own"), body.to_owned(), "missing or malformed"),
+            (None, good.clone(), "still on the shared fleet key"),
+            (Some(""), good.clone(), "still on the shared fleet key"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let refused = checked(key, &token).unwrap_err();
+            assert!(refused.contains(says), "case {n}: {refused}");
+        }
+    }
+}

@@ -1881,6 +1881,300 @@ async fn old_cipher_purged_from_wal_after_migrate() {
     .expect("r7 timed out");
 }
 
+const WALLET_PHRASE: &str =
+    "legal winner thank year wave sausage worth useful legal winner thank yellow";
+
+/// Every text in the database, decrypted where it is encrypted.
+fn stored_text(env: &TestEnv) -> String {
+    env.store.with_connection(|c| {
+        let mut out = String::new();
+        let tables: Vec<String> = c
+            .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for table in tables {
+            let mut stmt = c.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
+            let columns = stmt.column_count();
+            let mut rows = stmt.query([]).unwrap();
+            while let Some(row) = rows.next().unwrap() {
+                for i in 0..columns {
+                    let Ok(text) = row.get::<_, String>(i) else {
+                        continue;
+                    };
+                    if let Ok(plain) = env.store.fernet().decrypt_value(&text) {
+                        out.push_str(&plain);
+                        out.push('\n');
+                    }
+                    out.push_str(&text);
+                    out.push('\n');
+                }
+            }
+        }
+        out
+    })
+}
+
+/// A worker that keeps wallets in their file and answers as `reply` says.
+async fn wallet_box(env: &TestEnv, reply: FakeWorkerState) -> (Arc<Mutex<FakeWorkerState>>, i64) {
+    let state = Arc::new(Mutex::new(reply));
+    let url = spawn_fake_worker(state.clone()).await;
+    let key = runtime_secret("wk", 311);
+    let id = insert_worker(
+        &env.store,
+        "wallet-box",
+        "Box",
+        &url,
+        "online",
+        Some(&key),
+        "[]",
+    );
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET last_heartbeat=datetime('now'),system_info=? WHERE id=?",
+            rusqlite::params![
+                format!(
+                    r#"{{"os":"Linux","docker_available":true,"features":{ALL_WORKER_FEATURES}}}"#
+                ),
+                id
+            ],
+        )
+        .unwrap();
+    });
+    (state, id)
+}
+
+/// What a program prints is its log, so this test starts itself again to read it.
+#[tokio::test]
+async fn no_log_line_of_the_server_holds_the_wallet_phrase() {
+    const INSIDE: &str = "CASHPILOT_TEST_WALLET_LOG";
+    let vars = json!({"HOSTD_API_PASSWORD": runtime_pw(), "SIA_STORAGE_DIR": "/mnt/sia"});
+    if std::env::var_os(INSIDE).is_some() {
+        let mut posted = vars.clone();
+        posted["HOSTD_WALLET_SEED"] = json!(WALLET_PHRASE);
+        let made = json!({
+            "status": "deployed",
+            "container_id": CID,
+            "wallet": {"created": true, "address": "ab".repeat(38), "phrase": WALLET_PHRASE},
+        });
+        for (body, answer) in [
+            (json!({"env": posted}), None),
+            (
+                json!({"env": vars, "wallet_seed": {"mode": "generate"}}),
+                Some(made),
+            ),
+        ] {
+            let env = setup_server();
+            let new_wallet = answer.is_some();
+            let (_state, id) = wallet_box(
+                &env,
+                FakeWorkerState {
+                    deploy_response: answer,
+                    ..Default::default()
+                },
+            )
+            .await;
+            let path = format!("/api/deploy/sia-hostd?worker_id={id}");
+            let (code, reply) = call(&env, Method::POST, &path, body).await;
+            assert_eq!(code, StatusCode::OK);
+            // The owner sees a new phrase once, in the answer, and no record keeps it.
+            assert_eq!(reply.to_string().contains(WALLET_PHRASE), new_wallet);
+            assert!(!stored_text(&env).contains("legal winner"));
+        }
+        eprintln!("both wallets were deployed");
+        return;
+    }
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "deploy_parity::no_log_line_of_the_server_holds_the_wallet_phrase",
+            "--nocapture",
+        ])
+        .env(INSIDE, "1")
+        .output()
+        .unwrap();
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(run.status.success(), "{log}");
+    assert!(log.contains("both wallets were deployed"), "{log}");
+    assert!(!log.contains("legal winner"));
+}
+
+#[tokio::test]
+async fn a_deploy_command_keeps_no_wallet_phrase_in_its_record() {
+    let env = setup_server();
+    let (state, id) = wallet_box(&env, FakeWorkerState::default()).await;
+    let password = runtime_pw();
+    let (code, reply) = call(
+        &env,
+        Method::POST,
+        &format!("/api/workers/{id}/command"),
+        json!({"command": "deploy", "slug": "sia-hostd", "spec": {
+            "image": "ghcr.io/siafoundation/hostd",
+            "env": {"HOSTD_API_PASSWORD": password, "HOSTD_WALLET_SEED": WALLET_PHRASE},
+            "wallet_seed": {"mode": "import", "phrase": WALLET_PHRASE},
+        }}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{reply}");
+    let sent = state.lock().unwrap().last_body.clone().unwrap();
+    assert!(sent["wallet_seed"]["phrase"] == WALLET_PHRASE);
+
+    let enc: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT spec_encrypted FROM deployment_specs WHERE slug='sia-hostd' AND worker_id=?",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    let saved: Value =
+        serde_json::from_str(&env.store.fernet().decrypt_value(&enc).unwrap()).unwrap();
+    assert!(saved["env"] == json!({"HOSTD_API_PASSWORD": password}));
+    assert_eq!(saved.get("wallet_seed"), None);
+    let stored = stored_text(&env);
+    assert!(stored.contains(&password), "the records were read");
+    assert!(!stored.contains("legal winner"));
+}
+
+#[tokio::test]
+async fn a_remove_keeps_the_only_copy_of_a_desktops_phrase() {
+    for (by_command, worker_goes) in [(true, false), (true, true), (false, true)] {
+        let env = setup_server();
+        let queries: Arc<Mutex<Vec<String>>> = Default::default();
+        let (seen, store) = (queries.clone(), env.store.clone());
+        let id_cell: Arc<Mutex<i64>> = Default::default();
+        let id_seen = id_cell.clone();
+        let app = Router::new().fallback(move |m: Method, uri: axum::http::Uri| {
+            let (seen, store, id) = (seen.clone(), store.clone(), *id_seen.lock().unwrap());
+            async move {
+                if m == Method::DELETE {
+                    seen.lock()
+                        .unwrap()
+                        .push(uri.query().unwrap_or("").to_owned());
+                    if worker_goes {
+                        // The owner deletes the worker while its Remove is on the way.
+                        assert!(store.delete_worker_tx(id).unwrap());
+                    }
+                }
+                Json(json!({"status": "removed"}))
+            }
+        });
+        let listener = TcpListener::bind((local_ip(), 0)).await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let id = insert_worker(
+            &env.store,
+            "desktop",
+            "Desk",
+            &url,
+            "online",
+            Some(&runtime_secret("wk", 312)),
+            "[]",
+        );
+        *id_cell.lock().unwrap() = id;
+
+        // The record of now has no phrase. Only the one before it does.
+        record(
+            &env,
+            id,
+            "sia-hostd",
+            json!({"image": "ghcr.io/siafoundation/hostd", "env": {"SIA_STORAGE_DIR": "/mnt/sia"}}),
+        );
+        let before = json!({"env": {"HOSTD_WALLET_SEED": WALLET_PHRASE}}).to_string();
+        let before = env.store.fernet().encrypt_value(&before).unwrap();
+        env.store.with_connection(|c| {
+            c.execute("UPDATE deployment_specs SET prior_spec_encrypted=?", [before])
+                .unwrap();
+            c.execute(
+                r#"UPDATE workers SET system_info='{"device_type":"desktop","docker_available":true}'"#,
+                [],
+            )
+            .unwrap();
+        });
+
+        let (code, reply) = if by_command {
+            call(
+                &env,
+                Method::POST,
+                &format!("/api/workers/{id}/command"),
+                json!({"command": "remove", "slug": "sia-hostd", "spec": {"delete_volumes": true}}),
+            )
+            .await
+        } else {
+            call(
+                &env,
+                Method::DELETE,
+                &format!("/api/services/sia-hostd?worker_id={id}"),
+                Value::Null,
+            )
+            .await
+        };
+        let case = format!("command {by_command}, worker deleted {worker_goes}");
+        assert_eq!(code, StatusCode::OK, "{case}: {reply}");
+        // A command never asks the worker to delete the data.
+        assert_eq!(*queries.lock().unwrap(), [""], "{case}");
+        assert_eq!(
+            count(&env, "SELECT count(*) FROM workers"),
+            i64::from(!worker_goes),
+            "{case}"
+        );
+        assert_eq!(
+            count(&env, "SELECT count(*) FROM deployment_specs"),
+            0,
+            "{case}"
+        );
+        assert!(stored_text(&env).contains(WALLET_PHRASE), "{case}");
+    }
+}
+
+#[tokio::test]
+async fn a_mount_that_the_worker_refuses_is_in_the_audit_log() {
+    let env = setup_server();
+    let refusal = json!({"detail": {
+        "error": "critical_volume_mount",
+        "message": "kept for its owner",
+    }});
+    let (_state, id) = wallet_box(
+        &env,
+        FakeWorkerState {
+            fail_status: Some((StatusCode::FORBIDDEN, refusal)),
+            ..Default::default()
+        },
+    )
+    .await;
+    let spec =
+        json!({"image": "honeygain/honeygain", "volumes": {"proxybase-data": {"bind": "/w"}}});
+    let (code, reply) = call(
+        &env,
+        Method::POST,
+        &format!("/api/workers/{id}/command"),
+        json!({"command": "deploy", "slug": "honeygain", "spec": spec}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::FORBIDDEN, "{reply}");
+    assert_eq!(reply["detail"]["error"], "critical_volume_mount");
+    let row: (String, String, String, i64) = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT action,target,outcome,worker_id FROM audit_events ORDER BY id DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .unwrap()
+    });
+    let expected = ("deploy", "honeygain", "refused: critical_volume_mount", id);
+    assert_eq!(
+        (row.0.as_str(), row.1.as_str(), row.2.as_str(), row.3),
+        expected
+    );
+    assert_eq!(count(&env, "SELECT count(*) FROM deployments"), 0);
+}
+
 #[tokio::test]
 async fn restart_falls_back_to_routed_copy_when_direct_container_missing() {
     tokio::time::timeout(std::time::Duration::from_secs(120), async {

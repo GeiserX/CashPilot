@@ -3783,13 +3783,10 @@ async fn panic_after_marks_cleared_does_not_say_undone_or_rewrite_unfinished_mar
 
 #[tokio::test]
 async fn fence_gated_restore_when_docker_unreachable_answers_503_and_keeps_approval() {
-    // Bind and immediately drop a TCP listener to obtain a guaranteed-refused local port.
-    let dead = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dead_addr = dead.local_addr().unwrap();
-    drop(dead);
-    let dead_host = format!("tcp://{dead_addr}");
+    // Nothing listens on port 1, and no test gets it.
+    let dead_host = "tcp://127.0.0.1:1";
     let dir = tempfile::tempdir().unwrap();
-    let (state, app) = make_gated_worker(&dead_host, dir.path(), "on", None);
+    let (state, app) = make_gated_worker(dead_host, dir.path(), "on", None);
 
     let (bundle, body) = mysterium_restore_body(&state, "n-docker-down");
     let approval = body["approval"].as_str().unwrap().to_owned();

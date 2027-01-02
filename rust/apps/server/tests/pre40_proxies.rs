@@ -2527,3 +2527,149 @@ async fn readd_of_removing_copy_keeps_removing_when_unconfirmed_and_deletes_when
         "proxy delete must succeed after confirmed removal + refused re-add cleaned the row: {del_body}"
     );
 }
+
+/// The read-only key feeds widgets on other machines, and an exit IP can be the owner's home
+/// address.
+#[tokio::test]
+async fn the_read_only_key_does_not_see_where_a_service_leaves_from() {
+    const EXIT: &str = "203.0.113.9";
+    let env = setup_server();
+    let (wid, pid) = seed_worker_and_proxy(&env.store, "http://127.0.0.1:9", 31, 32);
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET system_info = ?1 WHERE id = ?2",
+            rusqlite::params![
+                json!({
+                    "docker_available": true,
+                    "containers_listed": true,
+                    "proxied_listed": true,
+                    "proxied": [{
+                        "slug": "honeygain", "proxy_id": pid, "status": "running", "routed": true,
+                        "exit_ip": EXIT, "exit_country": "ES", "tunnel_status": "running"
+                    }]
+                })
+                .to_string(),
+                wid
+            ],
+        )
+        .unwrap()
+    });
+    let path = "/api/services/deployed";
+    let detail = |rows: &Value| {
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["slug"] == "honeygain")
+            .unwrap_or_else(|| panic!("the service is listed: {rows}"));
+        assert_eq!(row["instance_details"].as_array().unwrap().len(), 1);
+        row["instance_details"][0].clone()
+    };
+
+    let (status, rows) = req_json(&env.app, &env.owner_cookie, Method::GET, path, None).await;
+    assert_eq!(status, StatusCode::OK, "{rows}");
+    let route = &detail(&rows)["route"];
+    assert_eq!(route["proxy_id"], pid, "{route}");
+    assert_eq!(route["exit_ip"], EXIT, "{route}");
+
+    let request = Request::get(path)
+        .header(header::AUTHORIZATION, format!("Bearer {READONLY_KEY}"))
+        .body(Body::empty())
+        .unwrap();
+    let answer = env.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    let bytes = to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+    let rows: Value = serde_json::from_slice(&bytes).unwrap();
+    let seen = detail(&rows);
+    assert_eq!(seen["status"], "running");
+    assert!(seen.get("route").is_none(), "{seen}");
+    assert!(!rows.to_string().contains(EXIT), "{rows}");
+}
+
+/// The auth key goes to the login server, so a new server never gets the stored one.
+#[tokio::test]
+async fn a_new_login_server_needs_the_auth_key_again() {
+    const STORED: &str = "fixture-stored-auth";
+    const TYPED: &str = "fixture-typed-auth";
+    const SERVER: &str = "https://headscale.example.org";
+    const OTHER: &str = "https://other.example.org";
+    let env = setup_server();
+    let (_, pid) = seed_worker_and_proxy(&env.store, "http://127.0.0.1:9", 33, 34);
+    let save = |server: &str| {
+        let definition = json!({
+            "name": "Exit A", "kind": "tailscale", "host": "", "port": 0, "username": "",
+            "password": "", "auth_key": STORED, "wg_config": "", "exit_node": "exit-a",
+            "login_server": server, "rotating": false, "cap_gb": null,
+            "cap_threshold_pct": 90, "reset_day": null
+        });
+        let encrypted = env
+            .store
+            .fernet()
+            .encrypt_value(&definition.to_string())
+            .unwrap();
+        env.store.with_connection(|c| {
+            c.execute(
+                "UPDATE proxies SET definition_encrypted = ?1 WHERE id = ?2",
+                rusqlite::params![encrypted, pid],
+            )
+            .unwrap()
+        });
+    };
+    let stored = || -> Value {
+        let encrypted: String = env.store.with_connection(|c| {
+            c.query_row(
+                "SELECT definition_encrypted FROM proxies WHERE id = ?1",
+                [pid],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        serde_json::from_str(&env.store.fernet().decrypt_value(&encrypted).unwrap()).unwrap()
+    };
+    let path = format!("/api/proxies/{pid}");
+    let edit = |body: Value| {
+        req_json(
+            &env.app,
+            &env.owner_cookie,
+            Method::PATCH,
+            &path,
+            Some(body),
+        )
+    };
+
+    // To a server of one's own, to another one, and back to Tailscale's own.
+    for (from, to) in [("", SERVER), (SERVER, OTHER), (SERVER, "")] {
+        for typed in [json!({}), json!({"auth_key": ""})] {
+            save(from);
+            let mut body = typed;
+            body["login_server"] = json!(to);
+            let (status, answer) = edit(body).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{from:?} {to:?}: {answer}");
+            let text = answer["detail"].as_str().unwrap();
+            assert!(
+                text.starts_with("The login server changed, so type the auth key again."),
+                "{text}"
+            );
+            assert_eq!(stored()["login_server"], from, "nothing was saved");
+        }
+        let (status, answer) = edit(json!({"login_server": to, "auth_key": TYPED})).await;
+        assert_eq!(status, StatusCode::OK, "{from:?} {to:?}: {answer}");
+        assert!(stored()["auth_key"] == TYPED);
+        assert_eq!(stored()["login_server"], to);
+    }
+
+    // An edit that keeps the server keeps the key, whatever else it changes.
+    for body in [
+        json!({"name": "Exit B", "exit_node": "exit-b"}),
+        json!({"name": "Exit B", "exit_node": "exit-b", "login_server": SERVER, "auth_key": ""}),
+    ] {
+        save(SERVER);
+        let (status, answer) = edit(body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert!(!answer.to_string().contains(STORED), "{answer}");
+        let now = stored();
+        assert!(now["auth_key"] == STORED);
+        assert_eq!(now["login_server"], SERVER);
+        assert_eq!(now["exit_node"], "exit-b");
+    }
+}

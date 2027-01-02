@@ -286,3 +286,68 @@ async fn an_unreadable_cutoff_refuses_the_session() {
     assert_eq!(login.status, 200);
     assert_eq!(page_and_api(&e, &e.owner).await, (200, 200));
 }
+
+#[tokio::test]
+async fn an_own_password_change_that_cannot_be_made_says_why() {
+    let e = env();
+    let url = "/api/users/me/password";
+    let change = |new: &str| json!({"current_password": RIGHT, "new_password": new});
+    let before = hash_of(&e, 1);
+
+    let r = post(&e, url, Who::Cookie(&e.owner), change(RIGHT)).await;
+    let same = "New password must differ from the current password";
+    assert_eq!((r.status.as_u16(), r.json()), (400, detail(same)));
+
+    // The admin key belongs to no account.
+    let r = post(&e, url, Who::Bearer(ADMIN_KEY), change("NewPassword123!")).await;
+    let key = "API-key sessions cannot change a password";
+    assert_eq!((r.status.as_u16(), r.json()), (400, detail(key)));
+    assert!(hash_of(&e, 1) == before);
+
+    exec(&e.store, "DELETE FROM users WHERE id=3");
+    let r = post(&e, url, Who::Cookie(&e.viewer), change("NewPassword123!")).await;
+    assert_eq!(
+        (r.status.as_u16(), r.json()),
+        (404, detail("User not found"))
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_user_ends_only_that_persons_open_sessions() {
+    let e = env();
+    for cookie in [&e.owner, &e.writer, &e.viewer] {
+        assert_eq!(page_and_api(&e, cookie).await, (200, 200));
+    }
+    let who = Who::Cookie(&e.owner);
+    let r = send(&e.app, "DELETE", "/api/users/2", who, None).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert_eq!(page_and_api(&e, &e.writer).await, (303, 401));
+    for cookie in [&e.owner, &e.viewer] {
+        assert_eq!(page_and_api(&e, cookie).await, (200, 200));
+    }
+}
+
+#[tokio::test]
+async fn the_fleet_key_is_shown_only_with_an_audit_row() {
+    let e = env();
+    let url = "/api/fleet/api-key/reveal";
+    let who = Who::Cookie(&e.owner);
+    let r = send(&e.app, "POST", url, who, None).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    assert!(r.json() == json!({ "api_key": FLEET_KEY }));
+    let row = "SELECT action || '|' || outcome || '|' || actor || '|' || actor_uid || '|' || \
+               target || detail FROM audit_events";
+    assert_eq!(
+        text(&e.store, row).as_deref(),
+        Some("fleet_key_reveal|revealed|owner|1|")
+    );
+
+    exec(
+        &e.store,
+        "CREATE TRIGGER no_audit BEFORE INSERT ON audit_events \
+         BEGIN SELECT RAISE(ABORT, 'disk'); END",
+    );
+    let r = send(&e.app, "POST", url, who, None).await;
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert!(!r.text.contains(FLEET_KEY), "{}", r.text);
+}

@@ -198,12 +198,10 @@ async fn retire_timeout_and_unreachable_ui_messages() {
     );
 
     // 2. Closed port -> ConnectError.
-    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let closed_addr = closed.local_addr().unwrap();
-    drop(closed);
+    // Nothing listens on port 1, and no test gets it.
     let env_closed = Env::from_pairs([
         ("CASHPILOT_DATA_DIR", tmp.path().to_str().unwrap()),
-        ("CASHPILOT_UI_URL", &format!("http://{closed_addr}")),
+        ("CASHPILOT_UI_URL", "http://127.0.0.1:1"),
     ]);
     // Windows retries a closed port for about 2 s before it reports the refusal.
     let (ok_c, msg_c) = cashpilot_worker::retire::retire_with_timeout(

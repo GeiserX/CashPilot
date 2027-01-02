@@ -1171,6 +1171,34 @@ fn valid_username(name: &str) -> bool {
 mod ftjm_tests {
     use super::*;
 
+    /// Each CAPTCHA widget fills its own field. The token of another widget is no answer.
+    #[test]
+    fn the_captcha_token_comes_from_the_providers_own_field() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded".parse().unwrap(),
+        );
+        let body = "username=a&password=b&cf-turnstile-response=one&h-captcha-response=two\
+                    &g-recaptcha-response=three";
+        let form = parse_login_form(&headers, body.as_bytes()).ok().unwrap();
+        for (provider, want) in [
+            (captcha::TURNSTILE, "one"),
+            (captcha::HCAPTCHA, "two"),
+            (captcha::RECAPTCHA, "three"),
+        ] {
+            assert_eq!(
+                form.captcha_token(&provider),
+                Some(want),
+                "{}",
+                provider.name
+            );
+            let body = body.replace(&format!("{}={want}", provider.response_field), "other=x");
+            let form = parse_login_form(&headers, body.as_bytes()).ok().unwrap();
+            assert_eq!(form.captcha_token(&provider), None, "{}", provider.name);
+        }
+    }
+
     #[test]
     fn ftjm_urlencoded_login_enforces_starlette_field_count_and_size_limits() {
         let mut headers = HeaderMap::new();

@@ -493,16 +493,17 @@ async fn upload_stores_privately_and_enforces_roles_and_validation() {
     assert!(j["detail"].as_str().unwrap().contains("command line"));
     assert!(uploads_on_disk(&env.data_dir).is_empty());
 
-    let (st, j) = post_upload(
-        &env.app,
-        &env.owner_cookie,
-        make_bundle("storj", None, Some(PASSPHRASE)),
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::BAD_REQUEST);
-    assert!(j["detail"].as_str().unwrap().contains("command line"));
-    assert!(uploads_on_disk(&env.data_dir).is_empty());
+    // Both keep state in a folder of the host. sia-hostd also holds a wallet.
+    for slug in ["storj", "sia-hostd"] {
+        let bundle = make_bundle(slug, None, Some(PASSPHRASE));
+        let (st, j) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{slug}: {j}");
+        assert!(
+            j["detail"].as_str().unwrap().contains("command line"),
+            "{slug}: {j}"
+        );
+        assert!(uploads_on_disk(&env.data_dir).is_empty());
+    }
 
     let (st, _) = post_upload(&env.app, &env.owner_cookie, b"not a bundle".to_vec(), None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);

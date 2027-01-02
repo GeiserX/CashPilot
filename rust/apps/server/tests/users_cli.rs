@@ -827,3 +827,42 @@ fn root_drops_privileges_to_db_owner_or_skips_when_non_root() {
     assert_eq!(meta.uid(), 65534);
     assert_eq!(meta.gid(), 65534);
 }
+
+#[test]
+fn a_session_key_that_cannot_be_written_leaves_the_folder_as_it_was() {
+    let names = |dir: &Path| {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.contains("secret_key"))
+            .collect();
+        names.sort();
+        names
+    };
+    // The new key is written, then cannot take its place: a folder is there.
+    let tmp = tempfile::tempdir().unwrap();
+    make_db(tmp.path(), &[("alice", "owner")]);
+    let key = tmp.path().join(".secret_key");
+    fs::create_dir(&key).unwrap();
+    fs::write(key.join("old"), "kept").unwrap();
+    let (code, stdout, stderr) = run_bin(tmp.path(), &["rotate-session-key"], &[]);
+    assert_eq!(code, 1, "{stdout}");
+    assert!(
+        stderr.contains("cannot write a new session key"),
+        "{stderr}"
+    );
+    assert!(!stdout.contains("Wrote a new session key"), "{stdout}");
+    assert_eq!(fs::read_to_string(key.join("old")).unwrap(), "kept");
+    assert_eq!(
+        names(tmp.path()),
+        [".secret_key"],
+        "a temporary file stayed"
+    );
+
+    // A folder with no database is the wrong folder.
+    let empty = tempfile::tempdir().unwrap();
+    let (code, _, stderr) = run_bin(empty.path(), &["rotate-session-key"], &[]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("cashpilot.db"), "{stderr}");
+    assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
+}

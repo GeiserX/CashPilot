@@ -2354,6 +2354,41 @@ mod tests {
         assert_eq!(desk["update_available"], json!(false));
     }
 
+    #[tokio::test]
+    async fn a_worker_address_that_cannot_be_parsed_is_named_and_the_others_still_show() {
+        let (_dir, store) = make_ephemeral_store();
+        store.with_connection(|c| {
+            c.execute_batch(
+                "INSERT INTO workers (name, url, client_id, status) VALUES \
+                 ('broken', 'http://[bad', 'w-1', 'online'), \
+                 ('home', 'http://192.168.1.10:8081', 'w-2', 'online'), \
+                 ('public', 'http://203.0.113.7:8081', 'w-3', 'online');",
+            )
+            .unwrap();
+        });
+        let resp = worker_directory_routes(store, None)
+            .oneshot(Request::get("/api/workers").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let workers: Vec<Value> = serde_json::from_slice(&body).unwrap();
+        for (name, refused) in [
+            ("broken", Some("cannot be parsed")),
+            ("home", None),
+            ("public", Some("plain http:// to 203.0.113.7")),
+        ] {
+            let row = workers.iter().find(|w| w["name"] == name).unwrap();
+            let shown = row["url_refused"].as_str();
+            match refused {
+                Some(words) => assert!(shown.is_some_and(|s| s.contains(words)), "{row}"),
+                None => assert_eq!(shown, None, "{row}"),
+            }
+        }
+    }
+
     #[test]
     fn recheck_claim_consent_interleaving_keeps_new_consent_and_lapses_changed_login() {
         let dir = tempfile::tempdir().unwrap();

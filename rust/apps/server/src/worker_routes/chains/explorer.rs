@@ -1,6 +1,9 @@
 use super::*;
 use std::collections::HashSet;
 
+#[cfg(test)]
+mod tests;
+
 const BAD: &str = "The explorer sent an answer CashPilotClub could not read.";
 const LIMITED: &str = "rate_limited";
 const FAILED: &str = "explorer_failed";

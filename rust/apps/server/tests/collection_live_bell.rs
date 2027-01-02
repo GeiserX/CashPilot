@@ -2174,3 +2174,77 @@ async fn a_disabled_account_keeps_its_support_contact_while_money_is_left_on_it(
     let owed = bell().await;
     assert_eq!(owed["support_url"], "https://antgain.app/contact");
 }
+
+/// A clear that fails keeps the login, and it must not leave the lock or a transaction behind.
+#[tokio::test]
+async fn a_failed_clear_and_two_clears_at_once_stop_no_later_reading() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let provider = Router::new().route(
+        "/api/app_user/get_balance",
+        get(|| async { Json(json!({"data": {"balance": 5.5}})) }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, provider).await;
+    });
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", format!("http://{addr}"));
+    let (store, jobs, app, key) = build_live_app(dir.path(), overrides);
+    store
+        .save_deployment("traffmonetizer", "running", "{}")
+        .unwrap();
+    store.set_config("traffmonetizer_token", "made-up").unwrap();
+    let clear = || {
+        let request = Request::builder()
+            .method(Method::DELETE)
+            .uri("/api/config/traffmonetizer")
+            .header(header::AUTHORIZATION, format!("Bearer {key}"))
+            .body(Body::empty())
+            .unwrap();
+        let app = app.clone();
+        async move { app.oneshot(request).await.unwrap().status() }
+    };
+    let readings = || -> i64 {
+        store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM earnings WHERE platform = 'traffmonetizer'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap()
+    };
+    let sql = |text: &str| store.with_connection(|c| c.execute_batch(text)).unwrap();
+
+    // The second half of the clear fails, after the login is already deleted.
+    sql(
+        "INSERT INTO alerts (kind, subject, message) VALUES ('collector', 'traffmonetizer', 'x');
+         CREATE TRIGGER broken_clear BEFORE DELETE ON alerts
+         BEGIN SELECT RAISE(FAIL, 'disk'); END;",
+    );
+    for _ in 0..2 {
+        assert_eq!(clear().await, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            store.get_config("traffmonetizer_token").unwrap().as_deref(),
+            Some("made-up")
+        );
+    }
+    sql("DROP TRIGGER broken_clear; DELETE FROM alerts;");
+    tokio::time::timeout(Duration::from_secs(20), run_collect(&jobs, None))
+        .await
+        .expect("the failed clear left the lock taken");
+    assert_eq!(readings(), 1);
+
+    assert_eq!(
+        tokio::join!(clear(), clear()),
+        (StatusCode::OK, StatusCode::OK)
+    );
+    assert_eq!(store.get_config("traffmonetizer_token").unwrap(), None);
+    sql("DELETE FROM earnings");
+    store.set_config("traffmonetizer_token", "renewed").unwrap();
+    tokio::time::timeout(Duration::from_secs(20), run_collect(&jobs, None))
+        .await
+        .expect("the two clears left the lock taken");
+    assert_eq!(readings(), 1);
+}

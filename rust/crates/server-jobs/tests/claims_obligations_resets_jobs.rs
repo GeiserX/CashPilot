@@ -2774,6 +2774,74 @@ async fn claims_tick_keeps_consent_and_skips_post_on_unreadable_login() {
     assert_eq!(enabled, 1, "unreadable login must NOT end consent");
 }
 
+/// A box that could not list its containers does not prove that the service is gone, so the
+/// owner's yes stays. A login that is gone or changed ends it, whatever the box says.
+#[tokio::test]
+async fn claims_tick_ends_consent_only_on_what_is_sure() {
+    let blind = r#"{"docker_available": false}"#;
+    let whole = r#"{"docker_available": true, "containers_listed": true}"#;
+    for (case, box_says, change, reason) in [
+        ("blind box", blind, "", None),
+        ("gone", whole, "", Some("not_listed")),
+        (
+            "blind box, login gone",
+            blind,
+            "DELETE FROM config WHERE key LIKE 'mysterium_%'",
+            Some("no_credentials"),
+        ),
+        (
+            "blind box, other login",
+            blind,
+            "UPDATE config SET value = 'else@example.com' WHERE key = 'mysterium_email'",
+            Some("login_changed"),
+        ),
+        (
+            "blind box, unreadable password",
+            blind,
+            "UPDATE config SET value = 'enc:not-valid-fernet' WHERE key = 'mysterium_password'",
+            None,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path());
+        seed_mysterium_consent(&store);
+        store
+            .with_connection(|c| -> rusqlite::Result<()> {
+                c.execute("DELETE FROM deployments", [])?;
+                c.execute(
+                    "INSERT INTO workers(client_id, name, status, system_info, last_heartbeat)
+                     VALUES('box', 'box', 'online', ?1, datetime('now'))",
+                    [box_says],
+                )?;
+                c.execute_batch(change)
+            })
+            .unwrap();
+        let runner = StatusHookRunner {
+            status_hits: AtomicUsize::new(0),
+            post_hits: AtomicUsize::new(0),
+            claim_result: "claimed",
+            on_status: Box::new(|_| {}),
+            store: store.clone(),
+        };
+        let t = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+        run_claims_tick_with(&jobs, t, &runner).await;
+        assert_eq!(runner.post_hits.load(Ordering::SeqCst), 0, "{case}");
+        let (enabled, said): (i64, Option<String>) = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT auto_enabled, (SELECT detail FROM claim_log WHERE slug = 'mysterium'
+                         AND result = 'turned_off')
+                     FROM claim_state WHERE slug = 'mysterium'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+            })
+            .unwrap();
+        assert_eq!(enabled == 1, reason.is_none(), "{case}");
+        assert_eq!(said.as_deref(), reason, "{case}");
+    }
+}
+
 fn seed_many_obligations_fixture(store: &ServerStore) {
     store
         .with_connection(|c| -> rusqlite::Result<()> {

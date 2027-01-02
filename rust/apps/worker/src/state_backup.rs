@@ -843,6 +843,33 @@ mod tests {
         }
     }
 
+    /// A file capability would give a restored program rights that the backup never had.
+    #[test]
+    fn a_file_capability_is_refused() {
+        for (record, refused) in [
+            ("38 SCHILY.xattr.security.capability=1\n", true),
+            ("11 mtime=1\n", false),
+        ] {
+            let declared: usize = record.split_once(' ').unwrap().0.parse().unwrap();
+            assert_eq!(declared, record.len());
+            let mut payload = write_ustar(&[("rec", Kind::File, record.as_bytes(), "", 0o600)]);
+            // Make it the extended header of the file after it.
+            payload.truncate(1024);
+            payload[156] = b'x';
+            payload[148..156].copy_from_slice(b"        ");
+            let sum: u32 = payload[..512].iter().map(|&b| u32::from(b)).sum();
+            payload[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+            payload.extend(write_ustar(&[("node/run", Kind::File, b"x", "", 0o700)]));
+            match check_archives(&payload) {
+                Err(err) => assert!(
+                    refused && err.contains("'SCHILY.xattr.security.capability'"),
+                    "{err}"
+                ),
+                Ok(_) => assert!(!refused, "{record}"),
+            }
+        }
+    }
+
     #[test]
     fn a_header_check_names_the_version_the_way_python_does() {
         let mut bundle = Vec::new();

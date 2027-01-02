@@ -370,6 +370,16 @@ fn f10_worker_enroll_token_suppresses_fleet_key_fallback() {
         "CASHPILOT_ENROLL_TOKEN_FILE without env key must not fall back to .fleet_key"
     );
 
+    // A shared key of only spaces is no key, so the token is still used.
+    let env_blank = cashpilot_config::Env::from_pairs([
+        ("CASHPILOT_ENROLL_TOKEN", token_val.as_str()),
+        ("CASHPILOT_API_KEY", "   "),
+    ]);
+    let cfg_blank =
+        cashpilot_worker::resolve_worker_auth(&env_blank, &settings, &data_dir, &fleet_dir)
+            .unwrap();
+    assert!(cfg_blank.fleet_key.is_none());
+
     // Without CASHPILOT_ENROLL_TOKEN, `.fleet_key` fallback still works.
     let env_plain = cashpilot_config::Env::from_pairs([] as [(&str, &str); 0]);
     let cfg_plain =

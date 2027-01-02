@@ -27,6 +27,7 @@ enum WorkerMode {
     Timeout,
     Worker5xx,
     Busy,
+    NoSuchRoute,
 }
 #[derive(Clone, Default)]
 struct Capture(Arc<Mutex<Vec<Seen>>>, Arc<Mutex<WorkerMode>>);
@@ -95,6 +96,9 @@ async fn observe(
             Json(json!({"detail":"upstream unavailable"})),
         )
             .into_response();
+    }
+    if mode == WorkerMode::NoSuchRoute {
+        return StatusCode::NOT_FOUND.into_response();
     }
     if mode == WorkerMode::KeyRefused {
         return (
@@ -660,6 +664,40 @@ async fn backup_export() {
     seen.empty();
 }
 
+/// A worker from before the export either says so or does not know the route.
+#[tokio::test]
+async fn a_worker_too_old_for_backup_export_is_named_as_the_reason() {
+    let (env, seen) = setup().await;
+    let pw = runtime_pw();
+    let export = || {
+        call(
+            &env,
+            Method::POST,
+            "/api/payout-registry/mysterium/backup-export",
+            json!({"worker_id":1,"passphrase":pw,"passphrase_repeat":pw}),
+        )
+    };
+    let too_old = (
+        StatusCode::CONFLICT,
+        json!({"detail":"This worker is too old to export backups. Update the worker first."}),
+    );
+    *seen.mode().lock().unwrap() = WorkerMode::NoSuchRoute;
+    assert_eq!(export().await, too_old);
+    seen.take(Method::POST, "/api/containers/mysterium/backup");
+
+    *seen.mode().lock().unwrap() = WorkerMode::Normal;
+    env.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET system_info=?",
+            [json!({"version":"3.2.4","features":["proxy_tunnel"]}).to_string()],
+        )
+        .unwrap()
+    });
+    assert_eq!(export().await, too_old);
+    seen.empty();
+    assert_eq!(count(&env, "SELECT count(*) FROM state_backups"), 0);
+}
+
 #[tokio::test]
 async fn registry() {
     let (env, seen) = setup().await;
@@ -883,13 +921,11 @@ async fn proxy_test_non_2xx_records_failed_test_and_masks_secrets() {
 async fn proxy_test_refused_connection_returns_503() {
     let (env, seen) = setup().await;
     seed_proxy(&env, false);
-    let listener = std::net::TcpListener::bind((local_ip(), 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    // Nothing listens on port 1, and no test gets it.
     env.store.with_connection(|c| {
         c.execute(
             "UPDATE workers SET url=?",
-            [format!("http://{}:{port}", local_ip())],
+            [format!("http://{}:1", local_ip())],
         )
         .unwrap();
     });

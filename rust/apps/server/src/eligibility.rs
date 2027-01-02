@@ -944,4 +944,525 @@ mod eligibility_unit_tests {
             "a deployment row with a blank slug must mark in_use unknown (null), not false"
         );
     }
+    /// Every coin paid into one Kryptex account.
+    const KRYPTEX: [&str; 11] = [
+        "kryptex-conflux",
+        "kryptex-ergo",
+        "kryptex-etc",
+        "kryptex-nexa",
+        "kryptex-pearl",
+        "kryptex-quantus",
+        "kryptex-ravencoin",
+        "kryptex-tari-cuckaroo29",
+        "kryptex-tari-randomx",
+        "kryptex-xelis",
+        "kryptex-xmr",
+    ];
+
+    /// What a stored fleet says about each service. `facts` can hold `deployments`, `removed`,
+    /// `balances`, `config`, `unreadable` settings, `workers` (each `[status, system_info, containers, apps]`, where a
+    /// text is stored as it is) and `unread`, a table that cannot be read.
+    fn eligibility_of(facts: &Value) -> Eligibility {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let list = |key: &str| facts[key].as_array().cloned().unwrap_or_default();
+        let map = |key: &str| facts[key].as_object().cloned().unwrap_or_default();
+        let stored = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+        for (key, value) in map("config") {
+            store.set_config(&key, value.as_str().unwrap()).unwrap();
+        }
+        store.with_connection(|c| {
+            for slug in list("deployments") {
+                c.execute(
+                    "INSERT INTO deployments (slug, container_id) VALUES (?1, 'c')",
+                    [slug.as_str().unwrap()],
+                )
+                .unwrap();
+            }
+            for slug in list("removed") {
+                c.execute(
+                    "INSERT INTO config (key, value) VALUES (?1, '2026-01-01T00:00:00Z')",
+                    [format!("_removed_deployment:{}", slug.as_str().unwrap())],
+                )
+                .unwrap();
+            }
+            // A value of another key, which this server cannot decrypt.
+            for key in list("unreadable") {
+                c.execute(
+                    "INSERT OR REPLACE INTO config (key, value) VALUES (?1, 'enc:not-a-token')",
+                    [key.as_str().unwrap()],
+                )
+                .unwrap();
+            }
+            for (slug, balance) in map("balances") {
+                c.execute(
+                    "INSERT INTO earnings (platform, balance, currency, date, source) \
+                     VALUES (?1, ?2, 'USD', date('now'), 'server')",
+                    rusqlite::params![slug, balance.as_f64().unwrap()],
+                )
+                .unwrap();
+            }
+            for (n, w) in list("workers").iter().enumerate() {
+                c.execute(
+                    "INSERT INTO workers (client_id, name, status, system_info, containers, apps) \
+                     VALUES (?1, ?1, ?2, ?3, ?4, ?5)",
+                    rusqlite::params![
+                        format!("box-{n}"),
+                        w[0].as_str().unwrap(),
+                        stored(&w[1]),
+                        stored(&w[2]),
+                        w.get(3).map_or_else(|| "[]".to_owned(), stored),
+                    ],
+                )
+                .unwrap();
+            }
+            if let Some(table) = facts["unread"].as_str() {
+                c.execute_batch(&format!("DROP TABLE {table}")).unwrap();
+            }
+        });
+        let catalog = crate::live_routes::load_catalog();
+        compute_eligibility_from_store(&store, catalog, &Default::default())
+    }
+
+    /// The dashboard shows account links for a service in use, and the referral signup only for
+    /// one that is surely not in use. Each case gives the facts and the states they lead to:
+    /// `true` in use, `false` not in use, `null` unknown.
+    fn check(cases: &[(&str, Value, Value)]) {
+        let catalog = crate::live_routes::load_catalog();
+        for (case, facts, want) in cases {
+            let seen = eligibility_of(facts);
+            for (slug, state) in want.as_object().unwrap() {
+                assert_eq!(seen.state(slug), state.as_bool(), "{case}: {slug}");
+                if is_referral(slug, catalog) {
+                    let shown = state == &json!(true);
+                    assert_eq!(seen.link_shown(slug, catalog), shown, "{case}: {slug} link");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_deployment_a_container_or_a_balance_puts_a_service_in_use() {
+        let full = json!({"docker_available": true, "containers_listed": true});
+        let run = |slug: &str| json!([{"slug": slug, "status": "running"}]);
+        check(&[
+            (
+                "each way in",
+                json!({"deployments": ["honeygain"], "balances": {"grass": 3.0, "bitping": 0.0},
+                       "workers": [["online", full, run("earnapp")]]}),
+                json!({"honeygain": true, "grass": true, "earnapp": true, "bitping": false}),
+            ),
+            (
+                "a container that is gone",
+                json!({"workers": [["online", full, [{"slug": "earnapp", "status": "missing"}]]]}),
+                json!({"earnapp": false}),
+            ),
+            (
+                "running again after a removal",
+                json!({"removed": ["honeygain"], "workers": [["online", full, run("honeygain")]]}),
+                json!({"honeygain": true}),
+            ),
+            (
+                "a copy behind a proxy",
+                json!({"workers": [["online", {"docker_available": true, "containers_listed": true,
+                    "proxied": [{"slug": "earnapp", "routed": true, "status": "running"}]}, []]]}),
+                json!({"earnapp": true, "honeygain": false}),
+            ),
+        ]);
+    }
+
+    /// A removed service keeps its balance reminders, and loses its account links.
+    #[test]
+    fn a_removal_beats_a_balance_but_the_money_stays() {
+        for (slug, facts) in [
+            (
+                "honeygain",
+                json!({"balances": {"honeygain": 5.0}, "removed": ["honeygain"]}),
+            ),
+            // Its login is gone too.
+            (
+                "mysterium",
+                json!({"balances": {"mysterium": 12.5}, "removed": ["mysterium"]}),
+            ),
+        ] {
+            let seen = eligibility_of(&facts);
+            assert_eq!(seen.state(slug), Some(false), "{slug}");
+            assert!(seen.money.contains(slug), "{slug}");
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_unknown_and_what_was_read_still_counts() {
+        check(&[
+            (
+                "workers",
+                json!({"deployments": ["salad"], "unread": "workers"}),
+                json!({"salad": true, "honeygain": null, "grass": null}),
+            ),
+            (
+                "deployments",
+                json!({"balances": {"salad": 1.0}, "unread": "deployments"}),
+                json!({"salad": true, "honeygain": null}),
+            ),
+            (
+                "balances",
+                json!({"deployments": ["salad"], "unread": "earnings"}),
+                json!({"salad": true, "honeygain": null}),
+            ),
+            // The removals are settings: without them only a balance is in doubt.
+            (
+                "settings",
+                json!({"deployments": ["salad", "mysterium"], "balances": {"honeygain": 5.0},
+                       "unread": "config"}),
+                json!({"salad": true, "honeygain": null, "mysterium": null, "earnapp": false}),
+            ),
+        ]);
+        let seen = eligibility_of(&json!({"deployments": ["mysterium"], "unread": "config"}));
+        assert!(seen.money.contains("mysterium"));
+    }
+
+    /// MystNodes is on its account only when its email and its password are both saved.
+    #[test]
+    fn a_node_is_in_use_only_with_every_field_of_its_account() {
+        let case = |config: Value, unreadable: Value| json!({"deployments": ["mysterium"], "config": config, "unreadable": unreadable});
+        let (mail, secret) = ("mysterium_email", "mysterium_password");
+        check(&[
+            (
+                "none",
+                case(json!({}), json!([])),
+                json!({"mysterium": false}),
+            ),
+            (
+                "an email alone",
+                case(json!({mail: "me@example.com"}), json!([])),
+                json!({"mysterium": false}),
+            ),
+            (
+                "a blank password",
+                case(json!({mail: "me@example.com", secret: " "}), json!([])),
+                json!({"mysterium": false}),
+            ),
+            (
+                "both",
+                case(json!({mail: "me@example.com", secret: "x"}), json!([])),
+                json!({"mysterium": true}),
+            ),
+            (
+                "a password that cannot be read",
+                case(json!({mail: "me@example.com"}), json!([secret])),
+                json!({"mysterium": null}),
+            ),
+            (
+                "no email, and a password that cannot be read",
+                case(json!({}), json!([secret])),
+                json!({"mysterium": false}),
+            ),
+        ]);
+        let seen = eligibility_of(&case(json!({mail: "me@example.com"}), json!([secret])));
+        assert!(seen.money.contains("mysterium"));
+    }
+
+    /// Quai pays the user's own wallet, so it is not part of the account.
+    #[test]
+    fn one_kryptex_coin_answers_for_the_whole_account() {
+        let catalog = crate::live_routes::load_catalog();
+        let members = account_groups(catalog)["kryptex"].clone();
+        assert_eq!(members, BTreeSet::from(KRYPTEX.map(str::to_owned)));
+
+        let run = json!([{"slug": "kryptex-xmr", "status": "running"}]);
+        let info = json!({"docker_available": true, "containers_listed": true});
+        for (facts, want) in [
+            (json!({"workers": [["online", info, run]]}), Some(true)),
+            (json!({"workers": [["offline", info, run]]}), None),
+            (
+                json!({"balances": {"kryptex-xmr": 1.0}, "unread": "config"}),
+                None,
+            ),
+        ] {
+            let seen = eligibility_of(&facts);
+            for slug in KRYPTEX {
+                assert_eq!(seen.state(slug), want, "{slug}: {facts}");
+            }
+            assert_eq!(seen.state("kryptex-quai"), Some(false), "{facts}");
+            // No reminders for a coin that is not mined.
+            assert!(!seen.money.contains("kryptex-etc"), "{facts}");
+        }
+    }
+
+    /// Only a box whose whole listing was read proves that a service does not run on it. When
+    /// it does not, the Docker services are unknown, and a browser extension is not.
+    #[test]
+    fn a_box_that_did_not_list_everything_proves_no_absence() {
+        let docker = |extra: Value| {
+            let mut info = json!({"docker_available": true, "containers_listed": true});
+            for (key, value) in extra.as_object().unwrap() {
+                info[key] = value.clone();
+            }
+            info
+        };
+        let salad = json!([{"slug": "salad", "status": "running"}]);
+        let unknown =
+            json!({"earnapp": null, "honeygain": null, "kryptex-conflux": null, "grass": false});
+        let absent =
+            json!({"earnapp": false, "honeygain": false, "kryptex-conflux": false, "grass": false});
+        let one =
+            |info: Value, containers: Value| json!({"workers": [["online", info, containers]]});
+        check(&[
+            // Docker does not answer, or the worker does not say.
+            (
+                "no docker",
+                one(json!({"docker_available": false}), json!([])),
+                unknown.clone(),
+            ),
+            ("empty report", one(json!({}), json!([])), unknown.clone()),
+            (
+                "no docker flag",
+                one(json!({"containers_listed": true}), salad.clone()),
+                unknown.clone(),
+            ),
+            // A part was not listed.
+            (
+                "containers not listed",
+                one(docker(json!({"containers_listed": false})), salad.clone()),
+                json!({"salad": true, "earnapp": null, "grass": false}),
+            ),
+            (
+                "proxied not listed",
+                one(docker(json!({"proxied_listed": false})), json!([])),
+                unknown.clone(),
+            ),
+            (
+                "routes not read",
+                one(docker(json!({"routes_read": false})), json!([])),
+                unknown.clone(),
+            ),
+            (
+                "an old worker with an empty list",
+                one(json!({"docker_available": true}), json!([])),
+                unknown.clone(),
+            ),
+            (
+                "a Desktop that did not list",
+                one(
+                    json!({"device_type": "desktop", "containers_listed": false}),
+                    json!([]),
+                ),
+                unknown.clone(),
+            ),
+            // A part was not readable.
+            (
+                "a list that is no JSON",
+                one(docker(json!({})), json!("{not-json")),
+                unknown.clone(),
+            ),
+            (
+                "a Desktop list that is no JSON",
+                one(json!({"device_type": "desktop"}), json!("{not-json")),
+                unknown.clone(),
+            ),
+            (
+                "a slug that is no text",
+                one(
+                    docker(json!({})),
+                    json!([{"slug": ["x"]}, {"slug": "salad", "status": "running"}]),
+                ),
+                json!({"salad": true, "earnapp": null, "grass": false}),
+            ),
+            (
+                "copies that are no list",
+                one(docker(json!({"proxied": {}})), json!([])),
+                unknown.clone(),
+            ),
+            (
+                "one copy that is no object",
+                one(
+                    docker(json!({"proxied": [
+                        {"slug": "earnapp", "routed": true, "status": "running"}, "bad"]})),
+                    json!([]),
+                ),
+                json!({"earnapp": true, "honeygain": null}),
+            ),
+            (
+                "a report that is no object: nothing is sure",
+                json!({"deployments": ["salad"], "workers": [["offline", "null", []]]}),
+                json!({"salad": true, "earnapp": null, "grass": null}),
+            ),
+            (
+                "one blind box next to a good one",
+                json!({"workers": [
+                    ["online", {"docker_available": false}, []],
+                    ["online", docker(json!({})), [{"slug": "earnapp", "status": "running"}]]]}),
+                json!({"earnapp": true, "honeygain": null, "grass": false}),
+            ),
+            (
+                "a removal does not prove it either",
+                json!({"removed": ["honeygain"], "balances": {"honeygain": 5.0},
+                       "workers": [["online", {"docker_available": false}, []]]}),
+                json!({"honeygain": null}),
+            ),
+            // These listings are whole.
+            ("no box", json!({}), absent.clone()),
+            (
+                "an empty list",
+                one(docker(json!({})), json!([])),
+                absent.clone(),
+            ),
+            (
+                "no copies",
+                one(docker(json!({"proxied": []})), json!([])),
+                absent.clone(),
+            ),
+            (
+                "an old worker with a list",
+                one(json!({"docker_available": true}), salad.clone()),
+                absent.clone(),
+            ),
+            (
+                "a row without a name",
+                one(
+                    docker(json!({})),
+                    json!([{"slug": "", "status": "running"}]),
+                ),
+                absent.clone(),
+            ),
+            (
+                "a phone",
+                one(
+                    json!({"device_type": "android", "docker_available": false, "proxied": null}),
+                    json!([]),
+                ),
+                absent.clone(),
+            ),
+            (
+                "a Desktop without Docker",
+                one(
+                    json!({"device_type": "desktop", "docker_available": false}),
+                    json!([]),
+                ),
+                absent.clone(),
+            ),
+            // A setting that only the page shows, in a wrong form, changes nothing.
+            (
+                "a broken fence",
+                one(
+                    docker(json!({"isolation": {"mode": "on", "fence": "x"}})),
+                    salad,
+                ),
+                json!({"salad": true, "earnapp": false}),
+            ),
+        ]);
+    }
+
+    /// An offline box may still run what it last reported, and only that.
+    #[test]
+    fn what_an_offline_box_last_ran_is_unknown() {
+        let info = json!({"docker_available": true});
+        let earnapp = json!([{"slug": "earnapp", "status": "running"}]);
+        let off =
+            |info: Value, containers: Value| json!({"workers": [["offline", info, containers]]});
+        check(&[
+            (
+                "running when last seen",
+                off(info.clone(), earnapp.clone()),
+                json!({"earnapp": null, "honeygain": false}),
+            ),
+            (
+                "in use by another fact",
+                json!({"deployments": ["earnapp"], "workers": [["offline", info, earnapp]]}),
+                json!({"earnapp": true}),
+            ),
+            (
+                "gone when last seen",
+                off(
+                    info.clone(),
+                    json!([{"slug": "earnapp", "status": "missing"}]),
+                ),
+                json!({"earnapp": false}),
+            ),
+            (
+                "a row without a name",
+                off(info.clone(), json!([{"slug": "", "status": "running"}])),
+                json!({"earnapp": false}),
+            ),
+            (
+                "no docker when last seen",
+                off(json!({"docker_available": false}), json!([])),
+                json!({"earnapp": null, "grass": false}),
+            ),
+            (
+                "not listed when last seen",
+                off(
+                    json!({"docker_available": true, "containers_listed": false}),
+                    json!([{"slug": "salad", "status": "running"}]),
+                ),
+                json!({"earnapp": null, "grass": false}),
+            ),
+        ]);
+    }
+
+    /// A phone lists apps, so only services with an Android app are in doubt there.
+    #[test]
+    fn a_phone_leaves_only_android_services_in_doubt() {
+        let phone = |status: &str, info: Value, apps: Value| {
+            let mut all = json!({"device_type": "android"});
+            for (key, value) in info.as_object().unwrap() {
+                all[key] = value.clone();
+            }
+            json!({"workers": [[status, all, [], apps]]})
+        };
+        let app = json!([{"slug": "honeygain", "running": true}]);
+        let doubt = json!({"honeygain": null, "earnapp": null, "kryptex-xmr": false});
+        check(&[
+            (
+                "online",
+                phone("online", json!({}), app.clone()),
+                json!({"honeygain": true, "earnapp": false}),
+            ),
+            (
+                "offline",
+                phone("offline", json!({}), app),
+                json!({"honeygain": null, "earnapp": false}),
+            ),
+            (
+                "apps not listed",
+                phone("online", json!({"apps_listed": false}), json!([])),
+                doubt.clone(),
+            ),
+            (
+                "offline with a list that is no JSON",
+                phone("offline", json!({}), json!("{not-json")),
+                doubt,
+            ),
+        ]);
+    }
+
+    #[test]
+    fn a_deploy_keeps_the_device_link_only_for_a_service_on_its_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let catalog = crate::live_routes::load_catalog();
+        for (slug, in_use, url) in [
+            ("earnapp", true, "https://earnapp.com/r/dev-1"),
+            ("mysterium", false, ""),
+        ] {
+            store.with_connection(|c| {
+                c.execute(
+                    "INSERT INTO deployments (slug, container_id) VALUES (?1, 'c')",
+                    [slug],
+                )
+                .unwrap()
+            });
+            let mut reply = json!({
+                "device_link": {"id": "dev-1", "url": "https://earnapp.com/r/dev-1", "steps": "Add it."}
+            });
+            stamp_in_use(&store, &Default::default(), catalog, slug, &mut reply);
+            assert_eq!(
+                reply,
+                json!({
+                    "in_use": in_use,
+                    "device_link": {"id": "dev-1", "url": url, "steps": "Add it."}
+                }),
+            );
+        }
+    }
 }

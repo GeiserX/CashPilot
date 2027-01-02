@@ -2169,6 +2169,42 @@ mod tests {
         assert_eq!(enroll(None), Err(PersistErr::Internal));
     }
 
+    /// The owner removes the server, or a token enrols it, between the key check of a
+    /// shared-key heartbeat and the write of its row.
+    #[test]
+    fn a_change_before_the_write_gives_the_shared_key_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        let now = Utc::now();
+        let now_sql = now.format("%Y-%m-%d %H:%M:%S").to_string();
+        let enroll = |existing| {
+            store.with_connection_mut(|conn| {
+                persist_enroll_tx(
+                    &store, conn, existing, "box", "box", "", now, &now_sql, "[]", "[]", "{}",
+                )
+            })
+        };
+        let refused = |r: Result<_, _>| matches!(r, Err(PersistErr::Unauthorized(_)));
+        let (row, key) = enroll(None).unwrap();
+        assert!(key.is_some());
+        store.delete_worker_tx(row).unwrap();
+        assert!(refused(enroll(Some(row))), "removed");
+        store.with_connection(|conn| {
+            conn.execute_batch(
+                "INSERT INTO enrollment_tokens (token_hash, name, expires_at, used_at, client_id) \
+                 VALUES ('h', 'b', datetime('now', '+1 hour'), datetime('now'), 'box')",
+            )
+            .unwrap();
+        });
+        assert!(refused(enroll(None)), "enrolled by a token");
+        let rows: i64 = store.with_connection(|conn| {
+            conn.query_row("SELECT COUNT(*) FROM workers", [], |r| r.get(0))
+                .unwrap()
+        });
+        assert_eq!(rows, 0);
+    }
+
     #[test]
     fn concurrent_bootstrap_enroll_issues_single_key_for_existing_and_new_rows() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();

@@ -732,12 +732,10 @@ mod tests {
     /// even when no request calls Docker, as 3.x's start and loops record it.
     #[tokio::test]
     async fn serving_records_a_docker_outage_without_any_request() {
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = closed.local_addr().unwrap().port();
-        drop(closed);
+        // Nothing listens on port 1, and no test gets it.
         let docker = DockerClient::new(DockerEndpoint::Tcp {
             host: "127.0.0.1".to_owned(),
-            port,
+            port: 1,
         });
         let auth = WorkerAuthConfig {
             worker_key: None,
