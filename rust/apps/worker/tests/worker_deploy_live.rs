@@ -64,6 +64,8 @@ struct FakeDockerState {
     version_info: Value,
     /// Recorded `(container_id, t_query_param)` on `/containers/{id}/stop`.
     stop_timeouts: Vec<(String, Option<String>)>,
+    /// Removed containers by id, and whether their anonymous volumes went with them.
+    removed: Vec<(String, bool)>,
     next_id: u64,
     /// Runs once, when the next container is removed.
     on_remove: Option<Box<dyn FnOnce() + Send>>,
@@ -640,7 +642,7 @@ async fn spawn_fake_docker(
         )
         .route(
             "/containers/{id}",
-            delete(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>| async move {
+            delete(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>| async move {
                 let mut g = st.lock().unwrap();
                 g.calls.push(("DELETE".into(), format!("/containers/{id}")));
                 if let Some(real) = g.find_id(&id) {
@@ -659,6 +661,7 @@ async fn spawn_fake_docker(
                     if let Some(hook) = g.on_remove.take() {
                         hook();
                     }
+                    g.removed.push((real, q.get("v").is_some_and(|v| v == "1")));
                     return StatusCode::NO_CONTENT.into_response();
                 }
                 (StatusCode::NOT_FOUND, Json(json!({"message": "No such container"}))).into_response()
@@ -5285,3 +5288,5 @@ mod init_image_refused;
 mod host_rights;
 #[path = "worker_deploy_live/volumes.rs"]
 mod volumes;
+#[path = "worker_deploy_live/custom_containers.rs"]
+mod custom_containers;

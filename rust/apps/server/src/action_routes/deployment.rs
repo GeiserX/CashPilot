@@ -527,7 +527,9 @@ impl Confirmation<'_> {
             .await?;
         Ok(critical)
     }
-    pub(super) async fn leave(&self, id: i64, pid: i64) -> Result<String, ApiError> {
+    /// Takes the service off its proxies with the owner's password. The copies through `pids`
+    /// go first: they run the same device ids as the direct one.
+    pub(super) async fn leave(&self, id: i64, pids: &[i64]) -> Result<String, ApiError> {
         let slug = self.slug;
         let store = &self.state.store;
         let worker = load_worker(store, id);
@@ -584,11 +586,18 @@ impl Confirmation<'_> {
         }
         self.verify(ACTION_LEAVE_ROUTE, &format!("{slug}|{id}"))
             .await?;
-        routed::remove_copy(self.state, pid, id, slug, self.lang, true).await?;
+        for (gone, &pid) in pids.iter().enumerate() {
+            if let Err(mut e) =
+                routed::remove_copy(self.state, pid, id, slug, self.lang, true).await
+            {
+                say_route_left(store, &mut e, self.svc, slug, &pids[..gone], self.lang);
+                return Err(e);
+            }
+        }
         if let Some(mut record) = get_recorded_spec(store, slug, id)
             && let Some(obj) = record.as_object_mut()
+            && obj.remove("route").is_some()
         {
-            obj.remove("route");
             save_deployment_records(store, slug, id, "remote", &record)?;
         }
         crate::worker_proxy::sign_for_worker_for(store, id, ACTION_LEAVE_ROUTE, slug, self.lang)

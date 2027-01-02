@@ -418,6 +418,25 @@ pub(super) async fn deploy(
     Ok(out)
 }
 
+/// The proxies `slug` is routed through on this box, by its last heartbeat
+/// (`app/main.py:_routes_on`).
+pub(super) fn reported(worker: &WorkerRecord, slug: &str) -> Vec<i64> {
+    let mut found: Vec<i64> = rows(&worker.system_info["proxied"])
+        .iter()
+        .filter(|e| {
+            e["routed"] == true
+                && e.as_object()
+                    .map(crate::placement::container_slug)
+                    .as_deref()
+                    == Some(slug)
+        })
+        .filter_map(|e| e["proxy_id"].as_i64())
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 pub(crate) async fn remove_copy(
     state: &ActionState,
     pid: i64,
@@ -427,7 +446,12 @@ pub(crate) async fn remove_copy(
     leaving: bool,
 ) -> Result<Value, ApiError> {
     let _copy_lock = copy_lock(pid, wid, slug).await;
-    let p = proxy(&state.store, pid, lang)?;
+    let p = match proxy(&state.store, pid, lang) {
+        Ok(p) => Some(p),
+        // A box can still run a copy through a proxy this server has no record of.
+        Err(e) if leaving && e.status == StatusCode::NOT_FOUND => None,
+        Err(e) => return Err(e),
+    };
     let worker = load_worker(&state.store, wid);
     let mark = |pending: bool| {
         state.store.with_connection(|c|c.execute("UPDATE proxied_copies SET removing_since=CASE WHEN ? THEN coalesce(removing_since,datetime('now')) ELSE NULL END WHERE proxy_id=? AND worker_id=? AND slug=?",params![pending,pid,wid,slug])).map_err(internal)
@@ -452,7 +476,10 @@ pub(crate) async fn remove_copy(
         {
             Ok(v) => v,
             Err(e) => {
-                let e = p.mask(e);
+                let e = match &p {
+                    Some(p) => p.mask(e),
+                    None => e,
+                };
                 if e.is_malformed_worker_json() {
                     return Err(e);
                 }
