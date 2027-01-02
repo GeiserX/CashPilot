@@ -775,6 +775,8 @@ impl Harness {
         st.data_dir = dir.path().into();
         st.hostname = "cashpilot-worker".into();
         st.helper_image = Some("drumsergio/cashpilot-worker:test".into());
+        // No test asks an outside service for this machine's address.
+        st.egress_detect_off = true;
         configure(&mut st);
         Self {
             mock: shared,
@@ -1149,17 +1151,26 @@ async fn slow_reconcile_completes_in_background_after_30s_wait() {
     m.create_delay_ms = 14_000;
     m.wait_delay_ms = 18_000;
     let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+    let started = std::time::Instant::now();
     let loop_task = tokio::spawn(loops::run_docker_guard_loop(
         h.state.clone(),
         Duration::from_secs(3600),
         true,
     ));
-    tokio::time::sleep(Duration::from_secs(34)).await;
+    let mut status = lan_fence::status_json(&h.state);
+    while status["fence"]["state"] != "applied" && started.elapsed() < Duration::from_secs(60) {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        status = lan_fence::status_json(&h.state);
+    }
+    let took = started.elapsed();
     loop_task.abort();
     assert_eq!(
-        lan_fence::status_json(&h.state)["fence"]["state"],
-        "applied",
-        "detached reconcile must finish even past 30s wait"
+        status["fence"]["state"], "applied",
+        "detached reconcile must finish even past 30s wait: {status}"
+    );
+    assert!(
+        took >= Duration::from_secs(30),
+        "the fence was applied after {took:?}, so nothing ran past the 30s wait: {status}"
     );
 }
 
