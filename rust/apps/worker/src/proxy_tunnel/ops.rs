@@ -1508,6 +1508,7 @@ pub(crate) fn build_proxied_deploy_spec(
         wallet_seed: earner.get("wallet_seed").cloned(),
         settle_seconds: 0.0,
         expect_image: String::new(),
+        only_if_running: false,
     }
 }
 

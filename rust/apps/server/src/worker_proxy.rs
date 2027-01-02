@@ -690,6 +690,7 @@ fn safe_worker_detail(body: &Value) -> Option<Value> {
             | "image_update_unverified"
             | "image_update_unsupported"
             | "image_check_failed"
+            | "container_stopped"
     ) {
         return Some(json!({
             "error": error,

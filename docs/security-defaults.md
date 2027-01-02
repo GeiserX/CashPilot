@@ -56,7 +56,7 @@ and older installs separately.
 | The container firewall covers the managed bridge. Other programs on the host have their own routes. | [Set up an earner VLAN](home-network-security.md#1-give-it-its-own-network-segment), [test the router](home-network-security.md#test-the-vlan) and [filter DNS](home-network-security.md#filter-dns). |
 | Standard containers share the host kernel. | Choose [gVisor](#container-runtimes-gvisor-where-it-works) for compatible earners or put the worker in a [Secure VM](secure-vm.md). |
 | Bandwidth sharing uses the connection's public IP. | Where the provider permits it, [route the service through a separate proxy and set a monthly cap](home-network-security.md#choose-an-exit-ip-and-traffic-cap). |
-| A database backup can include the decryption key. Docker can also retain credentials in container settings. | Move the key with [`CASHPILOT_ENCRYPTION_KEY_FILE`](encryption-key.md). Set [`CASHPILOT_EARNER_SECRETS=file`](earner-secrets.md) on the worker for supported services. |
+| A database backup can include the decryption key. Upgraded installs can still hold earner credentials in container settings. | Move the key with [`CASHPILOT_ENCRYPTION_KEY_FILE`](encryption-key.md). New installs keep passwords for supported earners in a file automatically; switch upgraded boxes in Settings or set [`CASHPILOT_EARNER_SECRETS=file`](earner-secrets.md). |
 | A digest identifies image contents. | For CashPilotClub releases, [verify the Cosign signature and build provenance](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md#verify-an-image) and inspect the software bill of materials (SBOM). |
 
 ## Tier 3: preference, no security dimension
