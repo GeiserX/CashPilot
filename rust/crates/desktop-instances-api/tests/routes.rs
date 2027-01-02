@@ -190,6 +190,22 @@ async fn a_bad_id_or_body_never_reaches_the_runtime() {
         ("POST", "", r#"{"name":"x","route":{"via":"unknown"}}"#),
         ("PATCH", "/default", r#"{"route":{"via":"host"}}"#),
         ("PATCH", "/default", r#"{"colour":"red"}"#),
+        // The owner named a proxy, so this may not quietly use the worker's own line.
+        (
+            "POST",
+            "",
+            r#"{"name":"x","route":{"via":"fenced","proxy_id":7}}"#,
+        ),
+        (
+            "PATCH",
+            "/default",
+            r#"{"route":{"via":"fenced","proxy_id":7}}"#,
+        ),
+        (
+            "POST",
+            "",
+            r#"{"name":"x","route":{"via":"proxy","proxy_id":7,"only":"tcp"}}"#,
+        ),
         (
             "PUT",
             "/default/extensions",
@@ -204,4 +220,28 @@ async fn a_bad_id_or_body_never_reaches_the_runtime() {
         );
     }
     assert!(fake.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_request_names_a_known_route_and_an_answer_may_say_more() {
+    let create = |route: &str| {
+        let body = format!(r#"{{"name":"x","route":{route}}}"#);
+        serde_json::from_str::<CreateDesktop>(&body).unwrap().route
+    };
+    assert_eq!(create(r#"{"via":"fenced"}"#), Route::Fenced);
+    let proxy = Route::Proxy { proxy_id: 7 };
+    assert_eq!(create(r#"{"via":"proxy","proxy_id":7}"#), proxy);
+
+    let update = |body: &str| serde_json::from_str::<UpdateDesktop>(body).unwrap().route;
+    assert_eq!(update("{}"), None);
+    assert_eq!(update(r#"{"route":null}"#), None);
+    let body = r#"{"route":{"via":"proxy","proxy_id":7}}"#;
+    assert_eq!(update(body), Some(proxy));
+
+    // From a worker that is newer than this server.
+    let answer = r#"{"via":"fenced","later":1}"#;
+    assert_eq!(
+        serde_json::from_str::<Route>(answer).unwrap(),
+        Route::Fenced
+    );
 }
