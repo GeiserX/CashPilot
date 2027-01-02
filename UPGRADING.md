@@ -674,6 +674,22 @@ Three things differ from 3.x:
 
 **What to do.** Check any alert or graph that depends on these three points.
 
+### DNS servers of isolated containers
+
+**Affects you if** you set `CASHPILOT_CONTAINER_DNS` empty on a 3.x worker.
+
+**What changes.** In 3.x an empty value gave the isolated containers the Docker
+daemon's DNS servers. In 4.0 empty means unset, so they get `1.1.1.1` and
+`9.9.9.9`. A container keeps its DNS servers until it is next deployed.
+
+**What to do.** Nothing if these two servers are fine. To use your own resolver,
+set `CASHPILOT_CONTAINER_DNS` to its IP address, run `docker compose up -d` so
+that the worker starts again with it, and then redeploy the containers. On
+CashPilotClub's isolated network the fence drops lookups to a private address,
+such as a resolver on your LAN, so name a public one there. A resolver on the
+LAN works only on
+[a bridge of your own with a DNS exception](https://geiserx.github.io/CashPilot/home-network-security/#name-lookups-need-a-resolver-the-rules-allow).
+
 ### Earnings summary and payout progress
 
 **What changes.** The earnings summary and the live payout progress now read
@@ -2351,9 +2367,14 @@ next restart. It now refuses to start instead.
 **What breaks if you do nothing.** The container exits at startup with an error
 naming the path.
 
-**What to do.** Fix the mount so `/data` is writable. If a throwaway instance is
-genuinely what you want, set `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` and accept that
-stored credentials will not survive a restart.
+**What to do.** Fix the mount so `/data` is writable. For a throwaway instance,
+mount an empty writable folder or volume at `/data` and delete it afterwards.
+
+**In 4.0,** `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` does not replace a writable
+`/data`. It lets the server start without a stored key only when the database
+still works, an account already exists and no credentials are stored. The server
+then saves no provider credentials. Before you create the first account it does not
+start.
 
 **Back up `/data/.fernet_key`.** Without it, stored credentials cannot be
 decrypted, not by you, and not by us.
