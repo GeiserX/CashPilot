@@ -30,8 +30,8 @@ use cashpilot_tunnel_spec::{
 use cashpilot_worker::{
     WorkerAuthConfig, build_worker_router_with_state, heartbeat,
     proxy_tunnel::{
-        MOVING_SUFFIX, ProxyError, STAGED_SUFFIX, TRIP_EXIT, gate, legacy, markers, ops,
-        own_address, recovery, sidecar, status, tunnel_mgr, watchdog,
+        MOVING_SUFFIX, ProxyError, ReplacementFailure, STAGED_SUFFIX, TRIP_EXIT, gate, legacy,
+        markers, ops, own_address, recovery, sidecar, status, tunnel_mgr, watchdog,
     },
     state::WorkerState,
 };
@@ -9796,4 +9796,208 @@ async fn the_check_runs_in_the_background_and_ends_at_shutdown() {
     handles.shutdown(Duration::from_secs(20)).await;
     assert!(began.elapsed() < Duration::from_secs(10));
     h.assert_untouched(&slow);
+}
+
+// ---------------------------------------------------------------------------
+// The order and the pause of the replacements of older tunnels
+// ---------------------------------------------------------------------------
+
+const NO_REPLACEMENT: &str = "bad.proxy.invalid";
+
+impl OwnAddress {
+    /// A running tunnel of an older worker. `created` is its age, and with `fails` no replacement
+    /// of it works, because its proxy has no address any more.
+    fn old_tunnel(&self, pid: i64, slug: &str, created: &str, fails: bool) -> Tunnel {
+        let t = self.tunnel(pid, "9.9.9.9", Some("1.1.1.1"), None, "socks5", &[slug]);
+        self.made_by_an_older_worker(&t);
+        let gone = (NO_REPLACEMENT.to_owned(), Err("no address".to_owned()));
+        *self.state.proxied.resolver_override.lock().unwrap() = Some([gone].into());
+        let mut g = self.fake.lock().unwrap();
+        let c = g.containers.get_mut(&t.id).unwrap();
+        c.created = created.into();
+        if fails {
+            let host = NO_REPLACEMENT.to_owned();
+            c.secret_files.insert("proxy_host".into(), host);
+            c.secret_files = with_digest(&c.secret_files);
+        }
+        t
+    }
+
+    /// The tunnel of one copy alone, as a worker before shared tunnels made it. The copy is down.
+    fn legacy_tunnel(&self, pid: i64, slug: &str, created: &str) -> Tunnel {
+        // Its own number first, so that it does not take the name of the shared tunnel.
+        let mut t = self.old_tunnel(1000 + pid, slug, created, false);
+        let mut g = self.fake.lock().unwrap();
+        for (id, name) in [
+            (t.id.clone(), tunnel_name(slug, pid)),
+            (t.copies[0].clone(), earner_name(slug, pid)),
+        ] {
+            let c = g.containers.get_mut(&id).unwrap();
+            let before = std::mem::replace(&mut c.name, name.clone());
+            c.labels.insert(LABEL_PROXY.into(), pid.to_string());
+            c.labels.insert(LABEL_SERVICE.into(), slug.into());
+            g.by_name.remove(&before);
+            g.by_name.insert(name, id);
+        }
+        g.containers.get_mut(&t.copies[0]).unwrap().status = "exited".into();
+        drop(g);
+        let (proxied, data_dir) = (&self.state.proxied, &self.state.data_dir);
+        markers::record_container(
+            proxied,
+            data_dir,
+            &earner_name(slug, pid),
+            Some(&t.copies[0]),
+        );
+        (t.pid, t.name) = (pid, tunnel_name(slug, pid));
+        t
+    }
+
+    /// The tunnel whose replacement failed in each of `passes` passes, one minute apart.
+    async fn failed_tries(&self, passes: usize) -> Vec<Option<String>> {
+        let mut tries = Vec::new();
+        for _ in 0..passes {
+            for f in self.failures().values_mut() {
+                f.attempted_at = f.attempted_at.checked_sub(Duration::from_secs(60)).unwrap();
+            }
+            status::replace_restarting_tunnels(&self.state).await;
+            let now = |f: &&ReplacementFailure| f.attempted_at.elapsed() < Duration::from_secs(60);
+            let sources: HashSet<String> = self
+                .failures()
+                .values()
+                .filter(now)
+                .map(|f| f.source_id.clone())
+                .collect();
+            assert!(sources.len() < 2, "one try per pass: {sources:?}");
+            tries.push(sources.into_iter().next());
+        }
+        tries
+    }
+
+    fn failures(&self) -> std::sync::MutexGuard<'_, HashMap<String, ReplacementFailure>> {
+        self.state.proxied.replace_failed.lock().unwrap()
+    }
+}
+
+#[tokio::test]
+async fn tunnels_that_keep_failing_never_take_the_turn_of_another() {
+    let h = OwnAddress::new().await;
+    let failing: Vec<Tunnel> = (1..=7)
+        .map(|pid| h.old_tunnel(pid, "honeygain", "2026-01-01T00:00:00Z", true))
+        .collect();
+    // The last in Docker's list, and the youngest.
+    let good = h.old_tunnel(8, "honeygain", "2026-02-01T00:00:00Z", false);
+    let id = |t: &Tunnel| Some(t.id.clone());
+
+    let tries = h.failed_tries(8).await;
+    assert_eq!(tries[..7], failing.iter().map(id).collect::<Vec<_>>());
+    assert_eq!(tries[7], None);
+    assert_ne!(h.fake.lock().unwrap().by_name[&good.name], good.id);
+    assert!(h.runs_in_current_tunnel("honeygain", &good));
+    // Then again, the one tried longest ago first.
+    let again = h.failed_tries(7).await;
+    assert_eq!(again, failing.iter().map(id).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn the_oldest_tunnel_without_a_try_goes_first() {
+    let h = OwnAddress::new().await;
+    let young = h.old_tunnel(1, "honeygain", "2026-02-01T00:00:00Z", true);
+    let old = h.old_tunnel(2, "honeygain", "2026-01-01T00:00:00Z", true);
+    let tries = h.failed_tries(3).await;
+    assert_eq!(tries, [Some(old.id), Some(young.id), None]);
+}
+
+#[tokio::test]
+async fn copies_that_wait_for_one_shared_tunnel_share_its_pause() {
+    for held in [false, true] {
+        let h = OwnAddress::new().await;
+        let shared = h.old_tunnel(3, "honeygain", "2026-01-01T00:00:00Z", true);
+        let older = h.legacy_tunnel(3, "earnapp", "2026-01-02T00:00:00Z");
+        let younger = h.legacy_tunnel(3, "earnfm", "2026-01-03T00:00:00Z");
+        if held {
+            let (proxied, data_dir) = (&h.state.proxied, &h.state.data_dir);
+            let name = earner_name("honeygain", 3);
+            markers::set_held(proxied, data_dir, &name, true, true, false, false).unwrap();
+            let mut g = h.fake.lock().unwrap();
+            g.containers.get_mut(&shared.copies[0]).unwrap().status = "exited".into();
+        }
+        // The shared tunnel owns the try. With only held copies in it, the waiting ones take turns.
+        let (first, second) = if held {
+            (&older, &younger)
+        } else {
+            (&shared, &shared)
+        };
+        let tries = h.failed_tries(6).await;
+        let mut expected = vec![None; 6];
+        expected[0] = Some(first.id.clone());
+        expected[5] = Some(second.id.clone());
+        assert_eq!(tries, expected, "held: {held}");
+
+        // Only the copies whose own try failed say so.
+        let (rows, _) = status::status_with_inventory(&h.state, false)
+            .await
+            .unwrap();
+        let says = |slug: &str| {
+            let row = rows.iter().find(|r| r["slug"] == slug).unwrap();
+            row.get("recovery_skipped").is_some()
+        };
+        assert_eq!(says("honeygain"), !held);
+        assert_eq!(says("earnapp"), held);
+        assert_eq!(says("earnfm"), held);
+    }
+}
+
+#[tokio::test]
+async fn an_older_tunnel_and_its_staged_replacement_are_one_change() {
+    let h = OwnAddress::new().await;
+    let current = h.old_tunnel(3, "honeygain", "2026-01-02T00:00:00Z", true);
+    let staged = h.old_tunnel(1003, "earnapp", "2026-01-01T00:00:00Z", true);
+    {
+        let mut g = h.fake.lock().unwrap();
+        let name = format!("{}{STAGED_SUFFIX}", current.name);
+        for id in [&staged.id, &staged.copies[0]] {
+            let c = g.containers.get_mut(id).unwrap();
+            c.labels.insert(LABEL_PROXY.into(), "3".into());
+        }
+        g.containers.get_mut(&staged.id).unwrap().name = name.clone();
+        g.by_name.remove(&staged.name);
+        g.by_name.insert(name, staged.id.clone());
+    }
+    let tries = h.failed_tries(3).await;
+    assert_eq!(tries, [Some(current.id.clone()), None, None]);
+
+    // The staged tunnel reports that failure, and before any try that a change is going on.
+    let inspected = h.state.docker.inspect_container(&staged.id).await.unwrap();
+    let report = recovery::finish_stale_staged(&h.state, &inspected).await;
+    let reason = h.failures()[&current.id].reason.clone();
+    assert_eq!(report, Some((reason, None)));
+    h.failures().clear();
+    let (_, wire) = recovery::finish_stale_staged(&h.state, &inspected)
+        .await
+        .unwrap();
+    let busy = json!({"code": "reason.tunnel.busy", "params": {}});
+    assert_eq!(wire, Some(busy));
+}
+
+#[tokio::test]
+async fn a_replacement_skipped_for_another_container_carries_its_key() {
+    let h = OwnAddress::new().await;
+    // A worker before 2.2.0 saved no container ID: nobody approved this move.
+    let t = h.legacy_tunnel(4, "earnfm", "2026-01-01T00:00:00Z");
+    let (proxied, data_dir) = (&h.state.proxied, &h.state.data_dir);
+    markers::record_container(proxied, data_dir, &earner_name("earnfm", 4), None);
+    assert_eq!(h.failed_tries(1).await, [Some(t.id.clone())]);
+    assert_eq!(h.status(&t.copies[0]), "exited");
+    let (rows, _) = status::status_with_inventory(&h.state, false)
+        .await
+        .unwrap();
+    let key = "reason.tunnel.recovery_skipped_target_changed";
+    assert_eq!(
+        rows[0]["recovery_skipped_wire"],
+        json!({"code": key, "params": {}})
+    );
+    assert_eq!(
+        rows[0]["recovery_skipped"],
+        json!(cashpilot_worker::i18n::t(key, json!({})))
+    );
 }

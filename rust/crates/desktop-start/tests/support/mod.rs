@@ -169,8 +169,13 @@ pub fn only_program(
 ) {
     let file = format!("{slug}.yml");
     let files = [(PathBuf::from(&file), yml.as_bytes())];
-    let catalog = cashpilot_catalog::Catalog::load_entries(files, None).unwrap();
-    assert!(catalog.diagnostics().is_empty());
+    let rules = include_bytes!("../../../../../services/_ratings.yml");
+    let catalog = cashpilot_catalog::Catalog::load_entries(files, Some(rules)).unwrap();
+    assert!(
+        catalog.diagnostics().is_empty(),
+        "{:?}",
+        catalog.diagnostics()
+    );
     let overlay = tempfile::tempdir().unwrap();
     // JSON is YAML too.
     let native = json!({"native": {"binaries": [binary], "command": command, "env": env}});

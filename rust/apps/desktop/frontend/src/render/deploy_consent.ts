@@ -112,12 +112,26 @@ export function adminConsentText(serviceName: string, step: AdminStep): AdminCon
   };
 }
 
-/** CashPilot's own screen before the Windows admin prompt. */
+/** Confirm the node identity and any Windows firewall change together. */
 export function adminConsentScreen(serviceName: string, step: AdminStep): string {
+  const offline = step.kind === "mystnodes-offline";
+  const warning = offline ? `<p>${ht("deploy_consent.mystnodes.offline")}</p>` : "";
+  if (step.kind === "mystnodes-volume" || (offline && !step.ruleName && !step.removeRuleName)) {
+    return `
+      <div class="deploy-notice docker-guide-confirm" data-deploy-notice="consent" role="alertdialog" aria-labelledby="deploy-consent-title">
+        <h2 id="deploy-consent-title">${offline ? escapeHtml(serviceName) : ht("deploy_consent.mystnodes.title")}</h2>
+        ${warning || `<p>${ht("deploy_consent.mystnodes.stop")}</p>`}
+        <div class="gate-actions">
+          <button class="btn btn-primary" data-deploy-consent="go">${offline ? ht("deploy_consent.mystnodes.start") : ht("deploy_consent.mystnodes.go")}</button>
+          <button class="btn btn-ghost" data-deploy-consent="cancel">${ht("deploy_consent.cancel")}</button>
+        </div>
+      </div>`;
+  }
   const c = adminConsentText(serviceName, step);
   return `
     <div class="deploy-notice docker-guide-confirm" data-deploy-notice="consent" role="alertdialog" aria-labelledby="deploy-consent-title">
       <h2 id="deploy-consent-title">${escapeHtml(c.title)}</h2>
+      ${warning}
       <ul class="mode-effects">
         <li data-consent="changes">${escapeHtml(c.changes)}</li>
         <li data-consent="prompt">${escapeHtml(c.prompt)}</li>
@@ -125,7 +139,7 @@ export function adminConsentScreen(serviceName: string, step: AdminStep): string
         <li data-consent="undo">${escapeHtml(c.undo)}</li>
       </ul>
       <div class="gate-actions">
-        <button class="btn btn-primary" data-deploy-consent="go">${escapeHtml(c.go)}</button>
+        <button class="btn btn-primary" data-deploy-consent="go">${offline ? ht("deploy_consent.mystnodes.start") : escapeHtml(c.go)}</button>
         <button class="btn btn-ghost" data-deploy-consent="cancel">${ht("deploy_consent.cancel")}</button>
       </div>
     </div>`;
@@ -148,7 +162,8 @@ export function deployNotice(kind: "busy" | DeployAnswer["kind"], text: string, 
 }
 
 /** What Cancel on the admin-step screen leaves behind. */
-export function cancelledText(): string {
+export function cancelledText(stepKind?: string): string {
+  if (stepKind === "mystnodes-volume" || stepKind === "mystnodes-offline") return t("deploy_consent.nothingDeployed");
   return t("deploy_consent.cancelled");
 }
 
@@ -172,7 +187,7 @@ export function deployErrorText(error: unknown): string {
 export type CheckedDeployOutcome =
   | { kind: "missing"; missing: ServiceField[] }
   | { kind: "blocked"; message: string }
-  | { kind: "cancelled" }
+  | { kind: "cancelled"; stepKind?: string }
   | { kind: "done"; answer: DeployAnswer };
 
 /** The calls a checked deploy makes; main.ts passes the commands and the DOM. */
@@ -296,7 +311,7 @@ export async function runCheckedDeploy(
       return { kind: "blocked", message: deployErrorText(error) };
     }
     if (step?.needed) {
-      if (!(await calls.askConsent(step))) return { kind: "cancelled" };
+      if (!(await calls.askConsent(step))) return { kind: "cancelled", stepKind: step.kind };
       approval = step;
     }
   }
