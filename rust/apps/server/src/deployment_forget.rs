@@ -987,6 +987,9 @@ mod tests {
 
     #[test]
     fn forget_returns_ok_when_post_commit_alert_reconcile_fails() {
+        // The deploy locks belong to the whole process: a deploy of the same service in another
+        // test of this binary would refuse this forget.
+        let slug = "forget-reconcile-fails";
         let dir = tempfile::tempdir().unwrap();
         let (store, _) = Store::open(
             dir.path().join("reconcile_fail.db"),
@@ -1008,18 +1011,18 @@ mod tests {
             )
             .unwrap();
             c.execute(
-                "INSERT INTO deployments(slug,container_id,spec_encrypted,deployed_at,status) VALUES('honeygain','aaaaaaaaaaaa',?,datetime('now','-1 hour'),'running')",
-                [&enc],
+                "INSERT INTO deployments(slug,container_id,spec_encrypted,deployed_at,status) VALUES(?1,'aaaaaaaaaaaa',?2,datetime('now','-1 hour'),'running')",
+                [slug, &enc],
             )
             .unwrap();
             c.execute(
-                "INSERT INTO deployment_specs(slug,worker_id,spec_encrypted,deployed_at) VALUES('honeygain',1,?,datetime('now','-1 hour'))",
-                [&enc],
+                "INSERT INTO deployment_specs(slug,worker_id,spec_encrypted,deployed_at) VALUES(?1,1,?2,datetime('now','-1 hour'))",
+                [slug, &enc],
             )
             .unwrap();
             c.execute(
-                "INSERT INTO alerts(kind,subject,message) VALUES('missing','honeygain','missing')",
-                [],
+                "INSERT INTO alerts(kind,subject,message) VALUES('missing',?1,'missing')",
+                [slug],
             )
             .unwrap();
             c.execute(
@@ -1028,15 +1031,15 @@ mod tests {
             )
             .unwrap();
         });
-        let res = forget(&store, "honeygain", &WorkerArg::One(1), now);
+        let res = forget(&store, slug, &WorkerArg::One(1), now);
         assert!(
             res.is_ok(),
             "forget must still succeed (200) when post-commit alert reconcile fails: {res:?}"
         );
         let remaining: i64 = store.with_connection(|c| {
             c.query_row(
-                "SELECT count(*) FROM deployments WHERE slug='honeygain'",
-                [],
+                "SELECT count(*) FROM deployments WHERE slug=?1",
+                [slug],
                 |r| r.get(0),
             )
             .unwrap()

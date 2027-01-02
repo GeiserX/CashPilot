@@ -2490,8 +2490,10 @@ async fn a_failed_exchange_rate_fetch_is_logged_once_per_change() {
                 "step both work",
                 "step one limits requests",
                 "WARNING: Exchange rate fetch from CoinGecko failed: HTTP 429.",
-                "step one refuses, the other is too slow",
+                "step one refuses, the other works",
                 "WARNING: Exchange rate fetch from CoinGecko failed: connection refused.",
+                "step both are too slow",
+                "WARNING: Exchange rate fetch from CoinGecko failed: timeout.",
                 "WARNING: Exchange rate fetch from Frankfurter failed: timeout.",
                 "step one is not readable, the other works",
                 "WARNING: Exchange rate fetch from CoinGecko failed: answer not readable.",
@@ -2526,12 +2528,9 @@ async fn a_failed_exchange_rate_fetch_is_logged_once_per_change() {
     for (name, client, crypto, fiat) in [
         ("both work", &normal, &works, &works),
         ("one limits requests", &normal, &limits, &works),
-        (
-            "one refuses, the other is too slow",
-            &hasty,
-            &refuses,
-            &slow,
-        ),
+        // Windows tries a closed port again for about two seconds, so not with the hasty client.
+        ("one refuses, the other works", &normal, &refuses, &works),
+        ("both are too slow", &hasty, &slow, &slow),
         (
             "one is not readable, the other works",
             &normal,
