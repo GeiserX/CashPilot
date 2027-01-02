@@ -185,6 +185,33 @@ broken! {
     :"# =>
         r#"  if [ "$_FR_INHERITED_DIRTY" = 1 ]; then
     rm -f "$STATE/fence.publishing""#;
+    rollback_unit_not_verified: "proof::r7_2_stop_verify_waits_for_timeout_stop_and_never_falsely_claims_enabled::slow_stop_succeeds",
+        r#"    _start_verify_unit_stopped || rb_state=failed
+"# =>
+        r#"    :
+"#;
+    rollback_leak_mark_not_restored: "proof::a_start_that_cannot_take_back_a_leaks_hold_changes_nothing::run_marker",
+        r#"  for f in "${gone[@]}"; do
+    { : >"$f"; } 2>/dev/null && continue"# =>
+        r#"  for f in "${gone[@]}"; do
+    continue"#;
+    proof_leak_not_held: "proof::a_confirmed_leak_takes_the_link_down_before_its_marker_and_holds_it::proof",
+        r#"    if [ -z "${SELFTEST_LEAK_WAS:-}" ] || ! leak_held; then leak_hold; fi"# =>
+        r#"    :"#;
+    proof_leak_hold_not_written: "proof::a_confirmed_leak_takes_the_link_down_before_its_marker_and_holds_it::proof",
+        r#"  if ! { : >"$STATE/leak"; } 2>/dev/null; then"# =>
+        r#"  if false; then"#;
+    proof_refused_is_fine: "proof::only_a_connection_or_a_refusal_holds_a_leak",
+        r#"case "$r" in reached | refused) ;; *) return 0 ;; esac"# =>
+        r#"case "$r" in reached) ;; *) return 0 ;; esac"#;
+    proof_changed_fence_kept: "proof::a_desktop_proof_waits_for_a_busy_lock_and_never_drops_a_leak::green_changed",
+        r#"  if [ "$leak" != true ] && [ "$snap1" != "$snap0" ]; then"# =>
+        r#"  if false; then"#;
+    proof_without_live_control: "proof::a_selftest_with_no_live_control_is_not_green",
+        r#"  if [ "$live" = 0 ]; then
+    bad=1;"# =>
+        r#"  if [ "$live" = 0 ]; then
+    bad=$bad;"#;
     undo_while_guard_runs: "undo::an_earlier_removes_result_is_gone_before_this_run_can_stop",
         r#"  flock -w 60 9 || die "a guard pass"# =>
         r#"  flock -w 60 9 || say "a guard pass"#;
