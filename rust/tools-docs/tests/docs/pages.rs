@@ -1,5 +1,5 @@
 //! Claims on single pages that went wrong once, held against what ships.
-use cashpilot_tools_docs::{flat, re, read};
+use cashpilot_tools_docs::{files, flat, re, read};
 use std::collections::BTreeSet;
 
 // --- docs/proxies.md: a SOCKS5 or HTTP proxy carries no UDP, because cp-tunnel lets only TCP out.
@@ -123,4 +123,63 @@ fn each_storj_claim_links_its_source() {
     let guide = read("docs/guides/storj.md");
     assert_eq!(unsourced(&guide), [""; 0]);
     assert_eq!(unsourced(&guide.replace(FREEZE, "")), [FREEZE, FREEZE]);
+}
+
+// --- A list directly under a line of text is a list on GitHub and one paragraph on the docs site.
+
+/// The line numbers of the list items that the docs site glues to the line above.
+fn run_together(text: &str) -> Vec<usize> {
+    let item = re(r"^ {0,3}([-*+]|\d+\.) ");
+    let mark = re(r"^\s*(`{3,}|~{3,})");
+    // A line that starts like this is no plain line of a paragraph.
+    let no_text = [" ", "\t", "#", "|", "<", ">", "!!!", "???"];
+    let front = match text.strip_prefix("---\n") {
+        Some(rest) => rest.split("\n---\n").next().unwrap_or("").lines().count() + 2,
+        None => 0,
+    };
+    let (mut found, mut fence, mut above) = (Vec::new(), None, "");
+    for (number, line) in (1..).zip(text.lines()).skip(front) {
+        if let Some(mark) = mark.captures(line) {
+            let mark = mark.get(1).expect("the marks").as_str();
+            match fence {
+                None => fence = Some(mark),
+                Some(open) if mark.starts_with(open) => fence = None,
+                Some(_) => {}
+            }
+        } else if fence.is_none()
+            && item.is_match(line)
+            && !above.trim().is_empty()
+            && !item.is_match(above)
+            && !no_text.iter().any(|start| above.starts_with(start))
+        {
+            found.push(number);
+        }
+        above = line;
+    }
+    found
+}
+
+#[test]
+fn no_page_runs_a_list_together() {
+    for (text, lines) in [
+        ("Do this:\n1. One\n2. Two\n", &[2][..]),
+        ("**Ports.**\n- One\n", &[2]),
+        ("---\nhide: x\n---\nText\n- One\n", &[5]),
+        ("```\n- a\n```\nText\n- One\n", &[5]),
+        ("Do this:\n\n1. One\n   more\n2. Two\n", &[]),
+        ("```yaml\nports:\n- 80\n```\n", &[]),
+        ("---\nhide:\n- navigation\n---\nText\n", &[]),
+    ] {
+        assert_eq!(run_together(text), lines, "{text}");
+    }
+    let mut pages = files("docs", &[".md"]);
+    pages.push("UPGRADING.md".to_owned());
+    assert!(pages.len() > 50);
+    let mut wrong = Vec::new();
+    for page in pages {
+        for line in run_together(&read(&page)) {
+            wrong.push(format!("{page}:{line}"));
+        }
+    }
+    assert_eq!(wrong, [""; 0], "put an empty line before these lists");
 }
