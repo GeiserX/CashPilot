@@ -12,6 +12,9 @@ pub(crate) const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'.')
     .remove(b'~');
 const ANSWER: Duration = Duration::from_secs(15);
+/// Seconds a tunnel or a gate gets to end. Longer than the 5 s `tunnel/cp-tunnel` gives
+/// `tailscale logout`: one killed before it logged out leaves its device in the tailnet.
+pub(crate) const TUNNEL_STOP: u32 = 10;
 
 pub(crate) async fn send(
     session: &EngineSession,

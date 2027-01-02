@@ -4,11 +4,13 @@
 //! are separate, so consumers can use the original document shape. Nothing in
 //! the catalog is interpolated, executed or fetched.
 
+mod arch;
 mod docker;
 mod locale;
 mod ratings;
 mod validate;
 
+pub use arch::{arch_family, image_override};
 use indexmap::IndexMap;
 pub use locale::{LOCALES, Overlay, match_locale, negotiate_locale};
 use ratings::Rules;

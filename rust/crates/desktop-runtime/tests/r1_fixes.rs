@@ -8605,6 +8605,8 @@ struct R15bHooks {
     before_native: Option<Box<dyn Fn()>>,
     /// Replaces `write_erase_marker`.
     marker_write: Option<MarkerWrite>,
+    /// Runs inside `remove_dir_all`, after the folder is gone.
+    after_remove: Option<Box<dyn Fn()>>,
     vm_dir_calls: Mutex<usize>,
 }
 
@@ -8619,6 +8621,7 @@ impl R15bHooks {
             on_vm_dir: None,
             before_native: None,
             marker_write: None,
+            after_remove: None,
             vm_dir_calls: Mutex::new(0),
         }
     }
@@ -8630,6 +8633,13 @@ impl UninstallHooks for R15bHooks {
             Some(f) => f(path, data),
             None => fs::write(path, data).map_err(|e| (false, e)),
         }
+    }
+    fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
+        self.inner.remove_dir_all(dir)?;
+        if let Some(f) = &self.after_remove {
+            f();
+        }
+        Ok(())
     }
     fn before_native_removal(&self) {
         if let Some(f) = &self.before_native {
@@ -8743,6 +8753,52 @@ fn r15b_rename_of_a_replaced_folder_is_undone_and_nothing_is_deleted() {
         .filter(|n| n.starts_with(".cashpilot-erasing-"))
         .collect();
     assert!(left.is_empty(), "a tombstone was left: {left:?}");
+}
+
+/// #1458: a program that ignores the lock replaces the folder while the erase runs, either
+/// just before the marker is written or between two entries. What the new folder holds
+/// stays. Unix only: on Windows the held lock keeps the folder from being moved.
+#[cfg(unix)]
+#[test]
+fn a_folder_replaced_while_the_erase_runs_is_kept() {
+    for before_marker in [true, false] {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        let parts = ["a", "b", "c", "d"];
+        for part in parts {
+            fs::create_dir_all(app.join(part)).unwrap();
+        }
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let target = app.clone();
+        let replace = move || {
+            if !done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                r15b_replace_installation(&target);
+                for part in parts {
+                    fs::create_dir_all(target.join(part)).unwrap();
+                }
+            }
+        };
+        let mut hooks = R15bHooks::new(tmp.path().join("home"));
+        if before_marker {
+            hooks.marker_write = Some(Box::new(move |path, data| {
+                replace();
+                fs::write(path, data).map_err(|e| (false, e))
+            }));
+        } else {
+            hooks.after_remove = Some(Box::new(replace));
+        }
+        let opts = UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        };
+        let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+        assert_eq!(report.exit_code, 3, "{before_marker}: {report:?}");
+        for part in parts {
+            assert!(app.join(part).is_dir(), "{before_marker}: {part} is gone");
+        }
+        r15b_assert_new_installation_intact(&app);
+    }
 }
 
 /// r15b re-check I10/I11: the locked folder is replaced after native cleanup, before

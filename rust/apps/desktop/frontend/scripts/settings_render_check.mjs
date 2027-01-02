@@ -163,6 +163,10 @@ const DATA_FOLDER = {
   th: "โฟลเดอร์ data", tr: "data klasör", uk: "папці data", vi: "thư mục data", "zh-Hans": "data 文件夹",
 };
 
+// The words on their own: "metadata folder" does not name the data folder.
+const names = (text, words) => new RegExp(`(?<![A-Za-z])${words}(?![A-Za-z])`).test(text);
+check("the data folder check wants whole words", names("in the data folder.", "data folder") && !names("the metadata folder", "data folder") && !names("the data folders", "data folder"));
+
 // Rust answers /metrics only to this computer and only with the fleet key
 // (handle_metrics in crates/desktop-fleet/src/hub.rs), so no text may offer it to the network.
 for (const file of readdirSync(new URL("../src/locales/", import.meta.url)).filter((name) => name.endsWith(".json"))) {
@@ -173,7 +177,7 @@ for (const file of readdirSync(new URL("../src/locales/", import.meta.url)).filt
   check(`${file}: the fleet text does not offer metrics to other devices`, !/metri|métri|metryk|метрик|मेट्रिक|メトリクス|메트릭|指标|المقاييس/i.test(texts["fleet_reach.closed.howTo"]), texts["fleet_reach.closed.howTo"]);
   // The Data Directory row shows the app folder; the database is one folder deeper (data/cashpilot-desktop.db).
   const folder = DATA_FOLDER[file.replace(".json", "")];
-  check(`${file}: the data directory help names the data folder`, !!folder && texts["go.app.settings.dataDir.help"].includes(folder), texts["go.app.settings.dataDir.help"]);
+  check(`${file}: the data directory help names the data folder`, !!folder && names(texts["go.app.settings.dataDir.help"], folder), texts["go.app.settings.dataDir.help"]);
 }
 
 if (failures > 0) {
