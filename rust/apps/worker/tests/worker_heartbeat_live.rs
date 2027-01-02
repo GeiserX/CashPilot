@@ -4903,8 +4903,8 @@ async fn a_heartbeat_that_fails_says_why() {
         return;
     }
     let (_silent, silent) = silent_address();
-    let (gone, closed) = silent_address();
-    drop(gone);
+    // Nothing listens on port 1, and no test gets it.
+    let closed = SocketAddr::from(([127, 0, 0, 1], 1));
     let dir = tempfile::tempdir().unwrap();
     let report = async |addr: SocketAddr| {
         let ui = format!("http://{addr}");
