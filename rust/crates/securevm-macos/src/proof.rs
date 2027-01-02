@@ -574,7 +574,7 @@ impl<H: MacHost> Daemon<H> {
             network: NET_DISCONNECTED.into(),
             fence: FENCE_UNPROVEN.into(),
             proving: true,
-            reason: "CashPilotClub is checking the fence".into(),
+            reason: "CashPilot Club is checking the fence".into(),
             ..Status::default()
         };
         self.write_status(&mut st);

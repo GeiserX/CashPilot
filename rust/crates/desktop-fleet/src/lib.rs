@@ -172,7 +172,7 @@ pub async fn set_server_commands(
         let cfg_path = app_dir.join(CONFIG_FILE);
         let mut cfg = read_config(app_dir)?;
         if cfg.mode != MODE_FOLLOWER {
-            return Err("this computer is not joined to a CashPilotClub server".to_owned());
+            return Err("this computer is not joined to a CashPilot Club server".to_owned());
         }
         cfg.server_commands_off = !on;
         cfg.server_commands_chosen = true;

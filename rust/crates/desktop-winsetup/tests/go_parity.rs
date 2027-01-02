@@ -650,7 +650,7 @@ fn r24_managed_runtime_plan_matches_go_verbatim_vector() {
     assert_eq!(
         json,
         serde_json::json!({
-            "summary": "CashPilotClub will first support existing Docker-compatible runtimes, then add a managed VM appliance so untrusted passive-income containers can run away from the host OS.",
+            "summary": "CashPilot Club will first support existing Docker-compatible runtimes, then add a managed VM appliance so untrusted passive-income containers can run away from the host OS.",
             "providers": ["cashpilot-vm-docker", "cashpilot-vm-containerd", "rootless-linux"],
             "phases": [
                 "macOS: Lima-style VM using Apple Virtualization where available.",

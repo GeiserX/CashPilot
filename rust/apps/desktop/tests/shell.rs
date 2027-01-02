@@ -70,7 +70,7 @@ fn run(with: impl FnOnce(&mut Command) -> &mut Command) -> Output {
 /// text also says what this computer has of the Secure VM of an earlier version, and a test
 /// computer can have one.
 fn is_secure_vm_refusal(error: &str) -> bool {
-    error.starts_with("CashPilotClub Desktop: ")
+    error.starts_with("CashPilot Club Desktop: ")
         && error.contains("This version cannot manage ")
         && error.contains("nothing was changed.")
 }

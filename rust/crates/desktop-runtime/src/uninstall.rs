@@ -1325,7 +1325,7 @@ fn helper_scope_for_uninstall(
                 return (
                     None,
                     HelperScope::Refuse(
-                        "another CashPilotClub process holds the helper registration; run the cleanup again when it finishes".to_owned(),
+                        "another CashPilot Club process holds the helper registration; run the cleanup again when it finishes".to_owned(),
                     ),
                 );
             }
@@ -1580,7 +1580,7 @@ pub fn run_uninstall(
         }
         HelperScope::AnotherCopy(program) => {
             report.lines.push(format!(
-                "Kept the background helper: it starts another copy of CashPilotClub ({program}). Pass --remove-account-helper to remove it anyway."
+                "Kept the background helper: it starts another copy of CashPilot Club ({program}). Pass --remove-account-helper to remove it anyway."
             ));
             // It serves this folder, so while it runs it could start every earner again. One that
             // was started by hand has only the lock. A free lock is kept to the end.
@@ -1726,7 +1726,7 @@ pub fn run_uninstall(
             Ok(names) if names.is_empty() => {
                 report
                     .lines
-                    .push("No CashPilotClub earner containers found.".to_owned());
+                    .push("No CashPilot Club earner containers found.".to_owned());
             }
             Ok(names) => {
                 report.lines.push(format!(
@@ -1742,7 +1742,7 @@ pub fn run_uninstall(
         report.lines.push(KEPT_DOCKER_NETWORK.to_owned());
     } else if opts.remove_earners {
         report.lines.push(format!(
-            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilotClub Desktop container on this Docker daemon, or run{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
+            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilot Club Desktop container on this Docker daemon, or run{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
         ));
     } else {
         report
@@ -2096,7 +2096,7 @@ fn erase_shared_keychain_then_folder(
         // Keep the folder with its marker: some keys may be gone already, so the folder
         // is never opened again, and a retry deletes the remaining keys and the folder.
         Err(err) => report.failures.push(format!(
-            "could not confirm that the shared keychain entries were removed ({err}); data folder {} is marked for erasing and CashPilotClub will not open it. Run the same cleanup again (with --delete-shared-keychain) to finish",
+            "could not confirm that the shared keychain entries were removed ({err}); data folder {} is marked for erasing and CashPilot Club will not open it. Run the same cleanup again (with --delete-shared-keychain) to finish",
             app_dir.display()
         )),
     }
@@ -2118,7 +2118,7 @@ fn write_erase_marker(
     match hooks.write_erase_marker(&app_dir.join(ERASE_MARKER_FILE), &marker) {
         Ok(()) => Ok(()),
         Err((true, e)) => Err(format!(
-            "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilotClub will not open {} until the same cleanup runs again and finishes",
+            "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilot Club will not open {} until the same cleanup runs again and finishes",
             app_dir.display()
         )),
         Err((false, e)) => Err(format!("cannot write {ERASE_MARKER_FILE}: {e}")),
@@ -2329,7 +2329,7 @@ fn lock_installation(
             }
             Err(fs::TryLockError::WouldBlock) => {
                 return Err(format!(
-                    "another CashPilotClub process is taking over {}; nothing was changed. Run the cleanup again when it finishes",
+                    "another CashPilot Club process is taking over {}; nothing was changed. Run the cleanup again when it finishes",
                     app_dir.display()
                 ));
             }

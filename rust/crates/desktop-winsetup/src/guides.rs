@@ -217,7 +217,7 @@ fn linux_commands(os_name: &str) -> Option<Vec<String>> {
 /// `internal/runtime/runtime.go:2444-2459`).
 pub fn managed_runtime_roadmap() -> ManagedRuntimePlan {
     ManagedRuntimePlan {
-        summary: "CashPilotClub will first support existing Docker-compatible runtimes, then add a managed VM appliance so untrusted passive-income containers can run away from the host OS.".to_owned(),
+        summary: "CashPilot Club will first support existing Docker-compatible runtimes, then add a managed VM appliance so untrusted passive-income containers can run away from the host OS.".to_owned(),
         providers: vec![
             "cashpilot-vm-docker".to_owned(),
             "cashpilot-vm-containerd".to_owned(),

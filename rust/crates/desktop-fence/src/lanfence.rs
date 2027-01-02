@@ -262,7 +262,7 @@ pub fn check_fence_network(driver: &str, options: &BTreeMap<String, String>) -> 
             .is_some_and(|v| v.eq_ignore_ascii_case("false"))
         {
             return Err(format!(
-                "{ERR_FENCE_CONFLICT}: the {FENCE_NETWORK} network does not have {opt}=false, so the fence cannot hold on it. Remove the network so CashPilotClub can create it again"
+                "{ERR_FENCE_CONFLICT}: the {FENCE_NETWORK} network does not have {opt}=false, so the fence cannot hold on it. Remove the network so CashPilot Club can create it again"
             ));
         }
     }
@@ -818,7 +818,7 @@ mod tests {
                 assert_eq!(
                     err,
                     format!(
-                        "fence conflict: the cashpilot-isolated network does not have {opt}=false, so the fence cannot hold on it. Remove the network so CashPilotClub can create it again"
+                        "fence conflict: the cashpilot-isolated network does not have {opt}=false, so the fence cannot hold on it. Remove the network so CashPilot Club can create it again"
                     )
                 );
             }

@@ -5686,7 +5686,7 @@ mod tests {
                 assert!(after == format!("{before}{line}"), "other text");
             } else {
                 let why = done.unwrap_err().to_string();
-                assert!(why.contains("larger than CashPilotClub can read"), "{why}");
+                assert!(why.contains("larger than CashPilot Club can read"), "{why}");
                 assert!(why.contains("Nothing was deployed."), "{why}");
                 assert!(after == before, "the file was changed");
                 assert_eq!(puts, 0);

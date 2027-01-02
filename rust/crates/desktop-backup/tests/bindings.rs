@@ -684,7 +684,7 @@ fn a_key_sealed_file_is_refused_and_a_dismissed_dialog_is_nothing() {
 
     std::fs::write(&path, b"not a backup").unwrap();
     let err = choose_restore_file(&app, &services, &dialogs, &files).unwrap_err();
-    assert_eq!(err.message, "backup: not a CashPilotClub backup file");
+    assert_eq!(err.message, "backup: not a CashPilot Club backup file");
 }
 
 // Go TestAnUnfinishedRestoreHoldsTheService, its B06 and B07 half.

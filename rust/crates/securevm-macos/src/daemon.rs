@@ -59,14 +59,14 @@ impl std::fmt::Display for DErr {
             Self::NoInstall => f.write_str("no Secure VM is installed"),
             Self::TwoCopies(p) => write!(
                 f,
-                "Tart says the Secure VM is not running, but process {} still runs it or holds its disk open. A start now could run two copies from the same disk, so CashPilotClub did not start it. It starts the VM once those processes are gone",
+                "Tart says the Secure VM is not running, but process {} still runs it or holds its disk open. A start now could run two copies from the same disk, so CashPilot Club did not start it. It starts the VM once those processes are gone",
                 join_pids(p)
             ),
             Self::GuestLimit => f.write_str(
                 "macOS runs at most two macOS virtual machines at once, and two are running already. Stop another macOS VM, then start the Secure VM again",
             ),
             Self::PortAmbiguous => f.write_str(
-                "another virtual machine started at the same moment, so CashPilotClub could not tell which network port is the Secure VM's",
+                "another virtual machine started at the same moment, so CashPilot Club could not tell which network port is the Secure VM's",
             ),
             Self::Ctx(e) => write!(f, "{e}"),
             Self::Msg(s) => f.write_str(s),

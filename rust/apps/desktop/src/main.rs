@@ -87,7 +87,7 @@ fn check_setup_refusal(json: bool, app_dir: Option<&Path>, code: &str, err: &str
             println!("{out}");
         }
     } else {
-        eprintln!("CashPilotClub Desktop: {err}");
+        eprintln!("CashPilot Club Desktop: {err}");
     }
     ExitCode::from(1)
 }
@@ -190,7 +190,7 @@ fn run_upgrade_check(json: bool, answer: Option<&Path>, data_dir: Option<&Path>)
     if let Some(file) = answer
         && let Err(err) = write_answer(file, text.as_deref().unwrap_or_default())
     {
-        eprintln!("CashPilotClub Desktop: {}: {err}", file.display());
+        eprintln!("CashPilot Club Desktop: {}: {err}", file.display());
         return ExitCode::FAILURE;
     }
     let exit_code = if refusal.is_some() {
@@ -239,14 +239,14 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
         Ok(res) => res,
         Err(err) => {
-            eprintln!("CashPilotClub Desktop: {err}");
+            eprintln!("CashPilot Club Desktop: {err}");
             return ExitCode::FAILURE;
         }
     };
     let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
         Ok(env) => env,
         Err(err) => {
-            eprintln!("CashPilotClub Desktop: {err}");
+            eprintln!("CashPilot Club Desktop: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -276,7 +276,7 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let worker = match Worker::new(&app_dir) {
         Ok(worker) => worker,
         Err(err) => {
-            eprintln!("CashPilotClub Desktop: cannot listen for the stop of the system: {err}");
+            eprintln!("CashPilot Club Desktop: cannot listen for the stop of the system: {err}");
             return ExitCode::FAILURE;
         }
     };
@@ -333,7 +333,7 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
             Ok(()) => failed_starts = 0,
             Err(err) => {
                 said.borrow_mut().say(&format!(
-                    "CashPilotClub Desktop could not start in the background: {err}"
+                    "CashPilot Club Desktop could not start in the background: {err}"
                 ));
                 let pauses = cashpilot_desktop_runtime::handover::flow::DAEMON_REFUSAL_BACKOFF_SECS;
                 let pause = pauses[failed_starts.min(pauses.len() - 1)];
@@ -450,12 +450,12 @@ where
 {
     let out = attempt().inspect_err(|err| {
         log_err(&format!(
-            "CashPilotClub Desktop daemon takeover failed: {err} — idling with backoff"
+            "CashPilot Club Desktop daemon takeover failed: {err} — idling with backoff"
         ));
     })?;
     if out.state != TakeoverState::Done {
         log_err(&format!(
-            "CashPilotClub Desktop daemon takeover refused ({}): {} — idling with backoff",
+            "CashPilot Club Desktop daemon takeover refused ({}): {} — idling with backoff",
             out.reason, out.detail
         ));
     }
@@ -483,7 +483,7 @@ impl Worker {
 
     fn work(&self, _: &Path, turn: WorkTurn) -> Result<(), String> {
         drop(turn);
-        eprintln!("CashPilotClub Desktop daemon: this build cannot work without the window");
+        eprintln!("CashPilot Club Desktop daemon: this build cannot work without the window");
         loop {
             std::thread::park();
         }
@@ -627,11 +627,11 @@ fn main() -> ExitCode {
     let parsed = cli::command(std::env::args_os().skip(1));
 
     if let Some(refusal) = vm_command_refusal(&parsed, cfg!(windows), &OsVmHost) {
-        eprintln!("CashPilotClub Desktop: {refusal}");
+        eprintln!("CashPilot Club Desktop: {refusal}");
         return ExitCode::from(2);
     }
     if let Some(refusal) = macvm_refusal(&parsed, cfg!(target_os = "macos")) {
-        eprintln!("CashPilotClub Desktop: {refusal}");
+        eprintln!("CashPilot Club Desktop: {refusal}");
         return ExitCode::from(2);
     }
 
@@ -656,7 +656,7 @@ fn main() -> ExitCode {
         )
     {
         eprintln!(
-            "CashPilotClub Desktop: could not record this process in {}: {err}",
+            "CashPilot Club Desktop: could not record this process in {}: {err}",
             app_dir.display()
         );
         // A window or daemon that another process keeps out of the list must not run
@@ -680,7 +680,7 @@ fn main() -> ExitCode {
             return match headless::run() {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(message) => {
-                    eprintln!("CashPilotClub Desktop: {message}");
+                    eprintln!("CashPilot Club Desktop: {message}");
                     ExitCode::FAILURE
                 }
             };
@@ -743,7 +743,7 @@ fn main() -> ExitCode {
             return ExitCode::from(u8::try_from(rc).unwrap_or(1));
         }
         Err(mode) => {
-            eprintln!("CashPilotClub Desktop: --{mode} is unsupported in this build");
+            eprintln!("CashPilot Club Desktop: --{mode} is unsupported in this build");
             return ExitCode::from(2);
         }
     };
@@ -755,7 +755,7 @@ fn main() -> ExitCode {
         match gui::run(launch) {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => {
-                eprintln!("CashPilotClub Desktop could not start the local window");
+                eprintln!("CashPilot Club Desktop could not start the local window");
                 ExitCode::FAILURE
             }
         }
@@ -764,7 +764,7 @@ fn main() -> ExitCode {
     #[cfg(not(feature = "gui"))]
     {
         let _ = launch;
-        eprintln!("CashPilotClub Desktop requires the gui feature and the built screens");
+        eprintln!("CashPilot Club Desktop requires the gui feature and the built screens");
         ExitCode::FAILURE
     }
 }

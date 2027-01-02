@@ -455,9 +455,9 @@ async fn heartbeat_guard_middleware(
             StatusCode::FORBIDDEN,
             Json(json!({
                 "app": LEGACY_DESKTOP_MARKER,
-                "error": "This CashPilotClub Desktop does not accept workers. Desktop and mobile are \
-                          spokes of a CashPilotClub server, which is the hub -- point this device at your \
-                          CashPilotClub server instead. If you really want this Desktop to act as a hub, \
+                "error": "This CashPilot Club Desktop does not accept workers. Desktop and mobile are \
+                          spokes of a CashPilot Club server, which is the hub -- point this device at your \
+                          CashPilot Club server instead. If you really want this Desktop to act as a hub, \
                           enable it in Settings."
             })),
         )
@@ -658,9 +658,9 @@ async fn handle_worker_heartbeat(
             StatusCode::FORBIDDEN,
             Json(json!({
                 "app": LEGACY_DESKTOP_MARKER,
-                "error": "CashPilotClub Desktop cannot pair with another Desktop. \
-                          Desktop and mobile are spokes of a CashPilotClub server, which is the hub; \
-                          point this device at your CashPilotClub server instead."
+                "error": "CashPilot Club Desktop cannot pair with another Desktop. \
+                          Desktop and mobile are spokes of a CashPilot Club server, which is the hub; \
+                          point this device at your CashPilot Club server instead."
             })),
         )
             .into_response();

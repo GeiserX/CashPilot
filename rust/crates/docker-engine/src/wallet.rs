@@ -408,7 +408,7 @@ pub(crate) fn parse_seed_file(raw: Option<&[u8]>, key: &str) -> Result<String, C
     };
     let not_mapping = || {
         wallet_err(
-            "The node's config file is not a YAML mapping, so CashPilotClub did not change it. Fix or remove it, then deploy again. Nothing was deployed.",
+            "The node's config file is not a YAML mapping, so CashPilot Club did not change it. Fix or remove it, then deploy again. Nothing was deployed.",
         )
     };
     let value: serde_norway::Value = serde_norway::from_slice(raw).map_err(|_| not_mapping())?;
@@ -851,7 +851,7 @@ async fn prepare_with_helper(
         check_phrase(&current, hint.words)?;
         if mode == WALLET_IMPORT && pasted != current {
             return Err(wallet_err(
-                "This node already has another wallet, and CashPilotClub does not replace one. Reveal its seed phrase from the service's page first; to change wallets, remove the service with its data. Nothing was deployed.",
+                "This node already has another wallet, and CashPilot Club does not replace one. Reveal its seed phrase from the service's page first; to change wallets, remove the service with its data. Nothing was deployed.",
             ));
         }
         let report = WalletReport {
@@ -877,7 +877,7 @@ async fn prepare_with_helper(
     let phrase = if !legacy.is_empty() {
         if mode == WALLET_IMPORT && pasted != legacy {
             return Err(wallet_err(
-                "This node already runs another wallet, and CashPilotClub does not replace one. Deploy it once with \u{201c}Keep this node's wallet\u{201d}, which moves the wallet into the data volume. Then reveal its seed phrase from the service's card; to change wallets, remove the service with its data. Nothing was deployed.",
+                "This node already runs another wallet, and CashPilot Club does not replace one. Deploy it once with \u{201c}Keep this node's wallet\u{201d}, which moves the wallet into the data volume. Then reveal its seed phrase from the service's card; to change wallets, remove the service with its data. Nothing was deployed.",
             ));
         }
         report.migrated = true;
@@ -909,13 +909,13 @@ async fn prepare_with_helper(
     }
     let content = add_phrase(raw.unwrap_or_default(), &hint.key, &phrase).ok_or_else(|| {
         wallet_err(
-            "The wallet cannot be added to the node's config file without changing its other settings, so CashPilotClub did not change it. Nothing was deployed.",
+            "The wallet cannot be added to the node's config file without changing its other settings, so CashPilot Club did not change it. Nothing was deployed.",
         )
     })?;
     // A larger file could not be read back, here or at the next deploy.
     if content.len() > MAX_SEED_FILE_BYTES {
         return Err(wallet_err(
-            "With the wallet, the node's config file would be larger than CashPilotClub can read, so CashPilotClub did not change it. Nothing was deployed.",
+            "With the wallet, the node's config file would be larger than CashPilot Club can read, so CashPilot Club did not change it. Nothing was deployed.",
         ));
     }
     let prior = file.unwrap_or_else(|| SeedFile {

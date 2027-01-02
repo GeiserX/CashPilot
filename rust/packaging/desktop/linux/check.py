@@ -146,7 +146,7 @@ def check_gui(binary, page, smoke):
             capture_output=True,
             timeout=10,
         )
-        expected = b"CashPilotClub Desktop: --resume-setup is unsupported in this build\n"
+        expected = b"CashPilot Club Desktop: --resume-setup is unsupported in this build\n"
         if result.returncode != 2 or result.stdout or result.stderr != expected:
             raise ValueError("unexpected headless launch result")
 

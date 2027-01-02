@@ -46,7 +46,7 @@ pub fn render_metrics(inputs: &MetricsInputs, now: DateTime<Utc>) -> String {
     let mut out = Text(String::new());
     out.family(
         "cashpilot_up",
-        "Whether the CashPilotClub Desktop metrics endpoint is serving (always 1).",
+        "Whether the CashPilot Club Desktop metrics endpoint is serving (always 1).",
     );
     out.sample("cashpilot_up", &[], 1.0);
     out.family(
@@ -252,7 +252,7 @@ mod tests {
             ]
         );
         assert!(text.starts_with(
-            "# HELP cashpilot_up Whether the CashPilotClub Desktop metrics endpoint is serving \
+            "# HELP cashpilot_up Whether the CashPilot Club Desktop metrics endpoint is serving \
              (always 1).\n# TYPE cashpilot_up gauge\ncashpilot_up 1\n"
         ));
         let families = text.lines().filter(|l| l.starts_with("# TYPE ")).count();

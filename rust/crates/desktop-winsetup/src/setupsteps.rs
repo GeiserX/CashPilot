@@ -183,7 +183,7 @@ pub fn setup_script(op: &str, web_download: bool) -> Result<String, String> {
             hypervisor_script(tool_limit(op))
         )),
         _ => Err(format!(
-            "{op:?} is not a change CashPilotClub makes with admin rights"
+            "{op:?} is not a change CashPilot Club makes with admin rights"
         )),
     }
 }
@@ -277,17 +277,17 @@ fn hypervisor_script(seconds: u64) -> String {
 pub fn docker_install_script() -> String {
     format!(
         concat!(
-            "$Host.UI.RawUI.WindowTitle = 'CashPilotClub: install Docker Desktop'\n",
+            "$Host.UI.RawUI.WindowTitle = 'CashPilot Club: install Docker Desktop'\n",
             "$winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\n",
             "if (-not $winget) {{ exit {winget_gone} }}\n",
-            "Write-Host 'CashPilotClub asked winget to install Docker Desktop.'\n",
+            "Write-Host 'CashPilot Club asked winget to install Docker Desktop.'\n",
             "Write-Host 'Answer winget in this window. The Docker Desktop installer then asks Windows for permission and opens its own window.'\n",
-            "Write-Host 'You accept Docker''s terms yourself, in Docker Desktop. CashPilotClub never accepts them for you.'\n",
+            "Write-Host 'You accept Docker''s terms yourself, in Docker Desktop. CashPilot Club never accepts them for you.'\n",
             "Write-Host ''\n",
             "& $winget.Source install --id Docker.DockerDesktop --exact --source winget --override install\n",
             "$code = $LASTEXITCODE\n",
             "Write-Host ''\n",
-            "Read-Host 'Press Enter to close this window and go back to CashPilotClub'\n",
+            "Read-Host 'Press Enter to close this window and go back to CashPilot Club'\n",
             "exit $code\n",
         ),
         winget_gone = ps_code(CODE_WINGET_GONE)

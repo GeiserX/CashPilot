@@ -130,13 +130,13 @@ pub fn header_error(bundle: &[u8], e: &BackupError) -> String {
         });
     match version {
         Some(v) if v != 1 => format!("backup: unsupported backup version {v}"),
-        _ => "backup: not a CashPilotClub backup file".to_owned(),
+        _ => "backup: not a CashPilot Club backup file".to_owned(),
     }
 }
 
 /// Read a backup file with Go's size cap (Go `statebackup.ReadBundleFile`).
 pub fn read_bundle_file(path: &Path) -> Result<Vec<u8>, String> {
-    const TOO_LARGE: &str = "backup: this file is larger than any backup CashPilotClub makes";
+    const TOO_LARGE: &str = "backup: this file is larger than any backup CashPilot Club makes";
     let f = fs::File::open(path).map_err(|e| format!("could not open the backup file: {e}"))?;
     if f.metadata().is_ok_and(|m| m.len() > MAX_BUNDLE_BYTES) {
         return Err(TOO_LARGE.to_owned());

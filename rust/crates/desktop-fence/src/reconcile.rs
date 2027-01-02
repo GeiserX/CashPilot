@@ -44,7 +44,7 @@ impl Network {
                 "a stopped stack may still need it"
             };
             return Err(format!(
-                "{ERR_FENCE_CONFLICT}: a network named {FENCE_NETWORK} already exists, CashPilotClub did not create it, and {used}. It was left as it is. If you no longer need it, remove it so CashPilotClub can create its own"
+                "{ERR_FENCE_CONFLICT}: a network named {FENCE_NETWORK} already exists, CashPilot Club did not create it, and {used}. It was left as it is. If you no longer need it, remove it so CashPilot Club can create its own"
             ));
         }
         if self.id.is_empty() {

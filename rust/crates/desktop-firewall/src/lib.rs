@@ -632,7 +632,7 @@ impl<'a> ServerCommandsFirewall<'a> {
             return Err(FirewallError::Cancelled.to_string());
         }
         let mut pairing = self.read_pairing_file()?.ok_or_else(|| {
-            "join a CashPilotClub server before allowing server commands".to_owned()
+            "join a CashPilot Club server before allowing server commands".to_owned()
         })?;
         if pairing.remove_firewall {
             self.probe_removal(&pairing.revision, cancel.clone())
@@ -650,7 +650,7 @@ impl<'a> ServerCommandsFirewall<'a> {
                 }
                 if !has_worker_key || next.suspended || next.remove_firewall {
                     return Err(
-                        "join a CashPilotClub server before allowing server commands".to_owned(),
+                        "join a CashPilot Club server before allowing server commands".to_owned(),
                     );
                 }
                 next.firewall_program = prog.clone();

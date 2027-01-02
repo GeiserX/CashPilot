@@ -1405,7 +1405,7 @@ async fn inspect_image_config(
         .find(|key| labels.get(*key).is_some_and(|v| !v.is_empty()))
     {
         return Err(ContainerError::Failed(format!(
-            "image {image} has the label {label}, which only CashPilotClub Desktop may set on a container. Nothing was changed"
+            "image {image} has the label {label}, which only CashPilot Club Desktop may set on a container. Nothing was changed"
         )));
     }
     // Docker leaves the name out when it is empty.

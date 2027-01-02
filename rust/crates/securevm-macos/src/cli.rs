@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(rc, 0);
         let s = d.path().display().to_string();
         let want = format!(
-            "{{\"removed\":[\"the guard daemon org.cashpilot.securevm\",\"the pf anchor com.apple/cashpilot-vm\",\"CashPilotClub's pf reference\",\"softnet's DHCP setting in {s}/sharing.plist\",\"{s}/org.cashpilot.securevm.plist\",\"{s}/SecureVM\"],\"kept\":null,\"left\":null}}\n"
+            "{{\"removed\":[\"the guard daemon org.cashpilot.securevm\",\"the pf anchor com.apple/cashpilot-vm\",\"CashPilot Club's pf reference\",\"softnet's DHCP setting in {s}/sharing.plist\",\"{s}/org.cashpilot.securevm.plist\",\"{s}/SecureVM\"],\"kept\":null,\"left\":null}}\n"
         );
         assert_eq!(String::from_utf8(o).unwrap(), want);
         assert!(e.is_empty());
@@ -546,7 +546,7 @@ mod tests {
         let rep: crate::RemoveReport = serde_json::from_slice(&o).unwrap();
         assert!(
             rep.left.as_ref().is_some_and(|l| l[0]
-                == "CashPilot-VM did not stop, so CashPilotClub kept its fence: its Tart process still runs"),
+                == "CashPilot-VM did not stop, so CashPilot Club kept its fence: its Tart process still runs"),
             "{rep:?}"
         );
     }
@@ -585,7 +585,7 @@ mod tests {
             let rep: crate::RemoveReport = serde_json::from_str(&out).unwrap();
             assert!(
                 rep.left.is_some_and(|l| l[0].starts_with(&format!(
-                    "{} could not be handed to another Secure VM, so CashPilotClub kept it: ",
+                    "{} could not be handed to another Secure VM, so CashPilot Club kept it: ",
                     orig.display()
                 ))),
                 "{out}"
