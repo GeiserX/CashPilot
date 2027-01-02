@@ -217,8 +217,9 @@ async fn a_change_of_currency_is_not_income() {
 
 #[tokio::test]
 async fn payouts_and_daily_rates_are_in_the_export() {
-    let case =
-        Case::new(r#"{"base":"USD","rates":{"2025-11-12":{"EUR":0.5},"2025-11-17":{"EUR":0.25}}}"#);
+    let case = Case::new(
+        r#"[{"date":"2025-11-12","base":"USD","quote":"EUR","rate":0.5},{"date":"2025-11-17","base":"USD","quote":"EUR","rate":0.25}]"#,
+    );
     let paid = |day: &str, method: &str| {
         format!(
             "INSERT INTO payouts(platform, amount, currency, method, paid_on, created_at) \
@@ -243,7 +244,10 @@ async fn payouts_and_daily_rates_are_in_the_export() {
         ]
     );
     let asked = case.rates.asked.lock().unwrap().clone();
-    assert_eq!(asked, ["http://fr/2025-11-12..2025-11-20?from=USD&to=EUR"]);
+    assert_eq!(
+        asked,
+        ["http://fr/v2/rates?base=USD&quotes=EUR&from=2025-11-12&to=2025-11-20&providers=ECB"]
+    );
 }
 
 #[tokio::test]

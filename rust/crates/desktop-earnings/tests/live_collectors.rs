@@ -1233,10 +1233,15 @@ async fn legacy_messages_no_reader_filtering_and_exchange_refresh_loop() {
     impl RateSource for CountingSource {
         fn get(
             &self,
-            _url: String,
+            url: String,
         ) -> cashpilot_desktop_app::BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
             self.0.fetch_add(1, Ordering::SeqCst);
-            Box::pin(async { Ok((200, br#"{"rates":{"EUR":0.92}}"#.to_vec())) })
+            let body = if url.contains("frankfurter") {
+                br#"[{"date":"2024-12-24","base":"USD","quote":"EUR","rate":0.92}]"#.to_vec()
+            } else {
+                b"{}".to_vec()
+            };
+            Box::pin(async move { Ok((200, body)) })
         }
     }
 
