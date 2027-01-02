@@ -126,9 +126,8 @@ export function headingIds(body: string): string[] {
   for (const [, heading] of splitCode(body).prose.matchAll(/^#{1,6}[ \t]*(\S.*)$/gm)) {
     const [, words, attributes = ''] = /^(.*?)[ \t]*(?:#+[ \t]*)?(?:\{([^{}]*)\})?[ \t]*$/.exec(heading)!;
     const explicit = /#(\S+)/.exec(attributes)?.[1];
-    let id = explicit ?? words
-      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/(`+).+?\1|<[^>]*>/g, (part, code) => (code ? part : '')) // a <tag> in code is text
+    const parts = words.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').match(/(`+).+?\1|<[^>]*>|./g) ?? [];
+    let id = explicit ?? parts.filter((part) => part[0] !== '<').join('') // a <tag> in code is text
       .replace(/&\w+;/g, '')
       .normalize('NFKD').replace(/[^\w\s-]/g, '').trim().toLowerCase().replace(/[-\s]+/g, '-');
     while (!explicit && (!id || ids.includes(id))) {
