@@ -6068,8 +6068,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Hãy thiết lập theo hướng dẫn của nhà cung cấp. CashPilot Club không đọc được số dư, nên hãy xem thu nhập trên bảng điều khiển của nhà cung cấp.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Không thể tải dịch vụ. API có đang chạy không?",
@@ -6132,8 +6132,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Chỉ dành cho {platforms} — xem thu nhập trên bảng điều khiển của nhà cung cấp",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool được theo dõi.</strong> CashPilot Club không chạy máy đào nào cho pool này. Hãy trỏ máy đào của bạn tới pool, rồi lưu địa chỉ nhận thanh toán, và CashPilot Club sẽ đọc số dư mà pool đang giữ cho bạn.",
@@ -10060,8 +10060,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Nếu cổng <code>{port}</code> được công bố, máy và điện thoại có thể báo cáo qua TLS trên cổng đó khi chúng hỗ trợ. Khóa này được hiển thị để chúng kiểm tra khi đó. Cho đến lúc ấy, nó không ngăn máy khác giả làm UI này.",
-    "source": "7e48313eac82"
+    "text": "Nếu cổng <code>{port}</code> được công bố, worker có thể báo cáo qua TLS trên cổng đó. Worker có khóa này trong CASHPILOT_UI_KEY chỉ giao tiếp với máy chủ này sau khi bạn ghép nối nó bên dưới. Desktop chưa kiểm tra khóa này.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Cổng đội máy đang tắt (CASHPILOT_FLEET_PORT=off).",
@@ -10234,6 +10234,114 @@
   "fleet.key.unknown": {
     "text": "Không xác định",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Đã duyệt. Kết nối của worker này sẽ được ghim ở lần báo cáo tiếp theo, nếu báo cáo đến trong vòng 30 phút.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Chưa ghim: cổng {port} đang đóng",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "Cổng đội máy của máy chủ này không mở. Mục \"Thêm máy\" trên trang này cho biết lý do. Cho đến khi cổng mở, worker này báo cáo qua HTTP không mã hóa.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Worker này không kết nối được tới cổng đội máy của máy chủ này nên báo cáo qua HTTP không mã hóa. Hãy công bố cổng {port} trên máy chủ và cho phép nó qua tường lửa.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "Một worker thứ hai tại {address} dùng cùng danh tính và đã bị từ chối. Có vẻ đó là bản sao thư mục dữ liệu của worker này. Hãy cho worker thứ hai đó một thư mục dữ liệu trống để nó tham gia như một worker riêng.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID worker:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Chế độ cũ (HTTP, chưa ghim)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Worker này và máy chủ này giao tiếp qua HTTP không mã hóa, như trong 4.0. Để ghim kết nối, hãy thêm các dòng CASHPILOT_UI_KEY và CASHPILOT_UI_FLEET_URL từ \"Thêm máy\" vào container worker của bạn rồi tạo lại container. Các dịch vụ của nó vẫn chạy.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Cặp khóa khác",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Một thứ có khóa của worker này đưa ra cặp khóa khác và máy chủ đã từ chối. Nếu bạn đã cho worker này một thư mục dữ liệu mới, hãy so sánh ID bên dưới với ID trong nhật ký của container worker, rồi nhấn \"Ghép nối\". Nếu không, có thể ai đó đã sao chép khóa của worker.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Chưa ghim: không có cặp khóa",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Worker này không đọc hoặc ghi được các tệp khóa của nó trong /data nên báo cáo qua HTTP không mã hóa. Nhật ký của container worker cho biết lý do.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Ghép nối",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "Ghép nối {name} với ID này?\n\n{id}\n\nChỉ nhấn \"Ghép nối\" nếu nhật ký của container worker hiển thị cùng ID. Sau đó, máy chủ và worker này từ chối HTTP không mã hóa của nhau. Các dịch vụ của nó vẫn chạy.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} đã được duyệt. Kết nối sẽ được ghim ở lần báo cáo tiếp theo.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Đã ghim",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Worker này và máy chủ này kiểm tra khóa của nhau ở mỗi kết nối.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Đã ghim: từ chối HTTP không mã hóa",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "Khóa của worker này đã được dùng qua HTTP không mã hóa và máy chủ đã từ chối. Nếu bạn đã đưa worker về 4.0 hoặc hủy ghép nối, hãy nhấn \"Về chế độ cũ\". Nếu không, có thể ai đó đã sao chép khóa của worker.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Cặp khóa này đã thuộc về {name}. Hãy cho worker này một thư mục dữ liệu trống để nó tạo cặp khóa riêng.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Chỉ ghim ở phía worker",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "Kết nối của worker này đã được ghim, nhưng máy chủ này không biết điều đó, chẳng hạn sau khi bạn khôi phục một bản sao lưu. Worker từ chối lệnh từ máy chủ này cho đến khi bạn ghép nối lại. Hãy so sánh ID bên dưới với ID trong nhật ký của container worker, rồi nhấn \"Ghép nối\".",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Về chế độ cũ",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "Đưa {name} về HTTP không mã hóa?\n\nCác kết nối đang mở của nó với máy chủ này sẽ kết thúc ngay. Sau đó, hãy chạy lệnh này trên máy của worker:\ndocker exec <your worker container> cashpilot unpair\n\nWorker giữ nguyên khóa. Nếu ai đó đã đọc khóa này trên mạng của bạn trước khi bạn ghép nối worker, khóa lại dùng được với họ. Để cấp khóa mới cho worker, hãy gỡ worker đi: nó sẽ tham gia lại với khóa mới.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} lại dùng HTTP không mã hóa",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Chế độ cũ (HTTP): chưa ghép nối",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "So sánh ID này với ID trong nhật ký của container worker. Nếu giống nhau, hãy nhấn \"Ghép nối\".",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Không tải được dữ liệu đội máy: {error}",

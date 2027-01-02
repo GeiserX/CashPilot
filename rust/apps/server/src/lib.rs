@@ -21,6 +21,7 @@ pub mod eligibility;
 pub mod fleet_admin_routes;
 pub mod fleet_bridge;
 pub mod fleet_insights_routes;
+pub mod fleet_links;
 pub mod identities_routes;
 pub mod identity_reconcile;
 mod import_routes;
