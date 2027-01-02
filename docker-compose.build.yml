@@ -88,6 +88,9 @@ services:
       - CASHPILOT_DRIFT_WARNINGS=${CASHPILOT_DRIFT_WARNINGS:-true}
       - TZ=${TZ:-UTC}
       - CASHPILOT_UI_URL=${CASHPILOT_UI_URL:-http://cashpilot-ui:8080}
+      # Both from the Fleet page: they pin this worker to its server over TLS.
+      - CASHPILOT_UI_KEY=${CASHPILOT_UI_KEY:-}
+      - CASHPILOT_UI_FLEET_URL=${CASHPILOT_UI_FLEET_URL:-}
       - CASHPILOT_ENROLL_TOKEN=${CASHPILOT_ENROLL_TOKEN:-}
       - CASHPILOT_WORKER_NAME=${CASHPILOT_WORKER_NAME:-local}
       - CASHPILOT_WORKER_BIND_ADDR=${CASHPILOT_WORKER_BIND_ADDR:-}

@@ -1,6 +1,6 @@
 # Fleet transport: pinned keys, then iroh
 
-Status: design spec, 2026-11-27. It covers steps 2 and 3 of the fleet security plan. Step 1 shipped first, in [#870](https://github.com/GeiserX/CashPilot/pull/870): no box sends its key over plain `http://` to a public host ([the rule](fleet.md#plain-http-only-on-your-own-network)). Step 2 ships in two parts: step 2a below, then step 2b, which is the rest of step 2 on this page.
+Status: design spec, 2026-11-27. It covers steps 2 and 3 of the fleet security plan. Step 1 shipped first, in [#870](https://github.com/GeiserX/CashPilot/pull/870): no box sends its key over plain `http://` to a public host ([the rule](fleet.md#plain-http-only-on-your-own-network)). Step 2 ships in two parts: step 2a below, then step 2b, which is the rest of step 2 on this page. Step 2b ships in 4.1 for the server and the Docker worker, as an option the owner turns on per box (sections 7 and 8, revised 2027-01-01). Where an older section disagrees with sections 7, 8 and 12, those three win.
 
 ## Step 2a: what ships first
 
@@ -52,7 +52,7 @@ After step 3, the same key is also the box's iroh endpoint id. The UI, Docker wo
 
 The browser link does not change. A browser cannot pin a key. The dashboard stays on `8080` behind the login, and a user who wants it remote keeps a reverse proxy or a VPN. For that reason the boxes get their own port on the UI, `8443`. A browser never sees the self-signed certificate.
 
-The box-facing routes on the UI are `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`. The fleet port serves only these two routes and answers `404` to every other path. After step 2b the dashboard port answers both routes with `426` and the re-pair message in section 8.1. In step 2a it still serves them.
+The box-facing routes on the UI are `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`. The fleet port serves only these two routes and answers `404` to every other path. From step 2b on it also serves `POST /api/workers/retire`, which a worker uses to remove itself. The dashboard port keeps serving all three to workers without a pin, and answers `426` to a worker that has one (section 7.3).
 
 A Desktop in hub mode plays the UI's part for the boxes that report to it. Everything this page says about the UI as a server also applies to the hub.
 
@@ -83,8 +83,8 @@ A short form for lists is the first 10 hex characters (iroh's `fmt_short`). It i
 
 | Stack | Identity key | TLS leaf key and chain | Pins it holds |
 |---|---|---|---|
-| Docker worker | `/data/.identity_key` | `/data/.tls_key`, `/data/.tls_chain.pem` | The UI's endpoint id from `CASHPILOT_UI_KEY`, and the UI's identity certificate in `/data/.ui_identity.pem` |
-| UI | `/data/.identity_key` | `/data/.tls_key`, `/data/.tls_chain.pem` | Each box's endpoint id and identity certificate, in the `workers` table |
+| Docker worker | `/data/.identity_key` | `/data/.tls_key`, `/data/.tls_chain.pem` | The UI's endpoint id: from `CASHPILOT_UI_KEY`, and in `/data/.ui_pin` once the UI confirmed the pairing |
+| UI | `/data/.identity_key` | `/data/.tls_key`, `/data/.tls_chain.pem` | Each box's endpoint id, in the `worker_identities` table |
 | Desktop | The OS keychain through the existing `config` keyring helper, item `identity-key`, with the same 0600 file fallback the fleet key uses: `<AppDir>/identity_key.pem` | `<AppDir>/tls_key.pem`, `<AppDir>/tls_chain.pem` | The UI's id and identity certificate in `config.json` when joined. As hub: each box's, as the UI keeps them |
 | Android | The seed, encrypted with AES-256-GCM under an AndroidKeyStore key (alias `cashpilot_identity_wrap`), in `filesDir/identity.bin` | An AndroidKeyStore EC P-256 key (alias `cashpilot_tls`, `PURPOSE_SIGN`, `DIGEST_SHA256`, not exportable). The chain is in `filesDir/tls_chain.pem` | The UI's id and identity certificate, in the settings DataStore |
 
@@ -244,7 +244,7 @@ How each stack runs the check:
   - OkHttp's `CertificatePinner` is not used. It pins inside a CA-validated chain, and these chains have no CA.
   - The platform TLS stack has TLS 1.3 only from Android 10, and the app supports Android 8. So the app installs Conscrypt as the first security provider, and API 26 to 28 get TLS 1.3 too.
 
-A handshake that presents a certificate that is not pinned fails at TLS. A handshake with no client certificate succeeds only so the box can enrol. The app then refuses every other request on that connection (section 5.3).
+On `8081` a handshake that presents a certificate that is not pinned fails at TLS. On `8443` it passes when the chain is well-formed, so the server learns the id a box asks to pair with, and the app decides (sections 7.2 and 7.3).
 
 ### 5.3 The peer's identity reaches the app
 
@@ -272,8 +272,8 @@ A stolen bearer is useless without the box's private key. A stolen private key i
 
 | Port | Without a client certificate | With a pinned one |
 |---|---|---|
-| UI fleet port `8443` | Only the enrolment heartbeat (section 7.2) | `POST /api/workers/heartbeat`, `POST /api/workers/earnings-import` |
-| Worker `8081` | `GET /api/health` (the container healthcheck, which connects over TLS without verifying) and the status page `/`, which keeps its bearer check. A browser shows a certificate warning there. That is expected | Every route |
+| UI fleet port `8443` | The box routes, for a box without a pin (section 7.3) | `POST /api/workers/heartbeat`, `POST /api/workers/earnings-import`, `POST /api/workers/retire` |
+| Worker `8081` | `GET /api/health` over TLS. Plain HTTP follows the table in section 7.6 | Every route |
 | Desktop hub `8085` | The same rule as the UI fleet port: only the enrolment heartbeat | The UI fleet port's routes |
 | Desktop commands `8086` | Health only | Every route |
 
@@ -288,115 +288,198 @@ A stolen bearer is useless without the box's private key. A stolen private key i
 | Setting | Where | Meaning |
 |---|---|---|
 | `CASHPILOT_FLEET_PORT` | UI | The port boxes connect to, default `8443`. The compose files publish it next to `8080` once you uncomment its line under `ports:` (opt-in in 4.0) |
-| `CASHPILOT_UI_URL` | Docker worker | Now `https://<ui host>:8443` |
-| `CASHPILOT_UI_KEY` | Docker worker | The UI's endpoint id, 64 hex characters. Required: without it the worker sends nothing and logs why |
-| `CASHPILOT_WORKER_URL` | Docker worker | Now `https://<worker host>:8081` |
+| `CASHPILOT_UI_URL` | Docker worker | The dashboard address, as before. A paired worker does not use it unless it is the `https://` fleet address |
+| `CASHPILOT_UI_KEY` | Docker worker | The UI's endpoint id, 64 hex characters. Setting it turns pairing on |
+| `CASHPILOT_UI_FLEET_URL` | Docker worker | The fleet port, `https://<ui host>:8443`. Needed for pairing: `CASHPILOT_UI_URL` never takes its place |
+| `CASHPILOT_WORKER_URL` | Docker worker | The worker's address. The UI reaches a paired worker over pinned TLS, whether the address says `http://` or `https://` |
 | `CASHPILOT_IROH` | UI and worker, and the same setting in Desktop and Android | `on` or `off`, default `off`. Section 9 |
 | `CASHPILOT_IROH_RELAY` | UI and worker, and the same setting in Desktop and Android | One relay URL. Empty means n0's public relays. Section 9.6 |
 
 Desktop and Android hold the same values in their own settings, filled from the paste block.
 
-## 7. Enrolment
+## 7. Enrolment and pairing
+
+Pinning is opt-in in 4.1. A 4.0 worker keeps reporting on `8080` and shows as **Legacy (unpinned HTTP)** until its owner pairs it. A later major version makes pinning mandatory.
+
+This section and section 8 describe the server and the Docker worker. Desktop follows the same rules when it gets step 2b. A phone sends no client certificate and stays as section "Step 2a" describes it.
 
 ### 7.1 The paste block
 
-From step 2b, the UI's Fleet page, under Add a box, copies this block. Desktop's hub snippets use the same block with the Desktop's own id. Step 2a copies the block shown in [Step 2a](#step-2a-what-ships-first).
+The Fleet page, under Add a box, copies this block:
 
 ```text
-CASHPILOT_UI_URL=https://192.168.1.10:8443
+CASHPILOT_UI_URL=http://192.168.1.10:8080
 CASHPILOT_UI_KEY=5a2fe1db0c4e7304ea22ec6fa22b1b4b9ed2c1f0a3b4c5d6e7f8091a2b3cb223
+CASHPILOT_UI_FLEET_URL=https://192.168.1.10:8443
 CASHPILOT_API_KEY=<the shared enrolment key>
 CASHPILOT_WORKER_NAME=server-name
 ```
 
-- `CASHPILOT_UI_URL` uses the host the browser is on, with the fleet port.
-- When the UI has iroh on, the block has one more line: `CASHPILOT_IROH=on`. When the UI uses its own relay, it also has `CASHPILOT_IROH_RELAY=<url>`.
-- Line parsing is the one Desktop already uses (`internal/upstream/join.go`, `parseBlock`):
-  - One `KEY=VALUE` per line, with an optional `export ` or `- ` prefix.
-  - `KEY: VALUE` is accepted too.
-  - Quotes around the value are removed, and CR LF works.
-  - An unknown line is skipped.
-- `CASHPILOT_UI_KEY` follows the parsing rules in section 3.2.
-- A block with a URL and no `CASHPILOT_UI_KEY` comes from an older UI. Refuse it with: "This block is from an older CashPilotClub. Update it, then copy the block again."
+- `CASHPILOT_UI_KEY` turns pairing on. It is a public key, not a secret. It follows the parsing rules of section 3.2, and the worker refuses to start on a value that does not parse: a typing error must not leave the box unpinned without a word.
+- `CASHPILOT_UI_FLEET_URL` is the fleet port. Pairing needs it. The worker does not try `CASHPILOT_UI_URL` instead, also not when that is an `https://` address: behind a reverse proxy that address shows the proxy's certificate, so a box that reports well today would go offline.
+- `CASHPILOT_UI_URL` stays, so a worker that is not paired yet can still report (section 7.4).
+- Secrets can come from files: `CASHPILOT_API_KEY_FILE` and `CASHPILOT_ENROLL_TOKEN_FILE`. A key that the server issues travels in the reply and is stored only in `/data/.worker_key`. Pairing puts no secret into an environment variable, so `docker inspect` shows none, and no log line holds one.
 
-### 7.2 First contact
+### 7.2 Proof of the identity key
 
-1. The box loads its identity and leaf, or makes them (section 3).
-2. The box connects to `CASHPILOT_UI_URL` over TLS **with no client certificate** and checks the UI's chain against `CASHPILOT_UI_KEY`. It sends nothing until that check passes.
-   - Python has no verify callback, and it holds no UI certificate yet. So the first connection uses `CERT_NONE` and reads `get_unverified_chain()`. It runs the six checks of section 5.2 in code with `cryptography`, writes the UI's identity certificate to `/data/.ui_identity.pem` and closes. Every later connection loads that file as `cadata`.
-   - At each start, the box checks that the key in `/data/.ui_identity.pem` equals `CASHPILOT_UI_KEY`. If it does not, the box deletes the file and repeats this first connection against the new pin. So a changed `CASHPILOT_UI_KEY` (section 8.3) takes effect at the next start.
-   - With `CASHPILOT_IROH=on`, steps 2 and 3 can run over iroh instead, so a UI with no reachable fleet port can still pair boxes. The box dials `CASHPILOT_UI_KEY`, and iroh's handshake proves that the UI holds that key. The box writes the `ui_identity_cert` of the reply (step 4) to `/data/.ui_identity.pem` after it checks that certificate's key. It tries TLS first only when `CASHPILOT_UI_URL` is set.
-3. The box sends `POST /api/workers/heartbeat` with `Authorization: Bearer <shared key>`. The body holds the usual fields plus `identity_cert`, the PEM of the box's identity certificate.
-4. The UI accepts the enrolment only when all of these hold:
-   - The shared key is right.
-   - One of these admits the `client_id`:
-     - It is new.
-     - Its pin is unconfirmed and equals the presented key, and the box proves it holds that key. This is a retry, described below.
-     - The owner opened a re-pair window for it and for this exact endpoint id (section 8), and that pin is not confirmed yet.
-   - `identity_cert` passes checks 2 and 3 of section 5.2 against its own key.
-   - Its CN is the hex of that key.
-   
-   The UI then stores the pin, issues the box's own key as it does today (`worker_key` in the reply), and adds `ui_identity_cert` to the reply. If that certificate's key is not `CASHPILOT_UI_KEY`, the box drops the reply and refuses to continue.
-5. The UI rebuilds its fleet listener's trust (section 5.2).
-6. The box's next heartbeat presents its certificate and its own key. The UI checks that the peer id equals the pin for that `client_id`, then marks the pin confirmed. This is the existing `key_confirmed` step, extended to the pin.
-7. From then on, the UI sends commands to the box's `https://` URL. It presents its own certificate and checks the box against the pin. The box checks the UI against its pin.
+A worker with `CASHPILOT_UI_KEY` always presents its certificate chain on the fleet port. The TLS handshake proves that it holds the leaf key, and checks 1 and 3 to 6 of section 5.2 tie that leaf to its identity key. So the server learns the worker's endpoint id from the transport, with proof, before it knows a pin for it. No certificate travels in a request body.
 
-A lost reply does not strand the box. If the reply of step 4 never arrives, the box retries with the same identity. While the pin is unconfirmed and equals the presented key, the UI runs step 4 again and returns a new reply. The new `worker_key` replaces the one the lost reply carried.
+The fleet port therefore accepts a well-formed chain whose identity is not pinned, and hands the endpoint id to the request handler. That id alone opens nothing. The table in section 7.3 decides, and an id without a pin can only send a heartbeat.
 
-- The retry must prove that the box holds the identity key, because `identity_cert` is public. Over TLS, the box presents its client certificate: after step 5 the UI's listener already trusts the unconfirmed pin, so the handshake checks it. Over iroh, the connection's remote id is the proof.
-- A retry without that proof gets `409`. So a holder of the shared key who copies the public certificate cannot replace the box's `worker_key`.
-- A different identity, or any identity once the pin is confirmed, gets the `409` below.
-- Inside a re-pair window the same rules hold: a retry with the approved id and its proof completes, and any other id is refused.
+The worker checks the server's chain against `CASHPILOT_UI_KEY` in the handshake, before it sends a byte of the request.
 
-The UI refuses these, each with a message the box logs and shows:
+### 7.3 What the server does with a request
 
-- The shared key with `identity_cert` for a `client_id` that is already pinned, when no rule of step 4 admits it: `409`, "This box is already paired. On the Fleet page, press Pair again on it."
-- The shared key with no `identity_cert`: `426`, "This box runs a CashPilotClub that cannot pair. Update it."
-- A heartbeat with no client certificate for a confirmed box: `401`.
+"Own key" is the worker's key. "Approved" means that the server admits exactly this endpoint id for this row right now: `approved_id` equals it and `approved_until` has not passed on the server's clock (section 8.1).
 
-## 8. Pairing again
+A worker **with** a confirmed pin:
 
-There is no silent migration. Every box is paired again once, when step 2b ships, and that release is a major version. Step 2a needs no pairing.
+| Port | Endpoint id | Key | Answer |
+|---|---|---|---|
+| `8080` | none | own | `426`. The Fleet page shows it (section 8.5) |
+| `8080` | none | shared key or token | refused |
+| `8443` | none | any | `426` for its own key, refused for the others |
+| `8443` | the pin | own | accepted |
+| `8443` | another id, approved | own | **the pin is replaced**, accepted |
+| `8443` | another id, not approved | own | `409`, and the id is recorded |
+| `8443` | an approved id | shared key | the reply carries the worker's key again. The pin stays as it is |
+| `8443` | not approved | shared key or token | `409`, and the id is recorded |
+
+A worker **without** a pin:
+
+| Port | Endpoint id | Key | Answer |
+|---|---|---|---|
+| `8080` | none | own | accepted, Legacy |
+| `8443` | none | own | accepted, Legacy. Phones and step 2a clients do this |
+| `8443` | not approved | own | accepted, Legacy, and the id is recorded for the owner |
+| `8443` | approved | own | **the pin is confirmed**, accepted |
+| `8443` | approved | shared key | the reply carries the worker's key. The pin is not confirmed yet |
+| `8443` | any | shared key or token, for a `client_id` that has no row | a new worker: enrolled, and its id is approved for the 24 hours an enrolment may take |
+
+- An existing row never gets a pin from its own key or from the shared key alone. Only the owner's approval, for one exact endpoint id, admits one. There is no trust on first use for a box the server already knows.
+- A new worker needs no approval, because no row exists that somebody could take over. The shared key or the one-time token admits it, as it does today.
+- The pin is confirmed in one transaction, which reads `approved_id` and `approved_until` again. An approval that ran out a moment before does not count. An id that shows up after the approval waits for an approval of its own.
+- An id is recorded only when the request carried a valid key for that row. A stranger cannot fill the page with ids.
+- A row whose first enrolment came with an endpoint id, and is not finished, is refused on `8080` and refused to every other id. Otherwise a holder of the shared key could finish that enrolment without the pin. This also holds after the approval ran out. The worker itself is then refused too, so the row shows its id next to **Pair**, and **Back to Legacy**, which ends the binding. This happens to a worker that joined on `8443`, went offline before its second report and came back after more than 24 hours: it waits until the owner presses **Pair**.
+- An endpoint id belongs to one row. An id that is the pin or the approved id of another row is refused with `409` and cannot be approved (section 8.6).
+- `426` and `409` are not `401` on purpose. A worker drops its own key after ten `401` answers in a row, and none of these cases means that the key is unknown.
+
+**An existing worker waits as Legacy, not offline.** An earlier version of this page answered a waiting worker with `409` until the owner approved it. Pinning is opt-in, and that worker was accepted with the same key a minute before, so refusing it would only take a working box down.
+
+**Pairing keeps the worker's key.** An earlier version issued a new one. The new key closed nothing: once the pin is confirmed, a key that somebody read on the LAN earlier opens no port, because each port also needs the pinned identity. But it could lock a box out: a worker rolled back alone has its old key, the server would no longer know it, and could only answer `401`. The limit of keeping it: if the owner goes **Back to Legacy** (section 8.5), a key that was read on the LAN before the pairing works on `8080` again. To get a new key, remove the worker and add it again.
+
+### 7.4 When the fleet port does not answer
+
+A worker with `CASHPILOT_UI_KEY` tries the fleet port first. It reports on `CASHPILOT_UI_URL` instead only when **all** of these hold:
+
+- the connection to the fleet port could not be made. A server that answers with another key is not that: the worker then sends nothing and says so
+- this worker has its own key already, so it is an existing Legacy worker. A new box never sends the shared key or a token over plain HTTP when it was given `CASHPILOT_UI_KEY`
+- this worker was never paired: `/data/.ui_pin` does not exist
+- `CASHPILOT_UI_URL` is an address the plain-HTTP rule of step 1 allows
+
+That heartbeat carries `"fleet_link": "closed"`, and the Fleet page shows **Not pinned: port 8443 closed**. The row also says what to do. The page shows the same badge for every unpinned worker while the server's own fleet port is off or failed.
+
+A worker that has `CASHPILOT_UI_KEY` but no `https://` address in `CASHPILOT_UI_FLEET_URL`, and was never paired, also keeps reporting on `8080`. Its heartbeat carries `"fleet_link": "no_fleet_url"`, and the row says which two lines to copy.
+
+A paired worker never falls back. When the fleet port is closed it goes offline. Its log and its own status page say why; `/api/health` only says that the connection failed.
+
+An existing worker that cannot read or write its key files, and was never paired, also keeps reporting on `8080`. Its heartbeat carries `"fleet_link": "no_key_pair"`, and the page shows **Not pinned: no key pair**.
+
+### 7.5 The pairing, step by step
+
+1. The worker sends its normal heartbeat to `8443`, with its certificate and its own key. The answer says `"fleet_link": "waiting"`.
+2. The owner approves the id on the Fleet page.
+3. The next heartbeat confirms the pin. The answer says `"fleet_link": "pinned"`. From here on `8080` refuses the worker, and the server reaches it only over pinned TLS.
+4. The worker writes the server's endpoint id to `/data/.ui_pin`. From here on its port `8081` refuses plain HTTP, and it never reports on `8080` again.
+
+A worker without a key of its own (a new one, or one that lost `/data/.worker_key`) first gets its key in the answer of an approved heartbeat, and sends the next heartbeat with it at once. That one confirms the pin.
+
+Any answer can get lost, and nothing breaks:
+
+- The answer of step 3: the server has the pin, the worker does not know it yet. Its next heartbeat is a normal pinned one and gets the same answer. Until then `8081` serves both plain HTTP and pinned TLS, so the server's TLS commands work already.
+- The answer that carried a key: the worker asks again with the shared key or its token and the same certificate, and gets the **same** key.
+
+Nothing on the box restarts for a pairing. Containers keep running, and the server and the worker accept each other's key before, during and after it. Setting `CASHPILOT_UI_KEY` recreates the worker's container once, as every setting does; earners do not depend on that container.
+
+### 7.6 Port 8081 of the worker
+
+One listener serves both protocols and tells them apart by the first byte: a TLS record starts with `0x16`, and no HTTP method does.
+
+| State of the worker | Plain HTTP | TLS |
+|---|---|---|
+| No `CASHPILOT_UI_KEY` and never paired | every route, as in 4.0 | refused |
+| `CASHPILOT_UI_KEY` set, not paired yet | every route, as in 4.0 | pinned server: every route. No certificate: `GET /api/health` only |
+| Paired (`/data/.ui_pin` exists) | `GET /api/health` only; `426` for the rest | the same |
+
+- The health answer is open to everyone, as in 4.0. It says whether the worker is well and holds no key, address or name of an earner.
+- A client certificate that is not the pinned server's fails in the handshake.
+- The worker's bearer key is still checked on every route that needs it today.
+- An upgraded connection, such as a browser viewer, runs inside the same TLS session and follows the same checks.
+- `/data/.ui_pin` wins over the settings. A paired worker whose `CASHPILOT_UI_KEY` was taken out stays paired. A worker whose `CASHPILOT_UI_KEY` names **another** server deletes `.ui_pin` at the next start and waits for that server to pair it.
+- A paired worker whose identity files cannot be read serves only the health answer and sends nothing. Its log names the file.
+
+The container health check is `cashpilot-worker probe-health --port 8081`. It asks `GET /api/health` over plain HTTP on the container's own loopback address, which answers in every state of the table. It needs no TLS there, sends no key and reads no secret, so it works before pairing, after it and after a restart.
+
+## 8. Pairing an existing box
 
 ### 8.1 The upgrade
 
-What the user sees on the UI:
+1. The owner publishes the server's port `8443` and updates the worker to 4.1. Nothing changes yet: the worker reports on `8080` and shows as **Legacy (unpinned HTTP)**.
+2. The owner adds `CASHPILOT_UI_KEY` and `CASHPILOT_UI_FLEET_URL` from the Fleet page to the box and recreates the worker.
+3. The worker reports on `8443` with its certificate. The server keeps it as Legacy, records the endpoint id, and the row shows the short id next to **Pair**. The box keeps its key, its history and its commands while it waits.
+4. The owner compares the id with the one the worker prints in its log at start and presses **Pair**. The page asks for that comparison: somebody who read the worker's key on the LAN can present an id of their own, and can keep replacing the one on the page. The ids are shown in full where the owner compares them. That opens a window for that `client_id` **and that endpoint id only**. It closes when the pin is confirmed, or after 30 minutes on the server's clock. The request names the full id the owner saw, and the server stores exactly that one, never "the last one presented". So an id that changed in between is not approved.
+5. The next heartbeat starts the pairing of section 7.5. The row shows **Pinned**.
 
-- Every box row keeps its history and earnings, which are keyed on `client_id`. It shows a **Pair again** flag, and the box reads as offline until it is paired again. Its containers keep running and earning.
-- The owner pastes the new block (Fleet page, Add a box) on the updated box. The box's first attempt gets `409`. The UI records the endpoint id it presented, and the row shows "This box presented a key: `<short id>`" next to **Pair again**.
-- The owner compares the short id with the one the box shows (section 3.3), then presses **Pair again**. That opens a window for that `client_id` **and that endpoint id only**. It closes when that pin is confirmed (section 7.2, step 6), or after 30 minutes. The box's next attempt enrols and keeps its row, because `/data/.worker_id` keeps its `client_id`. Its old bearer key is discarded and a new one is issued.
-- Inside the window, the UI refuses any other endpoint id for that `client_id` with `409` and records it, so the row shows the conflict.
-- A new box needs no window. A new `client_id` enrols with the shared key, as it does today.
-
-What the user sees on the box:
-
-- An old worker gets `426` from the dashboard port. Its log says: "Your CashPilotClub UI needs this box paired again. Update this worker, then paste the new block from the Fleet page."
-- An updated worker with no `CASHPILOT_UI_KEY` sends nothing. It logs why once at start, and shows it on its status page and in `/api/health`:
-  "CASHPILOT_UI_KEY is not set, so this worker does not know which UI to trust and sends it nothing. Copy the block from the Fleet page, Add a box."
-- Desktop and Android show the same message on their status screen.
-
-The window guards the moment a row has no pin. Without it, anyone holding the shared key could claim an existing row before its real box re-enrols. The window names one endpoint id, so the holder of the shared key cannot use it either. Any other id is refused, and the approved id is useless to them without its private key.
+Only an owner who is signed in can press **Pair**. An API key cannot.
 
 ### 8.2 A box that lost its key
 
-A box that lost its `/data` or its key file makes a new identity.
+A paired box that got another identity key is refused with `409`. The server records the new id, and the row shows it next to **Pair**. After the owner approves it, the next heartbeat replaces the pin. The old pin stays in force until then. If the box lost `/data/.worker_key` too, it uses the shared key inside the window.
 
-- If it also lost `/data/.worker_id`, it enrols as a new box. The owner removes the old row.
-- If it kept its `client_id`, the UI refuses it with `409`. The UI records the endpoint id it presented, and the row shows "This box presented a new key: `<short id>`" next to **Pair again**.
-- The owner compares the short id with the one the box shows (section 3.3), then presses **Pair again**. That opens the window of section 8.1 for that endpoint id only. The box's next attempt enrols.
-- The box logs: "The UI refused this box's key, because it was paired with another one. On the Fleet page, press Pair again on `<name>`."
+A box that lost its whole `/data` has a new `client_id` and enrols as a new box. The owner removes the old row.
 
-### 8.3 A UI that lost its key
+The box logs: "The server does not accept this worker's key pair yet. On the Fleet page, compare the id `<short id>` and press Pair on this worker."
 
-A UI restored from its backup keeps its key, and nothing changes.
+### 8.3 A server that lost its key
 
-A UI rebuilt with no backup has a new id. Every box refuses it at the handshake, and each box logs: "The UI's key changed from `<old short id>` to `<new short id>`. If you rebuilt your UI, set `CASHPILOT_UI_KEY` to the new id on this box." The owner pairs every box again with the new block.
+A server restored from its backup keeps its key, and nothing changes.
+
+A server rebuilt with no backup has a new id. Every paired worker refuses it in the handshake and logs: "The server at `<host>` answered with another key than CASHPILOT_UI_KEY. If you rebuilt the server, set CASHPILOT_UI_KEY to the id on its Fleet page and recreate this worker." The owner pairs every box again.
 
 ### 8.4 Removing a box
 
-Removing a row deletes its pin. The UI rebuilds its trust at once, so the box's next handshake fails.
+Removing a worker deletes its row, its key and its pin in one transaction. Right after it, the server closes every open connection of that worker in both directions: the fleet connections it opened, and the commands and viewers the server opened to it. Its next request has a key nobody knows and gets `401`. No restart is needed.
 
 There is no key rotation apart from pairing again.
+
+### 8.5 Rolling back to 4.0
+
+Restore the `pre-4.1.0` backup on the server **and** on every paired worker. The worker's restore removes `.ui_pin`. After a new upgrade the worker is Legacy until its owner pairs it.
+
+When only one side went back, nobody has to edit a file or the database:
+
+| What happened | What the owner sees | The way out |
+|---|---|---|
+| Only the worker went back to 4.0 | The server answers `426`. The row says that this worker reports over plain HTTP again and is refused | Update the worker again, or press **Back to Legacy** |
+| Only the server's data went back, still 4.1 | The worker keeps reporting on `8443`. The row says that the worker is paired with this server, but the server does not know it. Commands fail until then | Press **Pair** |
+| Only the server went back to 4.0 | The worker's log says that it refused a plain HTTP command because it is paired, and names the command in the next column | `docker exec <your worker container> cashpilot unpair` |
+
+- A restore keeps the worker's key pair; only the pin goes. So a worker whose settings still hold `CASHPILOT_UI_KEY`, and whose server still has the pin, is paired again with its next heartbeat. To stay on Legacy, take that line out and press **Back to Legacy**.
+- **Back to Legacy** needs an owner who is signed in, and a confirmation. The confirmation says to use it only after a rollback the owner did themselves: somebody who copied the worker's key could cause the same message. It removes the pin and the approval, and closes the worker's open connections and streams.
+- `unpair` deletes `/data/.ui_pin`. The running worker notices within seconds, closes its open streams and accepts plain HTTP again. It needs no answer from the server. It needs a shell on the box, and whoever has that can already read every key there. A server that still has the pin pairs the worker again with its next answer: in that case use **Back to Legacy** there.
+
+### 8.6 Two workers with one identity
+
+An identity belongs to one worker. A copied `/data` folder breaks that. The server never lets the copy take the first worker's pin or its row.
+
+- **The copy has another `client_id`** (only the key files were copied, or `.worker_id` was deleted). Its enrolment is refused with `409` and makes no row. If it has a Legacy row of its own, it stays Legacy, and its id cannot be approved. The row says which worker owns the identity.
+- **The copy has everything**, `client_id` and worker key too. No secret tells the two apart. Each worker process therefore sends a random `run_id`, and the server stores which process holds the row and the address it came from.
+  - A new process from the **same** address and with the same worker URL is a restart, and is accepted at once.
+  - A new process from **another** address waits while the first one still counts as reporting: `409`, and nothing else happens. It is accepted once the first one was silent for 90 seconds. This is the normal case of a worker that restarted with a new address (Docker, DHCP): it recovers by itself within two or three heartbeats, keeps its key, its earners keep running, and nothing warns of a copy.
+  - Only when the first process reports **again** after the second one appeared is it a copy, and only then does the page warn. A copy is never accepted while the original runs. The 90 seconds also count from the server's start, so a copy cannot win the row by being first after a restart. If the last report lies in the future, because the server's clock was set back, only the time since the server's start counts.
+  - Two copies behind one address with the same worker URL look like a restart. The server finds out when the first process reports again after the second one: it gives the row back to the first and refuses the second by its `run_id`. In that minute the row can show the copy's containers.
+
+  The row says that a copy was refused, and from which address. The copy logs: "Another worker already uses this worker's identity. This /data folder looks like a copy. Give this worker an empty data folder, so it joins as a worker of its own."
 
 ## 9. Step 3: iroh
 
@@ -605,26 +688,39 @@ The Android lane must repeat the Go-server and Python-server cases from a device
 
 Each case must fail when its check is removed. Prove that once by breaking the check and watching the test go red.
 
-- Verifying by pin: accept a valid pinned chain. Refuse each of these:
-  - an unpinned identity
+- Verifying by pin, on `8443` and on `8081`: accept a valid pinned chain. Refuse each of these:
+  - an unpinned identity. On `8443` the handshake passes and the request is refused (section 7.2). On `8081` the handshake fails
   - a leaf signed by another key
   - a leaf with an Ed25519 or RSA key
   - a chain of one or three certificates, as the peer sent it
   - an identity certificate whose self-signature is broken
+  - a peer that does not hold the leaf's key
+  - TLS 1.2
   - an endpoint id of 63 or 65 characters, or one that is not hex
-- Enrolment:
-  - Refuse a second enrolment of a pinned `client_id` outside the window, and accept it inside the window.
-  - Inside the window, refuse every endpoint id but the approved one.
-  - Complete a retry with the same unconfirmed identity and its proof: the client certificate over TLS, or the matching remote id over iroh. Refuse it without the proof, and once the pin is confirmed.
-  - Close the re-pair window when its pin is confirmed.
-  - On the box, drop a cached `/data/.ui_identity.pem` whose key is not `CASHPILOT_UI_KEY`.
-  - Refuse an `identity_cert` whose CN is not its key.
-  - On a Desktop hub, accept the enrolment heartbeat without a client certificate on `8085`, and refuse it on `8086`.
-  - Refuse a reply whose `ui_identity_cert` is not `CASHPILOT_UI_KEY`.
-- The bearer: refuse box A's bearer on box B's certificate, and box A's certificate with box B's bearer. Refuse box A's leaf sent with box B's identity certificate.
+- The same checks in the client role: a worker refuses a server with another key and sends it nothing, and a server refuses a worker with another key and sends it nothing.
+- Every row of the two tables in section 7.3.
+- Pairing:
+  - An existing worker that presents an unapproved id stays Legacy and keeps working.
+  - Inside the window, refuse every endpoint id but the approved one. Refuse the approved one after the window closed.
+  - Lose the answer that confirmed the pin, and the answer that carried a key. The worker pairs in both cases, and gets the same key again in the second.
+  - Check `approved_until` when the pin is confirmed, not when the owner pressed the button. Close the window when the pin is confirmed.
+  - Keep the old pin in force while a new id waits.
+  - Refuse the shared key on `8080` and with another id for a new worker whose enrolment with an id is not finished.
+- Two workers with one identity: every case of section 8.6.
+- One side rolled back: every row of the table in section 8.5.
+- No way down:
+  - After the pin is confirmed, `8080` refuses the worker's key with `426` on every box route.
+  - A paired worker sends nothing to `8080` when `8443` is closed, and when `CASHPILOT_UI_KEY` was taken out.
+  - A new worker with `CASHPILOT_UI_KEY` sends its shared key only over the pinned connection.
+  - A paired worker answers plain HTTP, and TLS without the server's certificate, only on `GET /api/health`.
+- The bearer: refuse box A's bearer on box B's certificate, and box A's certificate with box B's bearer. Refuse box A's leaf sent with box B's identity certificate. On `8081`, refuse the pinned server without the worker's bearer.
+- Legacy: a 4.0 worker enrols, reports and takes commands without any of this.
 - Keys: a new identity key on a box that kept its TLS files gets a new leaf signed by it. A new leaf key stored without its chain gets both files made again.
-- Removal: a removed box's next handshake fails without a restart.
+- Removal: a removed box's open connections end at once in both directions, an upgraded one too, and its next request is refused, without a restart.
+- Upgrades: an upgraded connection over pinned TLS on `8081` carries frames in both directions. A test that stops at the `101` answer proves nothing: main answered `101` before it could carry a frame.
+- Health check: healthy before pairing, after pairing and after a restart. Unhealthy when the worker says `503` and when nothing listens.
 - Tickets: a server issues no session ticket.
+- Secrets: no worker key, shared key or token in a log line, an error text or a `Debug` output.
 - iroh:
   - Refuse an unpinned id at accept, except for the one enrolment request.
   - After 5 failures in a row, recycle the endpoint. Count a request that stalls on an open connection as a failure. Fewer failures, or one completed request in between, keep it.
