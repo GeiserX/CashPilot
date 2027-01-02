@@ -226,9 +226,9 @@ class Viewer:
         looked = time.monotonic()
         write = 'umask 077; printf %s "$1" >/data/desktops.json; chown 1000:0 /data/desktops.json'
         self.stack.inside(1, "sh", "-c", write, "-", saved)
-        opened, closed = self.count("open"), self.count("closed")
+        opened, closed, ready = self.count("open"), self.count("closed"), self.count("ready")
         docker("start", BROWSER)
-        if not wait(lambda: log(BROWSER).count("ready"), 10):
+        if not wait(lambda: self.count("ready") > ready, 10):
             raise Failed("the display did not start")
         code, text = self.ticket(self.visitor())
         step(f"{when}: nobody gets a ticket without the sign-in", code == 401, f"{code} {text[:300]}")
