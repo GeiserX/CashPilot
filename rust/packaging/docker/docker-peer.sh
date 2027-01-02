@@ -10,7 +10,7 @@ image=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a6
 name=cashpilot-peer-test fails=0
 
 cleanup() {
-    docker rm -f "$name" >/dev/null 2>&1 || true
+    docker rm -f "$name" "$name-first" >/dev/null 2>&1 || true
     for kind in bridge macvlan ipvlan; do docker network rm "$name-$kind" >/dev/null 2>&1 || true; done
 }
 trap cleanup EXIT
@@ -19,6 +19,8 @@ docker pull -q "$image" >/dev/null
 for kind in bridge macvlan ipvlan; do
     # Without a parent, a macvlan and an ipvlan get a dummy card: nothing reaches a real LAN.
     docker network create -d "$kind" "$name-$kind" >/dev/null
+    # The first address counts as the gateway and is refused for that, so it goes to another one.
+    docker run -d --name "$name-first" --network "$name-$kind" "$image" sleep 60 >/dev/null
     docker run -d --name "$name" --network "$name-$kind" "$image" sleep 60 >/dev/null
     address=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name")
     want=false
@@ -32,6 +34,6 @@ for kind in bridge macvlan ipvlan; do
         echo "FAIL  $kind: $said, wanted $want"
         fails=$((fails + 1))
     fi
-    docker rm -f "$name" >/dev/null
+    docker rm -f "$name" "$name-first" >/dev/null
 done
 exit "$fails"
