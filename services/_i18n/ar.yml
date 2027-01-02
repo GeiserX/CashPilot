@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "يمكنك التعدين إلى عنوان عام بالعملة التي تختارها دون إنشاء حساب."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock منصة DePIN (شبكة بنية تحتية مادية لامركزية) تتيح لك كسب العملات المشفرة بمشاركة اتصالك بالإنترنت. جزء من منظومة Web3 الأوسع. تتوفر صور حاويات Docker مجتمعية لكن لا توجد صورة رسمية. إضافة المتصفح هي الواجهة الأساسية.\n"
-  source: "10af70251bd4"
+  text: "Uprock منصة DePIN (شبكة بنية تحتية مادية لامركزية) تتيح لك كسب العملات المشفرة بمشاركة اتصالك بالإنترنت. جزء من منظومة Web3 الأوسع. تتوفر صور حاويات Docker مجتمعية لكن لا توجد صورة رسمية. يعمل كتطبيق على Windows وmacOS وLinux وAndroid وiOS، أو كبرنامج سطر الأوامر uprock من npm.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "مشاركة الإنترنت ضمن DePIN - دفع بالعملات المشفرة، إضافة المتصفح هي الأساس"
-  source: "8a2d46191a56"
+  text: "مشاركة الإنترنت ضمن DePIN - دفع بالعملات المشفرة، تطبيقات للحاسوب والهاتف"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "أرباح بالعملات المشفرة/الرموز. لا توجد صورة حاوية Docker رسمية — إضافة المتصفح هي العميل الأساسي."
-  source: "efc9c728dbb6"
+  text: "أرباح بالعملات المشفرة/الرموز. لا توجد صورة حاوية Docker رسمية. يعمل كتطبيق على Windows وmacOS وLinux وAndroid وiOS، أو كبرنامج سطر الأوامر uprock من npm."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "계정을 만들지 않고도 선택한 코인의 공개 주소로 채굴할 수 있습니다."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock은 인터넷 연결을 공유하여 암호화폐를 받는 DePIN(Decentralized Physical Infrastructure Network) 플랫폼입니다. 더 넓은 Web3 생태계의 일부입니다. 커뮤니티 Docker 이미지는 있지만 공식 이미지는 없습니다. 주요 인터페이스는 브라우저 확장 프로그램입니다.\n"
-  source: "10af70251bd4"
+  text: "Uprock은 인터넷 연결을 공유하여 암호화폐를 받는 DePIN(Decentralized Physical Infrastructure Network) 플랫폼입니다. 더 넓은 Web3 생태계의 일부입니다. 커뮤니티 Docker 이미지는 있지만 공식 이미지는 없습니다. Windows, macOS, Linux, Android, iOS 앱으로 실행되거나 npm의 uprock 명령줄 프로그램으로 실행됩니다.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "DePIN 인터넷 공유 - 암호화폐 지급, 주로 브라우저 확장 프로그램"
-  source: "8a2d46191a56"
+  text: "DePIN 인터넷 공유 - 암호화폐 지급, 데스크톱 및 휴대폰 앱"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "암호화폐/토큰 기반 수익입니다. 공식 Docker 이미지는 없으며 — 주요 클라이언트는 브라우저 확장 프로그램입니다."
-  source: "efc9c728dbb6"
+  text: "암호화폐/토큰 기반 수익입니다. 공식 Docker 이미지는 없습니다. Windows, macOS, Linux, Android, iOS 앱으로 실행되거나 npm의 uprock 명령줄 프로그램으로 실행됩니다."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

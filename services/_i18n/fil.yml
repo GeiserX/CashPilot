@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "Puwede kang mag-mine papunta sa isang public address sa coin na pipiliin mo nang hindi gumagawa ng account."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Ang Uprock ay isang DePIN (Decentralized Physical Infrastructure Network) platform na hinahayaan kang kumita ng cryptocurrency sa pag-share ng iyong internet connection. Bahagi ito ng mas malawak na Web3 ecosystem. May mga community Docker image pero walang opisyal na image. Browser extension ang pangunahing interface.\n"
-  source: "10af70251bd4"
+  text: "Ang Uprock ay isang DePIN (Decentralized Physical Infrastructure Network) platform na hinahayaan kang kumita ng cryptocurrency sa pag-share ng iyong internet connection. Bahagi ito ng mas malawak na Web3 ecosystem. May mga community Docker image pero walang opisyal na image. Tumatakbo ito bilang app sa Windows, macOS, Linux, Android at iOS, o bilang command line program na uprock mula sa npm.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "DePIN internet sharing - crypto payout, pangunahing browser extension"
-  source: "8a2d46191a56"
+  text: "DePIN internet sharing - crypto payout, mga app sa desktop at telepono"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "Kita na batay sa crypto/token. Walang opisyal na Docker image — browser extension ang pangunahing client."
-  source: "efc9c728dbb6"
+  text: "Kita na batay sa crypto/token. Walang opisyal na Docker image. Tumatakbo ito bilang app sa Windows, macOS, Linux, Android at iOS, o bilang command line program na uprock mula sa npm."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"
