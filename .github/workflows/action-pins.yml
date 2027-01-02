@@ -34,9 +34,10 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces its older run. Every other run has its own group.
+# A new push to a pull request replaces its older run. So does a second manual start on the same
+# branch. Every other run has its own group.
 concurrency:
-  group: action-pins-${{ github.event.pull_request.number || github.run_id }}
+  group: action-pins-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.ref) || github.run_id }}
   cancel-in-progress: true
 
 jobs:
