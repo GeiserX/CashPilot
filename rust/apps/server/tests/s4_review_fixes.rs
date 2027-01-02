@@ -3061,23 +3061,37 @@ async fn daily_fixture() -> LiveRates {
         let served = served.clone();
         async move {
             match uri.to_string().as_str() {
-                "/v2/rates?base=USD&quotes=EUR&from=2026-11-03&to=2026-11-30"
+                "/v2/rates?base=USD&quotes=EUR&from=2026-11-03&to=2026-11-30&providers=ECB"
                     if !served.swap(true, Ordering::SeqCst) =>
                 {
-                    Json(json!([{"date":"2026-11-03","base":"USD","quote":"EUR","rate":0.91}]))
-                        .into_response()
+                    Json(json!([
+                        {"date":"2026-11-03","base":"USD","quote":"EUR","rate":0.91},
+                        {"date":"2026-11-12","base":"USD","quote":"EUR","rate":0.91},
+                        {"date":"2026-11-21","base":"USD","quote":"EUR","rate":0.91},
+                        {"date":"2026-11-30","base":"USD","quote":"EUR","rate":0.91}
+                    ]))
+                    .into_response()
                 }
-                "/v2/rates?base=USD&quotes=EUR&from=2024-06-03&to=2024-06-30" => {
-                    Json(json!([{"date":"2024-06-01","base":"USD","quote":"EUR","rate":0.93}]))
-                        .into_response()
+                "/v2/rates?base=USD&quotes=EUR&from=2024-06-03&to=2024-06-30&providers=ECB" => {
+                    Json(json!([
+                        {"date":"2024-06-01","base":"USD","quote":"EUR","rate":0.93},
+                        {"date":"2024-06-10","base":"USD","quote":"EUR","rate":0.93},
+                        {"date":"2024-06-20","base":"USD","quote":"EUR","rate":0.93},
+                        {"date":"2024-06-28","base":"USD","quote":"EUR","rate":0.93}
+                    ]))
+                    .into_response()
                 }
-                "/v2/rates?base=USD&quotes=XYZ&from=2026-11-03&to=2026-11-30" => {
-                    Json(json!([{"date":"2026-11-03","base":"USD","quote":"XYZ","rate":0.83}]))
-                        .into_response()
+                "/v2/rates?base=USD&quotes=KWD&from=2026-11-03&to=2026-11-30&providers=ECB" => {
+                    Json(json!([])).into_response()
                 }
-                s if s.contains("quotes=ZZZ") || s.contains("quotes=JPY") => {
-                    StatusCode::UNPROCESSABLE_ENTITY.into_response()
-                }
+                "/v2/rates?base=USD&quotes=KWD&from=2026-11-03&to=2026-11-30" => Json(json!([
+                    {"date":"2026-11-03","base":"USD","quote":"KWD","rate":0.31},
+                    {"date":"2026-11-12","base":"USD","quote":"KWD","rate":0.31},
+                    {"date":"2026-11-21","base":"USD","quote":"KWD","rate":0.31},
+                    {"date":"2026-11-30","base":"USD","quote":"KWD","rate":0.31}
+                ]))
+                .into_response(),
+                s if s.contains("quotes=JPY") => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
                 _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
             }
         }
@@ -3108,7 +3122,16 @@ async fn s7d_provider_decides_currency_support() {
         &e.store,
         "INSERT INTO payouts(platform,amount,currency,fx_rate_usd,detected_at,confirmed) VALUES('honeygain',12,'USD',1,'2026-11-03 08:00:00',1)",
     );
-    for (unit, status) in [("JPY", 400), ("XYZ", 200)] {
+    // Provider returns 422 for JPY -> 400; non-ECB ISO fiat KWD falls back to blended -> 200;
+    // crypto/metals/SDR/unknown are rejected before the request -> 400.
+    for (unit, status) in [
+        ("JPY", 400),
+        ("KWD", 200),
+        ("BTC", 400),
+        ("XAU", 400),
+        ("XDR", 400),
+        ("ZZZ", 400),
+    ] {
         let r = send(
             &e.app,
             "GET",
@@ -3117,7 +3140,7 @@ async fn s7d_provider_decides_currency_support() {
             None,
         )
         .await;
-        assert_eq!(r.status, status, "{}", r.text);
+        assert_eq!(r.status, status, "{unit}: {}", r.text);
     }
 }
 

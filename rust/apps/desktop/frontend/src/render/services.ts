@@ -13,7 +13,7 @@
 // Pure: takes plain state, returns HTML.
 
 import type { AppState, Deployment, EarningsRecord, HealthScore, ProducerReport, Service, ServiceCopy, ServiceEarning } from "../wails";
-import { escapeHtml, formatBalance } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { escapeHtml, formatBalance, formatNativeBalance } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, t } from "./i18n.js";
 import { renderHealthBadge, renderLoopBadge, renderProducerBadge } from "./health.js";
 import { customImageBadge } from "./image.js";
@@ -80,18 +80,19 @@ export function balanceCell(
     return `<span title="${escapeHtml(error)}">&mdash;</span><div class="cell-sub cell-sub-warn">${ht("services.noReading")}</div>`;
   }
   if (item) {
-    const native = formatBalance(item.balance, item.currency, pool);
+    const native = formatNativeBalance(item.balance, item.currency, pool);
     // balanceDisplay of 0 on a convertible platform is a missing rate, not a
     // zero balance: fall back to the native figure and name its currency.
     if (item.convertible && item.balanceDisplay !== 0) {
       const sameUnit = item.currency.toUpperCase() === displayCurrency.toUpperCase();
-      return `${escapeHtml(formatBalance(item.balanceDisplay, displayCurrency))}${sameUnit ? "" : `<div class="cell-sub">${escapeHtml(native)}</div>`}`;
+      if (sameUnit) return escapeHtml(native);
+      return `${escapeHtml(formatBalance(item.balanceDisplay, displayCurrency))}<div class="cell-sub">${escapeHtml(native)}</div>`;
     }
     // A balance that is really zero is zero in any currency: no note.
     if (item.convertible && item.balance === 0) return escapeHtml(native);
     return `${escapeHtml(native)}<div class="cell-sub">${item.convertible ? ht("services.noRate") : ht("services.notConverted")}</div>`;
   }
-  if (record) return escapeHtml(formatBalance(record.balance, record.currency, pool));
+  if (record) return escapeHtml(formatNativeBalance(record.balance, record.currency, pool));
   return `<span class="muted">&mdash;</span>`;
 }
 
@@ -114,7 +115,7 @@ export function payoutCell(item: ServiceEarning | undefined): string {
     return `<span class="muted">&mdash;</span>`;
   }
   const pct = Math.max(0, Math.min(100, cashout.percent || 0));
-  const min = (cashout.minExclusive ? "> " : "") + formatBalance(cashout.minAmount, cashout.currency);
+  const min = (cashout.minExclusive ? "> " : "") + formatNativeBalance(cashout.minAmount, cashout.currency);
   return `
     <progress class="payout-progress${cashout.eligible ? " eligible" : ""}" max="100" value="${pct.toFixed(1)}" title="${ht("services.payoutTitle", { pct: pct.toFixed(0), min })}"></progress>
     <span class="payout-label">${cashout.eligible ? ht("services.ready") : `${pct.toFixed(0)}%`}</span>

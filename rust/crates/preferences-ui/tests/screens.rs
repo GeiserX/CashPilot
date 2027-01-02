@@ -179,27 +179,36 @@ fn compact_hosts_fall_back_to_the_same_app_labels() {
 fn payout_history_respects_currency_decimal_precision() {
     let data = json!({
         "confirmed": [
-            {"platform":"svc-jpy","amount":1500,"currency":"JPY","method":"Bank","detected_at":"2026-03-01 12:00:00"},
-            {"platform":"svc-kwd","amount":1.2,"currency":"KWD","method":"Bank","detected_at":"2026-03-01 12:00:00"},
-            {"platform":"svc-eur","amount":12.5,"currency":"EUR","method":"Bank","detected_at":"2026-03-01 12:00:00"}
+            {"platform":"svc-jpy-int","amount":1500,"currency":"JPY","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-jpy-half","amount":12.5,"currency":"JPY","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-jpy-2dec","amount":12.25,"currency":"JPY","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-jpy-round","amount":12.345,"currency":"JPY","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-jpy-tiny","amount":12.001,"currency":"JPY","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-kwd-pad","amount":1.2,"currency":"KWD","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-kwd-round","amount":1.2345,"currency":"KWD","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-eur-1005","amount":1.005,"currency":"EUR","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-eur-1125","amount":1.125,"currency":"EUR","method":"Bank","detected_at":"2026-03-01 12:00:00"},
+            {"platform":"svc-usd-2675","amount":2.675,"currency":"USD","method":"Bank","detected_at":"2026-03-01 12:00:00"}
         ],
         "probable": []
     });
     let html = render(&data, "es", true);
-    assert!(
-        html.contains("1500 JPY"),
-        "JPY should use 0 decimals: {html}"
-    );
+    for expected in [
+        "1500 JPY",
+        "12,5 JPY",
+        "12,25 JPY",
+        "12,35 JPY",
+        "12 JPY",
+        "1,200 KWD",
+        "1,235 KWD",
+        "1,01 EUR",
+        "1,13 EUR",
+        "2,68 USD",
+    ] {
+        assert!(html.contains(expected), "missing {expected} in {html}");
+    }
     assert!(
         !html.contains("1500,00 JPY"),
         "JPY must not pad .00: {html}"
-    );
-    assert!(
-        html.contains("1,200 KWD"),
-        "KWD should use 3 decimals: {html}"
-    );
-    assert!(
-        html.contains("12,50 EUR"),
-        "EUR should use 2 decimals: {html}"
     );
 }

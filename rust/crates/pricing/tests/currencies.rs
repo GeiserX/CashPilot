@@ -1,5 +1,6 @@
 use cashpilot_pricing::{
-    ISO4217_FIAT, MAX_CARRY_FORWARD_DAYS, fiat_decimals, is_iso4217_fiat, is_valid_quote_date,
+    ISO4217_FIAT, MAX_CARRY_FORWARD_DAYS, fiat_decimals, format_display_fiat, format_fiat_decimal,
+    format_native_fiat, is_iso4217_fiat, is_valid_quote_date, is_valid_quote_series,
 };
 
 #[test]
@@ -85,4 +86,95 @@ fn quote_date_validation_rejects_future_and_too_old_quotes() {
     assert!(!is_valid_quote_date(day + 1, day));
     assert!(!is_valid_quote_date(day - MAX_CARRY_FORWARD_DAYS - 1, day));
     assert!(!is_valid_quote_date(day - 152, day));
+}
+
+#[test]
+fn quote_series_checks_opening_internal_and_tail_gaps() {
+    let start = 20_446; // 2025-12-24
+    let end = 20_456; // 2026-01-03
+    // Real ECB 5-day Christmas/New Year gaps pass comfortably.
+    assert!(is_valid_quote_series(
+        [start, start + 5, start + 10],
+        start,
+        end
+    ));
+    // Exact MAX_CARRY_FORWARD_DAYS (10) internal and tail gaps pass.
+    assert!(is_valid_quote_series(
+        [
+            start - MAX_CARRY_FORWARD_DAYS,
+            start,
+            start + MAX_CARRY_FORWARD_DAYS
+        ],
+        start,
+        start + 2 * MAX_CARRY_FORWARD_DAYS
+    ));
+    // Empty series fails.
+    assert!(!is_valid_quote_series([], start, end));
+    // Opening quote after start fails.
+    assert!(!is_valid_quote_series([start + 1, end], start, end));
+    // Opening quote older than 10 days fails.
+    assert!(!is_valid_quote_series(
+        [start - MAX_CARRY_FORWARD_DAYS - 1, start, end],
+        start,
+        end
+    ));
+    // Internal gap > 10 days fails.
+    assert!(!is_valid_quote_series(
+        [start, start + MAX_CARRY_FORWARD_DAYS + 1],
+        start,
+        start + MAX_CARRY_FORWARD_DAYS + 1
+    ));
+    // Tail gap > 10 days between last quote and end fails.
+    assert!(!is_valid_quote_series(
+        [start],
+        start,
+        start + MAX_CARRY_FORWARD_DAYS + 1
+    ));
+    // Quote after end fails.
+    assert!(!is_valid_quote_series([start, end + 1], start, end));
+}
+
+#[test]
+fn fiat_decimal_formatting_uses_half_expand_and_preserves_native_digits() {
+    // Shared canonical native vector across pricing, payouts, preferences-ui, Web, and Desktop.
+    for (value, code, expected) in [
+        (1500.0, "JPY", "1500"),
+        (12.5, "JPY", "12.5"),
+        (12.25, "JPY", "12.25"),
+        (12.345, "JPY", "12.35"),
+        (12.001, "JPY", "12"),
+        (-0.001, "JPY", "0"),
+        (1.2, "KWD", "1.200"),
+        (1.2345, "KWD", "1.235"),
+        (1.005, "EUR", "1.01"),
+        (1.125, "EUR", "1.13"),
+        (2.675, "USD", "2.68"),
+        (99.995, "USD", "100.00"),
+    ] {
+        assert_eq!(
+            format_native_fiat(value, code),
+            expected,
+            "native {value} {code}"
+        );
+    }
+
+    // Converted display amounts use minor units with halfExpand rounding.
+    for (value, code, expected) in [
+        (12.5, "JPY", "13"),
+        (13.5, "JPY", "14"),
+        (-12.5, "JPY", "-13"),
+        (1500.45, "JPY", "1500"),
+        (1.2345, "KWD", "1.235"),
+        (1.005, "EUR", "1.01"),
+        (1.125, "EUR", "1.13"),
+        (2.675, "USD", "2.68"),
+    ] {
+        assert_eq!(
+            format_display_fiat(value, code),
+            expected,
+            "display {value} {code}"
+        );
+    }
+    assert_eq!(format_fiat_decimal(1e-5, 2, 2), "0.00");
+    assert_eq!(format_fiat_decimal(9.999, 0, 2), "10");
 }

@@ -84,7 +84,57 @@ export function fiatDecimals(currency: string): number {
 }
 
 /**
- * Format an amount in a currency, degrading gracefully for reward tokens.
+ * Plain decimal formatting using Intl.NumberFormat (`halfExpand` decimal
+ * rounding), matching Rust's `cashpilot_pricing::format_fiat_decimal`.
+ */
+function formatFiatDecimal(value: number, minDecimals: number, maxDecimals: number): string {
+  const amount = Number.isFinite(value) ? value : 0;
+  const maxD = Math.max(minDecimals, maxDecimals);
+  const text = new Intl.NumberFormat("en-US", {
+    useGrouping: false,
+    minimumFractionDigits: minDecimals,
+    maximumFractionDigits: maxD,
+  }).format(amount);
+  return text === "-0" || /^-0\.0+$/.test(text) ? text.slice(1) : text;
+}
+
+/**
+ * Plain ungrouped native fiat amount (no currency symbol): keeps at least the
+ * currency's ISO-4217 minor units and up to 2 real fractional digits so values
+ * like `12.5 JPY` never lose precision. Matches `payouts::Rates::format_amount`.
+ */
+export function formatNativeAmount(value: number, currency: string): string {
+  const minor = fiatDecimals(currency);
+  return formatFiatDecimal(value, minor, Math.max(minor, 2));
+}
+
+function formatMoney(value: number, currency: string, pool: boolean, native: boolean): string {
+  const code = (currency || "USD").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const amount = Number.isFinite(value) ? value : 0;
+  const precision = miningBalancePrecision(code);
+  if (precision !== undefined) {
+    const nativeText = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: precision }).format(amount);
+    return `${nativeText} ${code}`;
+  }
+  // A pool pays in a coin, never in fiat.
+  if (pool) return `${coinAmount(amount)} ${code}`;
+  const minor = fiatDecimals(code);
+  const maxDecimals = native ? Math.max(minor, 2) : minor;
+  try {
+    return new Intl.NumberFormat(intlLocale(), {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: minor,
+      maximumFractionDigits: maxDecimals,
+    }).format(amount);
+  } catch {
+    return `${formatFiatDecimal(amount, minor, maxDecimals)} ${code}`;
+  }
+}
+
+/**
+ * Format a converted display amount in a currency using its ISO-4217 minor
+ * units (`halfExpand` rounding), degrading gracefully for reward tokens.
  *
  * `code` is sanitised to A-Z0-9 because it is interpolated UNESCAPED into a
  * couple of innerHTML sinks (the topbar and the services-table balance cells);
@@ -94,26 +144,15 @@ export function fiatDecimals(currency: string): number {
  * MYST or GRASS — so those fall back to a plain "1234.00 CODE" string.
  */
 export function formatBalance(value: number, currency: string, pool = false): string {
-  const code = (currency || "USD").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  const amount = Number.isFinite(value) ? value : 0;
-  const precision = miningBalancePrecision(code);
-  if (precision !== undefined) {
-    const native = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: precision }).format(amount);
-    return `${native} ${code}`;
-  }
-  // A pool pays in a coin, never in fiat.
-  if (pool) return `${coinAmount(amount)} ${code}`;
-  const decimals = fiatDecimals(code);
-  try {
-    return new Intl.NumberFormat(intlLocale(), {
-      style: "currency",
-      currency: code,
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).format(amount);
-  } catch {
-    return `${amount.toFixed(decimals)} ${code}`;
-  }
+  return formatMoney(value, currency, pool, false);
+}
+
+/**
+ * Format a native balance in its own currency without dropping real fractional
+ * digits (max(minor units, real digits up to 2)), so `12.5 JPY` stays `¥12.5`.
+ */
+export function formatNativeBalance(value: number, currency: string, pool = false): string {
+  return formatMoney(value, currency, pool, true);
 }
 
 /**

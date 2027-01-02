@@ -3,7 +3,8 @@
 
 pub mod currencies;
 pub use currencies::{
-    ISO4217_FIAT, MAX_CARRY_FORWARD_DAYS, fiat_decimals, is_iso4217_fiat, is_valid_quote_date,
+    ISO4217_FIAT, MAX_CARRY_FORWARD_DAYS, fiat_decimals, format_display_fiat, format_fiat_decimal,
+    format_native_fiat, is_iso4217_fiat, is_valid_quote_date, is_valid_quote_series,
 };
 
 use std::collections::BTreeMap;

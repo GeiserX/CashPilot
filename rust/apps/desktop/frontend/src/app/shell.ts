@@ -8,7 +8,7 @@ import { ht, t } from "../render/i18n";
 import { notificationMessage } from "../render/reminders";
 import { releaseNoticeChange, renderReleaseNotice } from "../render/release_notice";
 import { runtimeState } from "../render/runtime_state";
-import { renderAddServiceButton, renderTopnav } from "../render/topbar";
+import { renderAddServiceButton, renderCurrencyOptions, renderTopnav } from "../render/topbar";
 import { totalText } from "../render/total";
 import type { AppState, NotificationItem, RuntimeStatus } from "../wails";
 import { loadAppState, navigate, render } from "./hooks";
@@ -90,28 +90,6 @@ export function officialLogoMark() {
       </g>
     </svg>
   `;
-}
-
-const POPULAR_CURRENCIES = [
-  "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY", "INR",
-  "BRL", "MXN", "PLN", "SEK", "NOK", "DKK", "CZK", "HUF", "RON",
-];
-
-function renderCurrencyOptions(currencies: string[], selected: string): string {
-  const available = new Set(currencies);
-  const popular = POPULAR_CURRENCIES.filter((code) => available.has(code));
-  const popularSet = new Set(popular);
-  const remaining = currencies.filter((code) => !popularSet.has(code)).sort();
-  const option = (code: string) =>
-    `<option value="${escapeHtml(code)}" ${code === selected ? "selected" : ""}>${escapeHtml(code)}</option>`;
-  const parts = popular.map(option);
-  if (parts.length > 0 && remaining.length > 0) {
-    parts.push('<option disabled>──────────</option>');
-  }
-  for (const code of remaining) {
-    parts.push(option(code));
-  }
-  return parts.join("");
 }
 
 export function topbar(active: View, current: AppState) {

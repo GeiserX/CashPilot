@@ -14,7 +14,7 @@ import { renderEarningsBars } from "../render/chart";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
 import { renderFenceStatusLine } from "../render/fence_status";
 import { renderAccountIDs, renderFleetSection } from "../render/fleet";
-import { escapeHtml, formatBalance } from "../render/format";
+import { escapeHtml, formatBalance, formatNativeBalance } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
@@ -511,9 +511,9 @@ function renderPointsSection(points: PointsBalance[], current: AppState) {
       </div>
       <div class="earnings-breakdown">
         ${points.map((item) => `
-          <div class="earning-chip points" title="${escapeHtml(formatBalance(item.balance, item.currency))}">
+          <div class="earning-chip points" title="${escapeHtml(formatNativeBalance(item.balance, item.currency))}">
             <span>${escapeHtml(item.name || item.platform)}</span>
-            <strong>${escapeHtml(formatBalance(item.balance, item.currency))}</strong>
+            <strong>${escapeHtml(formatNativeBalance(item.balance, item.currency))}</strong>
             <small>${escapeHtml(item.currency)}</small>
             ${lastKnown(item.platform)}
           </div>
@@ -660,7 +660,7 @@ function runServiceAction(slug: string, action: string) {
     void send(serviceArea(slug), () => CollectService(slug), (record) => {
       const message = record.errorKind === "transient"
         ? t("go.collectors.unmineable.readFailed", { provider: name })
-        : record.error || t("main.service.collected", {amount: formatBalance(record.balance, record.currency)});
+        : record.error || t("main.service.collected", {amount: formatNativeBalance(record.balance, record.currency)});
       setOutput(message);
       if (record.error) showErrorToast({ scope: name, error: message });
       else showInfoToast({ scope: name, message });

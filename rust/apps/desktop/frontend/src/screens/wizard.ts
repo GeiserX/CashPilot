@@ -16,7 +16,7 @@ import { cancelledText, type DeployAnswer, deployErrorText, type DeployFeedback,
 import { localDeployText } from "../render/custom";
 import { composeSelectionExport, deviceLinkText, deviceLinkValues, payoutLedger, renderPayoutFacts } from "../render/details";
 import { serviceFormFields } from "../render/fields";
-import { escapeHtml, formatBalance } from "../render/format";
+import { escapeHtml, formatNativeBalance } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { imageChoice } from "../render/image";
 import { instancesChoice } from "../render/instances";
@@ -848,7 +848,7 @@ function collectFromCard(slug: string) {
   void send(`[data-wizard-action="collect"][data-slug="${slug}"]`, () => CollectService(slug), async (record) => {
     if (newest() && counts()) {
       if (pool) showPoolBalance(pool, record.error ? null : { amount: record.balance, currency: record.currency });
-      sayOutput(slug, record.error || (pool ? t("main.wizard.poolUpdated") : t("main.service.collected", {amount: formatBalance(record.balance, record.currency)})));
+      sayOutput(slug, record.error || (pool ? t("main.wizard.poolUpdated") : t("main.service.collected", {amount: formatNativeBalance(record.balance, record.currency)})));
     }
     await loadAppState().catch((error) => sayFailed(slug, error));
     redrawWizardLinks(slug);

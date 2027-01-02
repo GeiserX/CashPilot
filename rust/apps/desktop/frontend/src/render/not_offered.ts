@@ -6,7 +6,7 @@
 // Pure: takes the state, returns values.
 
 import type { AppState, EarningsRecord, FenceStatus } from "../wails";
-import { formatBalance } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { formatNativeBalance } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { t } from "./i18n.js";
 import { reminderDate } from "./reminders.js";
 
@@ -45,5 +45,5 @@ export function lastKnownDate(record: Reading): string {
 /** The last good reading with its day, for a sentence; "" when there never was one. */
 export function lastKnownBalance(record: Reading): string {
   const date = lastKnownDate(record);
-  return date && `${formatBalance(record?.balance ?? 0, record?.currency || "")}, ${date}`;
+  return date && `${formatNativeBalance(record?.balance ?? 0, record?.currency || "")}, ${date}`;
 }

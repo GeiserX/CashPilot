@@ -12,7 +12,7 @@
 import { citationLink } from "./citation.js";
 import type { NotificationItem, ReminderItem, RemindersView, Service } from "../wails";
 import type { AttentionItem } from "./attention.js";
-import { escapeHtml, fiatDecimals } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { escapeHtml, formatNativeAmount } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { accountLink, type InUse, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, intlLocale, raw, t } from "./i18n.js";
 
@@ -123,7 +123,7 @@ function reminderRow(item: ReminderItem, service: Service | null, inUse: InUse):
   let what = escapeHtml(item.title);
   if (cash && item.balance != null) {
     const currency = item.currency || "USD";
-    what += `: ${escapeHtml(`${Number(item.balance).toFixed(fiatDecimals(currency))} ${currency}`)}`;
+    what += `: ${escapeHtml(`${formatNativeAmount(Number(item.balance), currency)} ${currency}`)}`;
   }
   const parts = [`<span class="mw-title">${what}</span>`];
   const when = reminderWhen(item);

@@ -71,8 +71,7 @@ impl Rates<'_> {
             return format!("{value:.2}");
         }
         if self.is_fiat(currency) {
-            let places = cashpilot_pricing::fiat_decimals(currency);
-            return format!("{value:.places$}");
+            return cashpilot_pricing::format_native_fiat(value, currency);
         }
         let places = if value == 0.0 {
             8

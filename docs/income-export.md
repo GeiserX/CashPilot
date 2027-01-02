@@ -57,12 +57,9 @@ A blank valuation means the rate was unavailable. The native amount is still pre
 
 If more than one source reads the same account, the CSV can count that income more than once.
 
-The USD rate comes from the later reading or from the payout record. When CashPilotClub backfills a reading's price, it uses CoinGecko's price at 00:00 UTC for that day. CashPilotClub uses the most recent ECB reference rate on or before the row's day to convert USD to your selected currency. This covers weekends, holidays and days when the ECB has yet to publish its rate. [Frankfurter daily rates](https://frankfurter.dev/v1/)
+The USD rate comes from the later reading or from the payout record. When CashPilotClub backfills a reading's price, it uses CoinGecko's price at 00:00 UTC for that day. To convert USD to your selected currency, CashPilotClub uses the most recent daily rate on or before the row's day from Frankfurter v2: ECB reference rates wherever the ECB covers the currency and date range, and Frankfurter's blended institutional rates for other circulating ISO-4217 fiat currencies. This covers weekends, holidays and days when a provider has yet to publish its rate. [Frankfurter daily rates](https://frankfurter.dev/)
 
-Frankfurter lists these currencies for the export. [Supported currencies](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR and ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD and ZAR.
+CashPilotClub supports all 155 circulating ISO-4217 fiat currencies offered by Frankfurter v2 (excluding crypto tokens, metals and IMF SDR). [Supported currencies](https://api.frankfurter.dev/v2/currencies)
 
 Choose USD if your currency is outside that list or Frankfurter is unavailable.
 

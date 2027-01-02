@@ -34,3 +34,42 @@ export function renderAddServiceButton(active: string): string {
   const here = active === "wizard";
   return `<button class="btn btn-primary btn-sm topbar-add${here ? " active" : ""}" data-view="wizard" aria-label="${ht("topbar.addService")}"${here ? ' aria-current="page"' : ""}><span aria-hidden="true">+</span><span class="topbar-add-label" aria-hidden="true"> ${ht("topbar.addService")}</span></button>`;
 }
+
+const POPULAR_CURRENCIES = [
+  "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY", "INR",
+  "BRL", "MXN", "PLN", "SEK", "NOK", "DKK", "CZK", "HUF", "RON",
+];
+
+/**
+ * Currency `<option>` elements for the top bar selector: popular currencies
+ * first, then a disabled divider, then the rest sorted alphabetically.
+ * If the saved currency is no longer offered (for example retired `BGN`),
+ * keep it visible as a selected, disabled option instead of silently showing USD.
+ */
+export function renderCurrencyOptions(currencies: string[], selected: string): string {
+  const selectedCode = (selected || "").trim().toUpperCase();
+  const available = new Set(currencies);
+  const parts: string[] = [];
+  const option = (code: string) =>
+    `<option value="${escapeHtml(code)}" ${code === selectedCode ? "selected" : ""}>${escapeHtml(code)}</option>`;
+
+  if (selectedCode && !available.has(selectedCode)) {
+    parts.push(`<option value="${escapeHtml(selectedCode)}" selected disabled>${escapeHtml(selectedCode)}</option>`);
+    if (currencies.length > 0) {
+      parts.push('<option disabled>──────────</option>');
+    }
+  }
+  const popular = POPULAR_CURRENCIES.filter((code) => available.has(code));
+  const popularSet = new Set(popular);
+  const remaining = currencies.filter((code) => !popularSet.has(code)).sort();
+  for (const code of popular) {
+    parts.push(option(code));
+  }
+  if (popular.length > 0 && remaining.length > 0) {
+    parts.push('<option disabled>──────────</option>');
+  }
+  for (const code of remaining) {
+    parts.push(option(code));
+  }
+  return parts.join("");
+}

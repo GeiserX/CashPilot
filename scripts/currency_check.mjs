@@ -29,7 +29,7 @@ const grab = name => {
   return rest.slice(0, end > 0 ? end : 2000);
 };
 // formatCurrency writes an unpriced coin through formatAmount, which needs isFiatCurrency.
-const fns = ['effectiveDisplayCurrency', 'formatCurrency', 'isFiatCurrency', 'formatAmount'].map(grab).join('\n');
+const fns = ['effectiveDisplayCurrency', 'serviceBalanceDisplayMode', 'formatCurrency', 'isFiatCurrency', 'formatAmount'].map(grab).join('\n');
 
 const cases = [
   ['USD payout, USD dashboard          ', 'USD', 'USD', {USD:1}, {}, false],
@@ -106,15 +106,21 @@ for (const [label, usd, disp, fiat, want] of wholeCases) {
   console.log(`${label} got=${got.padEnd(8)} expected=${want.padEnd(8)} ${ok?'ok':'MISMATCH'}`);
 }
 
-// ISO-4217 currency-specific decimals (JPY: 0, KWD: 3, EUR/USD: 2) and non-USD fiat conversion.
+// ISO-4217 currency-specific decimals (JPY: 0, KWD: 3, EUR/USD: 2), halfExpand
+// rounding, native precision preservation (12.5 JPY stays 12.5), and non-USD fiat conversion.
 const isoCases = [
   ['USD -> JPY (0 decimals)             ', 10, 'USD', 'JPY', {USD:1, JPY:150}, {USD:2, JPY:0}, money(1500, 'JPY', 0)],
+  ['USD -> JPY halfExpand (12.5 -> 13)  ', 1, 'USD', 'JPY', {USD:1, JPY:12.5}, {USD:2, JPY:0}, money(13, 'JPY', 0)],
+  ['USD -> JPY halfExpand (13.5 -> 14)  ', 1, 'USD', 'JPY', {USD:1, JPY:13.5}, {USD:2, JPY:0}, money(14, 'JPY', 0)],
   ['USD -> KWD (3 decimals)             ', 10, 'USD', 'KWD', {USD:1, KWD:0.31}, {USD:2, KWD:3}, money(3.1, 'KWD', 3)],
+  ['USD -> KWD halfExpand (1.2345)      ', 1, 'USD', 'KWD', {USD:1, KWD:1.2345}, {USD:2, KWD:3}, money(1.235, 'KWD', 3)],
   ['USD -> EUR (2 decimals)             ', 10, 'USD', 'EUR', {USD:1, EUR:0.9}, {USD:2, EUR:2}, money(9, 'EUR', 2)],
+  ['USD -> EUR halfExpand (1.125)       ', 1, 'USD', 'EUR', {USD:1, EUR:1.125}, {USD:2, EUR:2}, money(1.13, 'EUR', 2)],
   ['USD -> JPY without fiat_decimals    ', 10, 'USD', 'JPY', {USD:1, JPY:150}, undefined, money(1500, 'JPY', 0)],
   ['USD -> KWD without fiat_decimals    ', 10, 'USD', 'KWD', {USD:1, KWD:0.31}, undefined, money(3.1, 'KWD', 3)],
   ['EUR native -> USD dashboard         ', 80, 'EUR', 'USD', {USD:1, EUR:0.8}, {USD:2, EUR:2}, money(100, 'USD', 2)],
   ['JPY native -> USD dashboard         ', 1500, 'JPY', 'USD', {USD:1, JPY:150}, {USD:2, JPY:0}, money(10, 'USD', 2)],
+  ['JPY native -> JPY dashboard (12.5)  ', 12.5, 'JPY', 'JPY', {USD:1, JPY:150}, {USD:2, JPY:0}, new Intl.NumberFormat(undefined, {style:'currency', currency:'JPY', minimumFractionDigits:0, maximumFractionDigits:2}).format(12.5)],
 ];
 for (const [label, amt, native, disp, fiat, fiat_decimals, want] of isoCases) {
   const rates = fiat_decimals ? {fiat, fiat_decimals, crypto_usd: {}} : {fiat, crypto_usd: {}};
@@ -126,12 +132,20 @@ for (const [label, amt, native, disp, fiat, fiat_decimals, want] of isoCases) {
   console.log(`${label} got=${got.padEnd(12)} expected=${want.padEnd(12)} eff=${f.eff(native)} ${ok?'ok':'MISMATCH'}`);
 }
 
+// Shared canonical native vector across all four surfaces.
 const amountCases = [
-  ['formatAmount JPY (0 decimals)       ', 1500, 'JPY', '1500'],
-  ['formatAmount KWD (3 decimals)       ', 1.234, 'KWD', '1.234'],
-  ['formatAmount BHD (3 decimals)       ', 1.2, 'BHD', '1.200'],
-  ['formatAmount EUR (2 decimals)       ', 12.5, 'EUR', '12.50'],
-  ['formatAmount KRW (0 decimals)       ', 1000, 'KRW', '1000'],
+  ['formatAmount JPY 1500               ', 1500, 'JPY', '1500'],
+  ['formatAmount JPY 12.5 (keep .5)     ', 12.5, 'JPY', '12.5'],
+  ['formatAmount JPY 12.25              ', 12.25, 'JPY', '12.25'],
+  ['formatAmount JPY 12.345 (halfExpand)', 12.345, 'JPY', '12.35'],
+  ['formatAmount JPY 12.001 (trim .00)  ', 12.001, 'JPY', '12'],
+  ['formatAmount KWD 1.2                ', 1.2, 'KWD', '1.200'],
+  ['formatAmount KWD 1.2345 (halfExpand)', 1.2345, 'KWD', '1.235'],
+  ['formatAmount BHD 1.2                ', 1.2, 'BHD', '1.200'],
+  ['formatAmount EUR 1.005 (halfExpand) ', 1.005, 'EUR', '1.01'],
+  ['formatAmount EUR 1.125 (halfExpand) ', 1.125, 'EUR', '1.13'],
+  ['formatAmount USD 2.675 (halfExpand) ', 2.675, 'USD', '2.68'],
+  ['formatAmount KRW 1000               ', 1000, 'KRW', '1000'],
 ];
 for (const [label, amt, cur, want] of amountCases) {
   const fmtAmt = new Function('_displayCurrency','_exchangeRates',
@@ -140,6 +154,25 @@ for (const [label, amt, cur, want] of amountCases) {
   const ok = got === want;
   if (!ok) bad++;
   console.log(`${label} got=${got.padEnd(12)} expected=${want.padEnd(12)} ${ok?'ok':'MISMATCH'}`);
+}
+
+// Service balance cell mode compares currency codes, not formatted strings:
+// CHF with CHF display is priced ('same-currency', never 'no-price'),
+// and EUR with EUR display is 'same-currency' (never duplicated).
+const modeCases = [
+  ['CHF native, CHF display, priced     ', 'CHF', 'CHF', {USD:1, CHF:0.88}, {}, 'same-currency'],
+  ['EUR native, EUR display, priced     ', 'EUR', 'EUR', {USD:1, EUR:0.9}, {}, 'same-currency'],
+  ['EUR native, USD display, priced     ', 'EUR', 'USD', {USD:1, EUR:0.9}, {}, 'converted'],
+  ['MYST native, USD display, unpriced  ', 'MYST', 'USD', {USD:1}, {}, 'no-price'],
+  ['CHF native, USD display, unpriced   ', 'CHF', 'USD', {USD:1}, {}, 'no-price'],
+];
+for (const [label, native, disp, fiat, crypto, want] of modeCases) {
+  const modeFn = new Function('_displayCurrency','_exchangeRates',
+    `${fns}; return serviceBalanceDisplayMode;`)(disp, {fiat, crypto_usd: crypto});
+  const got = modeFn(native);
+  const ok = got === want;
+  if (!ok) bad++;
+  console.log(`${label} got=${got.padEnd(14)} expected=${want.padEnd(14)} ${ok?'ok':'MISMATCH'}`);
 }
 
 console.log(bad ? '\nRESULT: FAIL' : '\nRESULT: PASS');

@@ -155,14 +155,20 @@ fn day(timestamp: &Value) -> Option<String> {
 
 fn amount(value: &Value, currency: Option<&str>, locale: &str) -> Option<String> {
     let number = value.as_f64()?;
+    if let Some(code) = currency.filter(|code| cashpilot_pricing::is_iso4217_fiat(code)) {
+        let formatted = cashpilot_pricing::format_native_fiat(number, code);
+        let localized = if decimal(locale, 0.0, 1).contains(',') {
+            formatted.replace('.', ",")
+        } else {
+            formatted
+        };
+        return Some(localized);
+    }
     let digits = number
         .to_string()
         .split_once('.')
         .map_or(0, |(_, frac)| frac.len());
-    let min_digits = currency
-        .filter(|code| cashpilot_pricing::is_iso4217_fiat(code))
-        .map_or(2, cashpilot_pricing::fiat_decimals);
-    Some(decimal(locale, number, digits.max(min_digits)))
+    Some(decimal(locale, number, digits.max(2)))
 }
 
 fn row(item: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> {

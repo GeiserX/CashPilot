@@ -28,7 +28,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
-use cashpilot_pricing::{Rates, is_iso4217_fiat, is_valid_quote_date};
+use cashpilot_pricing::{Rates, is_iso4217_fiat, is_valid_quote_date, is_valid_quote_series};
 use cashpilot_scheduler::Outcome;
 use serde_json::Value;
 
@@ -294,8 +294,29 @@ impl LiveRates {
             cache.crypto_last_fetch = now;
         }
         if let Some(new_fiat) = fiat_res {
-            cache.fiat = new_fiat.rates;
-            cache.fiat_dates = new_fiat.dates;
+            let requested_num = day_number(requested_day);
+            cache.fiat.insert("USD".to_owned(), 1.0);
+            for (code, rate) in new_fiat.rates {
+                cache.fiat.insert(code, rate);
+            }
+            for (code, date) in new_fiat.dates {
+                cache.fiat_dates.insert(code, date);
+            }
+            let mut expired = Vec::new();
+            cache.fiat_dates.retain(|code, date_str| {
+                let keep = code != "USD"
+                    && parse_canonical_date(date_str)
+                        .is_some_and(|d| is_valid_quote_date(day_number(d), requested_num));
+                if !keep {
+                    expired.push(code.clone());
+                }
+                keep
+            });
+            for code in expired {
+                if code != "USD" {
+                    cache.fiat.remove(&code);
+                }
+            }
             cache.fiat_last_fetch = now;
         }
         cache.last_fetch = cache.crypto_last_fetch.min(cache.fiat_last_fetch);
@@ -453,15 +474,15 @@ async fn fetch_fiat(
             return None;
         }
         let quote = obj.get("quote").and_then(Value::as_str)?;
+        if !is_iso4217_fiat(quote) || quote == "USD" {
+            continue;
+        }
         let date_str = obj.get("date").and_then(Value::as_str)?;
+        let quote_day = parse_canonical_date(date_str)?;
         let rate = obj
             .get("rate")
             .and_then(Value::as_f64)
             .filter(|r| r.is_finite() && *r > 0.0)?;
-        let quote_day = parse_canonical_date(date_str)?;
-        if !is_iso4217_fiat(quote) || quote == "USD" {
-            continue;
-        }
         let quote_num = day_number(quote_day);
         if !is_valid_quote_date(quote_num, requested_num) {
             continue;
@@ -483,6 +504,77 @@ fn day_number(day: NaiveDate) -> i64 {
         .num_days()
 }
 
+enum DailyFetchOutcome {
+    Rates(BTreeMap<i64, f64>),
+    UnknownOrEmpty,
+    Uncovered,
+    Unavailable,
+}
+
+async fn fetch_daily_fiat_once(
+    client: &HttpClient,
+    url: &str,
+    currency: &str,
+    start: NaiveDate,
+    end: NaiveDate,
+) -> DailyFetchOutcome {
+    let Ok(response) = client
+        .clone()
+        .with_timeout(HTTP_TIMEOUT)
+        .get(url, &[], None, false)
+        .await
+    else {
+        return DailyFetchOutcome::Unavailable;
+    };
+    if matches!(response.status, 404 | 422) {
+        return DailyFetchOutcome::UnknownOrEmpty;
+    }
+    if response.status != 200 {
+        return DailyFetchOutcome::Unavailable;
+    }
+    let Ok(payload) = serde_json::from_slice::<Value>(&response.body) else {
+        return DailyFetchOutcome::Unavailable;
+    };
+    let Some(rows) = payload.as_array() else {
+        return DailyFetchOutcome::Unavailable;
+    };
+    if rows.is_empty() {
+        return DailyFetchOutcome::UnknownOrEmpty;
+    }
+    let mut output = BTreeMap::new();
+    for entry in rows {
+        let Some(obj) = entry.as_object() else {
+            return DailyFetchOutcome::Unavailable;
+        };
+        if obj.get("base").and_then(Value::as_str) != Some("USD")
+            || obj.get("quote").and_then(Value::as_str) != Some(currency)
+        {
+            return DailyFetchOutcome::Unavailable;
+        }
+        let Some(day_text) = obj.get("date").and_then(Value::as_str) else {
+            return DailyFetchOutcome::Unavailable;
+        };
+        let Some(day) = parse_canonical_date(day_text) else {
+            return DailyFetchOutcome::Unavailable;
+        };
+        if day > end {
+            return DailyFetchOutcome::Unavailable;
+        }
+        let Some(rate) = obj
+            .get("rate")
+            .and_then(Value::as_f64)
+            .filter(|r| r.is_finite() && *r > 0.0)
+        else {
+            return DailyFetchOutcome::Unavailable;
+        };
+        output.insert(day_number(day), rate);
+    }
+    if !is_valid_quote_series(output.keys().copied(), day_number(start), day_number(end)) {
+        return DailyFetchOutcome::Uncovered;
+    }
+    DailyFetchOutcome::Rates(output)
+}
+
 async fn fetch_daily_fiat_currency(
     client: &HttpClient,
     base: &str,
@@ -494,7 +586,13 @@ async fn fetch_daily_fiat_currency(
         return Err(DailyFiatError::Unavailable);
     }
     let currency = currency.trim().to_ascii_uppercase();
-    let url = if start == end {
+    if currency == "USD" {
+        return Ok([(day_number(start), 1.0)].into_iter().collect());
+    }
+    if !is_iso4217_fiat(&currency) {
+        return Err(DailyFiatError::UnknownFiat);
+    }
+    let base_url = if start == end {
         format!(
             "{}/v2/rates?base=USD&quotes={currency}&date={}",
             base.trim_end_matches('/'),
@@ -508,51 +606,19 @@ async fn fetch_daily_fiat_currency(
             end.format("%Y-%m-%d"),
         )
     };
-    let response = client
-        .clone()
-        .with_timeout(HTTP_TIMEOUT)
-        .get(&url, &[], None, false)
-        .await
-        .map_err(|_| DailyFiatError::Unavailable)?;
-    if matches!(response.status, 404 | 422) {
-        return Err(DailyFiatError::UnknownFiat);
+    let ecb_url = format!("{base_url}&providers=ECB");
+    match fetch_daily_fiat_once(client, &ecb_url, &currency, start, end).await {
+        DailyFetchOutcome::Rates(rates) => return Ok(rates),
+        DailyFetchOutcome::Unavailable => return Err(DailyFiatError::Unavailable),
+        DailyFetchOutcome::UnknownOrEmpty | DailyFetchOutcome::Uncovered => {}
     }
-    if response.status != 200 {
-        return Err(DailyFiatError::Unavailable);
-    }
-    let payload: Value =
-        serde_json::from_slice(&response.body).map_err(|_| DailyFiatError::Unavailable)?;
-    let rows = payload.as_array().ok_or(DailyFiatError::Unavailable)?;
-    let mut output = BTreeMap::new();
-    for entry in rows {
-        let obj = entry.as_object().ok_or(DailyFiatError::Unavailable)?;
-        if obj.get("base").and_then(Value::as_str) != Some("USD")
-            || obj.get("quote").and_then(Value::as_str) != Some(currency.as_str())
-        {
-            return Err(DailyFiatError::Unavailable);
+    match fetch_daily_fiat_once(client, &base_url, &currency, start, end).await {
+        DailyFetchOutcome::Rates(rates) => Ok(rates),
+        DailyFetchOutcome::UnknownOrEmpty => Err(DailyFiatError::UnknownFiat),
+        DailyFetchOutcome::Uncovered | DailyFetchOutcome::Unavailable => {
+            Err(DailyFiatError::Unavailable)
         }
-        let day_text = obj
-            .get("date")
-            .and_then(Value::as_str)
-            .ok_or(DailyFiatError::Unavailable)?;
-        let day = parse_canonical_date(day_text).ok_or(DailyFiatError::Unavailable)?;
-        if day > end {
-            return Err(DailyFiatError::Unavailable);
-        }
-        let rate = obj
-            .get("rate")
-            .and_then(Value::as_f64)
-            .filter(|r| r.is_finite() && *r > 0.0)
-            .ok_or(DailyFiatError::Unavailable)?;
-        output.insert(day_number(day), rate);
     }
-    let Some((&opening, _)) = output.first_key_value() else {
-        return Err(DailyFiatError::Unavailable);
-    };
-    if !is_valid_quote_date(opening, day_number(start)) {
-        return Err(DailyFiatError::Unavailable);
-    }
-    Ok(output)
 }
 
 /// Job 16: `exchange_rates` (`app/main.py:4071-4079`, `4150-4154`).

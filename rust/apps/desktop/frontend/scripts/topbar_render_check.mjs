@@ -14,7 +14,7 @@
 //
 //   node scripts/topbar_render_check.mjs      # against ./.harness-build
 
-import { renderAddServiceButton, renderTopnav } from "../.harness-build/render/topbar.js";
+import { renderAddServiceButton, renderCurrencyOptions, renderTopnav } from "../.harness-build/render/topbar.js";
 import { catalogRow } from "../.harness-build/render/catalog.js";
 
 let failures = 0;
@@ -80,6 +80,17 @@ check("a catalog row offers Sign up for a provider with an account", />Sign up</
 const noAccount = catalogRow({ ...honeygain, referral: { ...honeygain.referral, account: false } }, undefined, false);
 check("a provider with no account to sign up for gets Visit, not Sign up, on the same link",
   !/Sign up/.test(noAccount) && />Visit</.test(noAccount) && noAccount.includes('data-url="https://join.honeygain.com/X"'), noAccount);
+
+// A saved currency no longer in the offered list (e.g. retired BGN) stays visible as a
+// selected, disabled option instead of silently appearing as USD.
+const retired = renderCurrencyOptions(["USD", "EUR", "JPY", "KWD"], "BGN");
+check("retired saved currency appears first as selected and disabled",
+  retired.startsWith('<option value="BGN" selected disabled>BGN</option><option disabled>──────────</option>'), retired);
+check("retired saved currency does not mark USD selected",
+  !retired.includes('<option value="USD" selected>'), retired);
+const active = renderCurrencyOptions(["USD", "EUR", "KWD"], "KWD");
+check("an offered currency is selected and not disabled",
+  active.includes('<option value="KWD" selected>KWD</option>') && !active.includes('value="KWD" selected disabled'), active);
 
 if (failures) {
   console.error(`\n${failures} of ${checks} top bar checks failed.`);

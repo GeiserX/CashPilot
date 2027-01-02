@@ -337,7 +337,7 @@
   "api.new_device_id_already_runs": "its new device id already runs on {value}",
   "api.new_password_must_differ_current": "New password must differ from the current password",
   "api.no_confirmed_payout_id": "No confirmed payout with that id",
-  "api.no_daily_ecb_rate_date": "No daily ECB rate for {currency} in this date range. Export in USD or choose a supported currency.",
+  "api.no_daily_ecb_rate_date": "No daily exchange rate for {currency} in this date range. Export in USD or choose a supported currency.",
   "api.no_such_box": "No such box",
   "api.no_such_device_id": "No such device id",
   "api.no_such_proxy": "No such proxy",

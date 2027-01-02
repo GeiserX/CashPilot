@@ -7,7 +7,7 @@
 // Pure: takes a FleetView, returns an HTML string, touches no global.
 
 import type { AccountBalance, FleetDevice, FleetView } from "../wails";
-import { escapeHtml, formatBalance, localStamp, relativeTime } from "./format.js";  // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
+import { escapeHtml, formatBalance, formatNativeBalance, localStamp, relativeTime } from "./format.js";  // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, raw, t } from "./i18n.js";
 
 /**
@@ -92,7 +92,7 @@ export function renderAccountIDs(accounts?: AccountBalance[]): string {
     <p class="muted compact-copy">${ht("fleet.localIDsNote")}</p>
     <ul>${accounts.map((a) => `<li>
       ${escapeHtml(a.platform)} &middot; ${escapeHtml(a.day)} &middot;
-      ${escapeHtml(formatBalance(a.balance, a.currency, a.pool))}
+      ${escapeHtml(formatNativeBalance(a.balance, a.currency, a.pool))}
       <code dir="ltr">${escapeHtml(a.accountId)}</code>
     </li>`).join("")}</ul>
   </details>`;

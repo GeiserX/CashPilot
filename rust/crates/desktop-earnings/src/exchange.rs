@@ -6,7 +6,9 @@
 
 use crate::Clock;
 use cashpilot_desktop_app::BoxFuture;
-use cashpilot_pricing::{Rates as PricingRates, is_iso4217_fiat, is_valid_quote_date};
+use cashpilot_pricing::{
+    Rates as PricingRates, is_iso4217_fiat, is_valid_quote_date, is_valid_quote_series,
+};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -211,15 +213,43 @@ impl Exchange {
         self.cache.read().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Go `Refresh`: both fetches must succeed before the cache is replaced.
+    /// Go `Refresh`: both fetches must succeed before the cache is updated.
+    /// Valid fiat quotes merge into the existing map so a partial answer keeps
+    /// still-fresh currencies, dropping old entries only once their quote date
+    /// is more than `MAX_CARRY_FORWARD_DAYS` before today.
     pub async fn refresh(&self) -> Result<(), String> {
         let crypto = self.fetch_crypto().await?;
-        let (fiat, fiat_dates) = self.fetch_fiat().await?;
+        let (fiat, fiat_dates, today_day) = self.fetch_fiat().await?;
         let now = self.clock.now_unix();
         let mut c = self.cache.write().unwrap_or_else(|p| p.into_inner());
         c.crypto_usd = crypto;
-        c.fiat = fiat;
-        c.fiat_dates = fiat_dates;
+        c.fiat.insert("USD".to_owned(), 1.0);
+        for (code, rate) in fiat {
+            c.fiat.insert(code, rate);
+        }
+        for (code, date) in fiat_dates {
+            c.fiat_dates.insert(code, date);
+        }
+        let mut expired = Vec::new();
+        c.fiat_dates.retain(|code, date_str| {
+            let keep = code != "USD"
+                && chrono::NaiveDate::parse_from_str(date_str, "%Y-%m-%d")
+                    .ok()
+                    .filter(|d| d.to_string() == *date_str)
+                    .is_some_and(|d| {
+                        let day = d.and_time(chrono::NaiveTime::MIN).and_utc().timestamp() / 86_400;
+                        is_valid_quote_date(day, today_day)
+                    });
+            if !keep {
+                expired.push(code.clone());
+            }
+            keep
+        });
+        for code in expired {
+            if code != "USD" {
+                c.fiat.remove(&code);
+            }
+        }
         c.last_fetch = Some(now);
         Ok(())
     }
@@ -378,9 +408,12 @@ impl Exchange {
     }
 
     /// Fetch daily USD->`currency` rates from Frankfurter v2, keyed by UTC day since
-    /// 1970, for `start` through `end`. The opening rate may carry forward from up to
-    /// `MAX_CARRY_FORWARD_DAYS` before `start`, and is never accepted if dated after
-    /// the requested day. An answer with one wrong part is refused whole.
+    /// 1970, for `start` through `end`. Rejects non-ISO-4217 currencies before any
+    /// request. Tries ECB reference rates (`providers=ECB`) first, falling back to
+    /// Frankfurter's default blended rates only when ECB does not know the currency
+    /// or does not cover the range (never mixing providers within one export).
+    /// Enforces `MAX_CARRY_FORWARD_DAYS` on the opening carry-forward, every gap
+    /// between quotes, and the tail through `end`.
     pub async fn fetch_daily_fiat_rates(
         &self,
         currency: &str,
@@ -395,12 +428,15 @@ impl Exchange {
         if currency == "USD" {
             return Ok(BTreeMap::from([(start, 1.0)]));
         }
+        if !is_iso4217_fiat(&currency) {
+            return Err(UnknownFiat);
+        }
         let iso = |day: i64| {
             let at = chrono::DateTime::from_timestamp(day.checked_mul(86_400)?, 0)?;
             Some(at.format("%Y-%m-%d").to_string())
         };
         let (first, last) = iso(start).zip(iso(end)).ok_or(Unavailable)?;
-        let url = if start == end {
+        let base_url = if start == end {
             format!(
                 "{}/v2/rates?base=USD&quotes={currency}&date={first}",
                 self.frankfurter_url
@@ -411,40 +447,82 @@ impl Exchange {
                 self.frankfurter_url
             )
         };
-        let (status, body) = self.source.get(url).await.map_err(|_| Unavailable)?;
+        let ecb_url = format!("{base_url}&providers=ECB");
+        match self
+            .fetch_daily_fiat_once(ecb_url, &currency, start, end)
+            .await
+        {
+            DailyFetchOutcome::Rates(rates) => return Ok(rates),
+            DailyFetchOutcome::Unavailable => return Err(Unavailable),
+            DailyFetchOutcome::UnknownOrEmpty | DailyFetchOutcome::Uncovered => {}
+        }
+        match self
+            .fetch_daily_fiat_once(base_url, &currency, start, end)
+            .await
+        {
+            DailyFetchOutcome::Rates(rates) => Ok(rates),
+            DailyFetchOutcome::UnknownOrEmpty => Err(UnknownFiat),
+            DailyFetchOutcome::Uncovered | DailyFetchOutcome::Unavailable => Err(Unavailable),
+        }
+    }
+
+    async fn fetch_daily_fiat_once(
+        &self,
+        url: String,
+        currency: &str,
+        start: i64,
+        end: i64,
+    ) -> DailyFetchOutcome {
+        let Ok((status, body)) = self.source.get(url).await else {
+            return DailyFetchOutcome::Unavailable;
+        };
         match status {
             200 => {}
-            404 | 422 => return Err(UnknownFiat),
-            _ => return Err(Unavailable),
+            404 | 422 => return DailyFetchOutcome::UnknownOrEmpty,
+            _ => return DailyFetchOutcome::Unavailable,
         }
-        let answer: Value = serde_json::from_slice(&body).map_err(|_| Unavailable)?;
-        let rows = answer.as_array().ok_or(Unavailable)?;
+        let Ok(answer) = serde_json::from_slice::<Value>(&body) else {
+            return DailyFetchOutcome::Unavailable;
+        };
+        let Some(rows) = answer.as_array() else {
+            return DailyFetchOutcome::Unavailable;
+        };
+        if rows.is_empty() {
+            return DailyFetchOutcome::UnknownOrEmpty;
+        }
         let mut rates = BTreeMap::new();
         for entry in rows {
-            let obj = entry.as_object().ok_or(Unavailable)?;
+            let Some(obj) = entry.as_object() else {
+                return DailyFetchOutcome::Unavailable;
+            };
             if obj.get("base").and_then(Value::as_str) != Some("USD")
-                || obj.get("quote").and_then(Value::as_str) != Some(currency.as_str())
+                || obj.get("quote").and_then(Value::as_str) != Some(currency)
             {
-                return Err(Unavailable);
+                return DailyFetchOutcome::Unavailable;
             }
-            let text = obj.get("date").and_then(Value::as_str).ok_or(Unavailable)?;
-            let date =
-                chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| Unavailable)?;
+            let Some(text) = obj.get("date").and_then(Value::as_str) else {
+                return DailyFetchOutcome::Unavailable;
+            };
+            let Ok(date) = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d") else {
+                return DailyFetchOutcome::Unavailable;
+            };
             let day = date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp() / 86_400;
             if date.to_string() != *text || day > end {
-                return Err(Unavailable);
+                return DailyFetchOutcome::Unavailable;
             }
-            let rate = obj
+            let Some(rate) = obj
                 .get("rate")
                 .and_then(Value::as_f64)
                 .filter(|r| r.is_finite() && *r > 0.0)
-                .ok_or(Unavailable)?;
+            else {
+                return DailyFetchOutcome::Unavailable;
+            };
             rates.insert(day, rate);
         }
-        match rates.first_key_value() {
-            Some((&opening, _)) if is_valid_quote_date(opening, start) => Ok(rates),
-            _ => Err(Unavailable),
+        if !is_valid_quote_series(rates.keys().copied(), start, end) {
+            return DailyFetchOutcome::Uncovered;
         }
+        DailyFetchOutcome::Rates(rates)
     }
 
     async fn get_json(&self, url: String) -> Result<Value, String> {
@@ -493,12 +571,11 @@ impl Exchange {
 
     /// Fetch USD->fiat rates from Frankfurter v2 using an explicit UTC date
     /// (`/v2/rates?base=USD&date={YYYY-MM-DD}`). Only the 155 circulating ISO-4217
-    /// fiat currencies enter `fiat`; crypto, metals, non-ISO codes, future-dated
-    /// quotes, and quotes older than `MAX_CARRY_FORWARD_DAYS` are rejected. An
-    /// empty or all-rejected answer returns `Err` so the held rates stay.
+    /// fiat currencies enter `fiat`; non-ISO codes (crypto, metals, SDR) are skipped
+    /// before checking rate or date so a malformed non-fiat row never aborts refresh.
     async fn fetch_fiat(
         &self,
-    ) -> Result<(BTreeMap<String, f64>, BTreeMap<String, String>), String> {
+    ) -> Result<(BTreeMap<String, f64>, BTreeMap<String, String>, i64), String> {
         let today = chrono::DateTime::from_timestamp(self.clock.now_unix(), 0)
             .ok_or_else(|| "exchange: invalid clock timestamp".to_owned())?
             .date_naive();
@@ -529,6 +606,9 @@ impl Exchange {
             let Some(quote) = obj.get("quote").and_then(Value::as_str) else {
                 return Err("exchange: missing Frankfurter quote".to_owned());
             };
+            if !is_iso4217_fiat(quote) || quote == "USD" {
+                continue;
+            }
             let Some(date_str) = obj.get("date").and_then(Value::as_str) else {
                 return Err("exchange: missing Frankfurter date".to_owned());
             };
@@ -544,9 +624,6 @@ impl Exchange {
             else {
                 return Err("exchange: bad Frankfurter rate".to_owned());
             };
-            if !is_iso4217_fiat(quote) || quote == "USD" {
-                continue;
-            }
             let quote_day = date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp() / 86_400;
             if !is_valid_quote_date(quote_day, today_day) {
                 continue;
@@ -560,8 +637,15 @@ impl Exchange {
         if fiat.len() <= 1 {
             return Err("exchange: no valid Frankfurter fiat rates".to_owned());
         }
-        Ok((fiat, fiat_dates))
+        Ok((fiat, fiat_dates, today_day))
     }
+}
+
+enum DailyFetchOutcome {
+    Rates(BTreeMap<i64, f64>),
+    UnknownOrEmpty,
+    Uncovered,
+    Unavailable,
 }
 
 /// Go `IsPoints` as a free function.

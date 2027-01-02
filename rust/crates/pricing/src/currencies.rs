@@ -208,3 +208,134 @@ pub fn fiat_decimals(code: &str) -> usize {
 pub fn is_valid_quote_date(quote_day: i64, requested_day: i64) -> bool {
     quote_day <= requested_day && requested_day.saturating_sub(quote_day) <= MAX_CARRY_FORWARD_DAYS
 }
+
+/// True when a sorted sequence of quote days covers `[start, end]`:
+/// - non-empty and `start <= end`,
+/// - opening quote is on or before `start` and at most [`MAX_CARRY_FORWARD_DAYS`] before `start`,
+/// - every quote is on or before `end`,
+/// - no gap between consecutive quotes exceeds [`MAX_CARRY_FORWARD_DAYS`],
+/// - the final quote is at most [`MAX_CARRY_FORWARD_DAYS`] before `end`.
+pub fn is_valid_quote_series<I: IntoIterator<Item = i64>>(days: I, start: i64, end: i64) -> bool {
+    if start > end {
+        return false;
+    }
+    let mut iter = days.into_iter();
+    let Some(first) = iter.next() else {
+        return false;
+    };
+    if !is_valid_quote_date(first, start) || first > end {
+        return false;
+    }
+    let mut prev = first;
+    for day in iter {
+        if day < prev || day > end || day.saturating_sub(prev) > MAX_CARRY_FORWARD_DAYS {
+            return false;
+        }
+        prev = day;
+    }
+    end.saturating_sub(prev) <= MAX_CARRY_FORWARD_DAYS
+}
+
+fn decimal_digits(abs_val: f64) -> (String, String) {
+    let raw = abs_val.to_string();
+    if let Some((mantissa, exp_str)) = raw.split_once(['e', 'E']) {
+        let exp: isize = exp_str.parse().unwrap_or(0);
+        let (m_int, m_frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+        let digits = format!("{m_int}{m_frac}");
+        let point = m_int.len() as isize + exp;
+        if point <= 0 {
+            let zeros = "0".repeat((-point) as usize);
+            ("0".to_owned(), format!("{zeros}{digits}"))
+        } else if (point as usize) >= digits.len() {
+            let zeros = "0".repeat(point as usize - digits.len());
+            (format!("{digits}{zeros}"), String::new())
+        } else {
+            let p = point as usize;
+            (digits[..p].to_owned(), digits[p..].to_owned())
+        }
+    } else {
+        let (int_part, frac_part) = raw.split_once('.').unwrap_or((&raw, ""));
+        (int_part.to_owned(), frac_part.to_owned())
+    }
+}
+
+/// Format a fiat amount with decimal round-half-away-from-zero (`halfExpand`) on
+/// the shortest decimal representation — matching `Intl.NumberFormat` in JS.
+///
+/// Rounds at `max_decimals.max(min_decimals)`, then trims trailing fractional
+/// zeros down to `min_decimals` (dropping the decimal point if none remain).
+pub fn format_fiat_decimal(value: f64, min_decimals: usize, max_decimals: usize) -> String {
+    if !value.is_finite() {
+        return format!("{value:.min_decimals$}");
+    }
+    let max_d = max_decimals.max(min_decimals);
+    let negative = value.is_sign_negative() && value != 0.0;
+    let (int_part, frac_part) = decimal_digits(value.abs());
+
+    let mut kept_frac: Vec<u8> = frac_part.as_bytes().iter().copied().take(max_d).collect();
+    while kept_frac.len() < max_d {
+        kept_frac.push(b'0');
+    }
+    let round_up = frac_part
+        .as_bytes()
+        .get(max_d)
+        .is_some_and(|&digit| digit >= b'5');
+
+    let mut int_bytes = int_part.into_bytes();
+    if round_up {
+        let mut carry = true;
+        for b in kept_frac.iter_mut().rev() {
+            if carry {
+                if *b == b'9' {
+                    *b = b'0';
+                } else {
+                    *b += 1;
+                    carry = false;
+                }
+            }
+        }
+        for b in int_bytes.iter_mut().rev() {
+            if carry {
+                if *b == b'9' {
+                    *b = b'0';
+                } else {
+                    *b += 1;
+                    carry = false;
+                }
+            }
+        }
+        if carry {
+            int_bytes.insert(0, b'1');
+        }
+    }
+
+    while kept_frac.len() > min_decimals && kept_frac.last() == Some(&b'0') {
+        kept_frac.pop();
+    }
+    let all_zero = int_bytes.iter().all(|&b| b == b'0') && kept_frac.iter().all(|&b| b == b'0');
+
+    let mut out = String::with_capacity(int_bytes.len() + kept_frac.len() + 2);
+    if negative && !all_zero {
+        out.push('-');
+    }
+    out.push_str(std::str::from_utf8(&int_bytes).unwrap_or("0"));
+    if !kept_frac.is_empty() {
+        out.push('.');
+        out.push_str(std::str::from_utf8(&kept_frac).unwrap_or(""));
+    }
+    out
+}
+
+/// Format a native fiat balance or cash-out: keeps at least the currency's
+/// ISO-4217 minor units and up to 2 real fractional digits so values like
+/// `12.5 JPY` never lose precision.
+pub fn format_native_fiat(value: f64, currency: &str) -> String {
+    let minor = fiat_decimals(currency);
+    format_fiat_decimal(value, minor, minor.max(2))
+}
+
+/// Format a converted display fiat amount using the currency's ISO-4217 minor units.
+pub fn format_display_fiat(value: f64, currency: &str) -> String {
+    let minor = fiat_decimals(currency);
+    format_fiat_decimal(value, minor, minor)
+}

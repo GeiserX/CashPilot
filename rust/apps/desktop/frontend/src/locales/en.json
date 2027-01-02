@@ -2838,7 +2838,7 @@
   "go.app.incomeExport.endFuture": "The end date cannot be in the future (UTC).",
   "go.app.incomeExport.startAfterEnd": "The start date must be on or before the end date.",
   "go.app.incomeExport.currencyInvalid": "Currency must have three uppercase letters, such as USD.",
-  "go.app.incomeExport.unknownFiat": "No daily ECB rate for {currency} in this date range. Export in USD or choose a supported currency.",
+  "go.app.incomeExport.unknownFiat": "No daily exchange rate for {currency} in this date range. Export in USD or choose a supported currency.",
   "go.app.incomeExport.ratesFailed": "Could not get the daily exchange rates. Try again or export in USD.",
   "go.app.incomeExport.saveTitle": "Save income CSV",
   "go.app.incomeExport.filter": "CSV files ({patterns})",

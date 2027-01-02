@@ -1867,7 +1867,9 @@ async fn exchange_rates_fetches_coingecko_and_frankfurter_and_preserves_cache_se
     assert!((after.to_usd(92.0, "EUR").unwrap() - 100.0).abs() < 1e-9);
     assert!((after.to_usd(20.0, "MYST").unwrap() - 10.0).abs() < 1e-9);
 
-    // Partial CoinGecko update keeps omitted coins; Frankfurter replaces the fiat map.
+    // Partial CoinGecko update keeps omitted coins; partial Frankfurter v2 update
+    // merges into the existing fiat map and only drops an older currency once its
+    // quote date is more than MAX_CARRY_FORWARD_DAYS (10) before the requested day.
     let partial_cg = spawn_mock(Router::new().route(
         "/api/v3/simple/price",
         get(|| async { Json(json!({ "bitcoin": { "usd": 95000.0 } })) }),
@@ -1898,9 +1900,34 @@ async fn exchange_rates_fetches_coingecko_and_frankfurter_and_preserves_cache_se
     );
     assert_eq!(after2.fiat.get("USD"), Some(&1.0));
     assert_eq!(after2.fiat.get("EUR"), Some(&0.80));
+    assert_eq!(
+        after2.fiat.get("GBP"),
+        Some(&0.79),
+        "a partial Frankfurter v2 answer must keep still-fresh GBP instead of wiping it"
+    );
+
+    // Eleven days later (2025-12-28): a partial answer with only EUR drops GBP
+    // because its 2025-12-17 quote date is now 11 days old (> MAX_CARRY_FORWARD_DAYS).
+    let later_ff = spawn_mock(Router::new().route(
+        "/v2/rates",
+        get(|| async {
+            Json(json!([
+                {"date": "2025-12-28", "base": "USD", "quote": "EUR", "rate": 0.85}
+            ]))
+        }),
+    ))
+    .await;
+    let overrides3 = EndpointOverrides::new()
+        .with_base(OVERRIDE_CRYPTO_KEY, &partial_cg)
+        .with_base(OVERRIDE_FIAT_KEY, &later_ff);
+    rates
+        .refresh_at(&HttpClient::default(), &overrides3, t1 + 11.0 * 86_400.0)
+        .await;
+    let after3 = rates.cache_snapshot();
+    assert_eq!(after3.fiat.get("EUR"), Some(&0.85));
     assert!(
-        !after2.fiat.contains_key("GBP"),
-        "Frankfurter replaces the fiat map on HTTP 200 (app/exchange_rates.py:162-165)"
+        !after3.fiat.contains_key("GBP"),
+        "GBP quote older than MAX_CARRY_FORWARD_DAYS must be dropped on later refresh"
     );
 }
 
@@ -2478,7 +2505,7 @@ async fn s7c_exchange_rates_job_refreshes_quotes_without_export_cache() {
 async fn s7d_daily_fiat_rejects_malformed_rates_and_maps_404() {
     let mock = spawn_mock(Router::new().fallback(|uri: axum::http::Uri| async move {
         let query = uri.query().unwrap_or_default();
-        if query.contains("quotes=ZZZ") {
+        if query.contains("quotes=ARS") {
             return (axum::http::StatusCode::NOT_FOUND, Json(json!({}))).into_response();
         }
         let body = if query.contains("quotes=GBP") {
@@ -2514,7 +2541,7 @@ async fn s7d_daily_fiat_rejects_malformed_rates_and_maps_404() {
         );
     }
     assert_eq!(
-        rates.fetch_daily_fiat_on_demand("ZZZ", start, end).await,
+        rates.fetch_daily_fiat_on_demand("ARS", start, end).await,
         Err(cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError::UnknownFiat)
     );
 }
@@ -2541,13 +2568,15 @@ async fn frankfurter_v2_live_refresh_uses_explicit_date_filters_non_fiat_and_rej
                     let seen_q = Arc::clone(&seen_q);
                     async move {
                         *seen_q.lock().unwrap() = uri.query().map(str::to_owned);
+                        // Include malformed non-fiat rows (null/0 rate, bad date) to prove
+                        // non-ISO rows are skipped before checking rate or date.
                         Json(json!([
                             {"date":"2025-12-17","base":"USD","quote":"EUR","rate":0.92},
                             {"date":"2025-12-15","base":"USD","quote":"JPY","rate":155.0},
                             {"date":"2025-12-07","base":"USD","quote":"KWD","rate":0.31},
-                            {"date":"2025-12-17","base":"USD","quote":"BTC","rate":0.00001},
-                            {"date":"2025-12-17","base":"USD","quote":"ETH","rate":0.0003},
-                            {"date":"2025-12-17","base":"USD","quote":"XAU","rate":0.0004},
+                            {"date":"2025-12-17","base":"USD","quote":"BTC","rate":null},
+                            {"date":"2025-12-17","base":"USD","quote":"ETH","rate":0},
+                            {"date":"not-a-date","base":"USD","quote":"XAU","rate":null},
                             {"date":"2025-12-17","base":"USD","quote":"XAG","rate":0.03},
                             {"date":"2025-12-17","base":"USD","quote":"CMD","rate":1.0},
                             {"date":"2025-12-17","base":"USD","quote":"CNH","rate":7.2},
@@ -2620,41 +2649,101 @@ async fn frankfurter_v2_live_refresh_uses_explicit_date_filters_non_fiat_and_rej
 }
 
 #[tokio::test]
-async fn frankfurter_v2_daily_rates_maps_404_and_422_and_rejects_future_or_stale() {
+async fn frankfurter_v2_daily_rates_prefers_ecb_falls_back_cleanly_and_enforces_gaps() {
     use cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError::{Unavailable, UnknownFiat};
+    use std::sync::{Arc, Mutex};
+
+    let seen_urls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_ref = Arc::clone(&seen_urls);
     let mock = spawn_mock(Router::new().route(
         "/v2/rates",
-        get(|uri: axum::http::Uri| async move {
-            let q = uri.query().unwrap_or_default();
-            if q.contains("quotes=ZZZ") {
-                return (
-                    axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-                    Json(json!({"status":422,"message":"invalid currency: ZZZ"})),
-                )
+        get(move |uri: axum::http::Uri| {
+            let seen_ref = Arc::clone(&seen_ref);
+            async move {
+                let q = uri.query().unwrap_or_default().to_owned();
+                seen_ref.lock().unwrap().push(q.clone());
+                let is_ecb = q.contains("providers=ECB");
+
+                // EUR: served directly by ECB (never hits blended).
+                if q.contains("quotes=EUR") && is_ecb {
+                    return Json(json!([
+                        {"date":"2025-12-24","base":"USD","quote":"EUR","rate":0.90},
+                        {"date":"2025-12-29","base":"USD","quote":"EUR","rate":0.91},
+                        {"date":"2026-01-02","base":"USD","quote":"EUR","rate":0.92}
+                    ]))
                     .into_response();
+                }
+                // KWD: ECB returns empty 200 []; blended covers the range.
+                if q.contains("quotes=KWD") {
+                    if is_ecb {
+                        return Json(json!([])).into_response();
+                    }
+                    return Json(json!([
+                        {"date":"2025-12-31","base":"USD","quote":"KWD","rate":0.308}
+                    ]))
+                    .into_response();
+                }
+                // XPF: ECB fails coverage (stale 2025-12-20 > 10 days before Jan 1),
+                // so it falls back to blended which returns 2025-12-31 carry-forward.
+                if q.contains("quotes=XPF") {
+                    if is_ecb {
+                        return Json(json!([
+                            {"date":"2025-12-20","base":"USD","quote":"XPF","rate":100.0}
+                        ]))
+                        .into_response();
+                    }
+                    return Json(json!([
+                        {"date":"2025-12-31","base":"USD","quote":"XPF","rate":101.62}
+                    ]))
+                    .into_response();
+                }
+                // ARS: 422 on both ECB and blended -> UnknownFiat.
+                if q.contains("quotes=ARS") {
+                    return (
+                        axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(json!({"status":422,"message":"invalid currency: ARS"})),
+                    )
+                        .into_response();
+                }
+                // BIF: 404 on both -> UnknownFiat.
+                if q.contains("quotes=BIF") {
+                    return (axum::http::StatusCode::NOT_FOUND, Json(json!({}))).into_response();
+                }
+                // CLP: empty 200 [] on both ECB and blended -> UnknownFiat (400, not 502).
+                if q.contains("quotes=CLP") {
+                    return Json(json!([])).into_response();
+                }
+                // CHF: future quote -> Unavailable without fallback.
+                if q.contains("quotes=CHF") {
+                    return Json(json!([
+                        {"date":"2026-01-02","base":"USD","quote":"CHF","rate":0.88}
+                    ]))
+                    .into_response();
+                }
+                // AOA: quote too old (>10 days before start) -> Unavailable.
+                if q.contains("quotes=AOA") {
+                    return Json(json!([
+                        {"date":"2025-12-20","base":"USD","quote":"AOA","rate":918.0}
+                    ]))
+                    .into_response();
+                }
+                // CAD: internal 11-day gap (Dec 24 -> Jan 4) -> Unavailable.
+                if q.contains("quotes=CAD") {
+                    return Json(json!([
+                        {"date":"2025-12-24","base":"USD","quote":"CAD","rate":1.35},
+                        {"date":"2026-01-04","base":"USD","quote":"CAD","rate":1.36}
+                    ]))
+                    .into_response();
+                }
+                // AUD: tail 11-day gap (only Dec 24 for Dec 24..Jan 4) -> Unavailable.
+                if q.contains("quotes=AUD") {
+                    return Json(json!([
+                        {"date":"2025-12-24","base":"USD","quote":"AUD","rate":1.52}
+                    ]))
+                    .into_response();
+                }
+                (axum::http::StatusCode::BAD_REQUEST, Json(json!({}))).into_response()
             }
-            if q.contains("quotes=YYY") {
-                return (axum::http::StatusCode::NOT_FOUND, Json(json!({}))).into_response();
-            }
-            if q.contains("quotes=XPF") {
-                return Json(json!([
-                    {"date":"2025-12-31","base":"USD","quote":"XPF","rate":101.62}
-                ]))
-                .into_response();
-            }
-            if q.contains("quotes=FUT") {
-                return Json(json!([
-                    {"date":"2026-01-02","base":"USD","quote":"FUT","rate":1.23}
-                ]))
-                .into_response();
-            }
-            if q.contains("quotes=OLD") {
-                return Json(json!([
-                    {"date":"2025-12-20","base":"USD","quote":"OLD","rate":1.23}
-                ]))
-                .into_response();
-            }
-            (axum::http::StatusCode::BAD_REQUEST, Json(json!({}))).into_response()
         }),
     ))
     .await;
@@ -2663,29 +2752,97 @@ async fn frankfurter_v2_daily_rates_maps_404_and_422_and_rejects_future_or_stale
         HttpClient::default(),
         EndpointOverrides::new().with_base("exchange_rates_fiat", mock),
     );
-    let jan1 = NaiveDate::from_ymd_opt(2026, 1, 1)
-        .unwrap()
-        .signed_duration_since(NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
-        .num_days();
+    let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
+    let day = |y, m, d| {
+        NaiveDate::from_ymd_opt(y, m, d)
+            .unwrap()
+            .signed_duration_since(epoch)
+            .num_days()
+    };
+    let dec24 = day(2025, 12, 24);
+    let jan1 = day(2026, 1, 1);
+    let jan4 = day(2026, 1, 4);
 
+    // Non-ISO codes (crypto, metals, SDR, retired, invented) fail BEFORE any HTTP request.
+    for non_fiat in ["BTC", "ETH", "XAU", "XAG", "XDR", "CNH", "BGN", "ZZZ"] {
+        assert_eq!(
+            rates.fetch_daily_fiat_on_demand(non_fiat, jan1, jan1).await,
+            Err(UnknownFiat),
+            "{non_fiat} must fail before HTTP"
+        );
+    }
+    assert!(
+        seen_urls.lock().unwrap().is_empty(),
+        "non-ISO fiat must not trigger HTTP requests"
+    );
+
+    // EUR uses ECB directly (real 5-day Christmas gap passes, blended never called).
+    seen_urls.lock().unwrap().clear();
+    let eur = rates
+        .fetch_daily_fiat_on_demand("EUR", dec24, jan4)
+        .await
+        .unwrap();
+    assert_eq!(eur.get(&dec24), Some(&0.90));
     assert_eq!(
-        rates.fetch_daily_fiat_on_demand("ZZZ", jan1, jan1).await,
-        Err(UnknownFiat)
+        *seen_urls.lock().unwrap(),
+        vec!["base=USD&quotes=EUR&from=2025-12-24&to=2026-01-04&providers=ECB".to_owned()]
+    );
+
+    // KWD falls back from empty ECB to blended cleanly.
+    seen_urls.lock().unwrap().clear();
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("KWD", jan1, jan1).await,
+        Ok([(jan1 - 1, 0.308)].into_iter().collect())
     );
     assert_eq!(
-        rates.fetch_daily_fiat_on_demand("YYY", jan1, jan1).await,
-        Err(UnknownFiat)
+        *seen_urls.lock().unwrap(),
+        vec![
+            "base=USD&quotes=KWD&date=2026-01-01&providers=ECB".to_owned(),
+            "base=USD&quotes=KWD&date=2026-01-01".to_owned(),
+        ]
     );
+
+    // XPF: stale ECB quote (>10d) falls back to blended 2025-12-31 carry-forward.
+    seen_urls.lock().unwrap().clear();
     assert_eq!(
         rates.fetch_daily_fiat_on_demand("XPF", jan1, jan1).await,
         Ok([(jan1 - 1, 101.62)].into_iter().collect())
     );
     assert_eq!(
-        rates.fetch_daily_fiat_on_demand("FUT", jan1, jan1).await,
+        *seen_urls.lock().unwrap(),
+        vec![
+            "base=USD&quotes=XPF&date=2026-01-01&providers=ECB".to_owned(),
+            "base=USD&quotes=XPF&date=2026-01-01".to_owned(),
+        ]
+    );
+    // 422, 404, and empty 200 [] all map to UnknownFiat.
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("ARS", jan1, jan1).await,
+        Err(UnknownFiat)
+    );
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("BIF", jan1, jan1).await,
+        Err(UnknownFiat)
+    );
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("CLP", jan1, jan1).await,
+        Err(UnknownFiat)
+    );
+    // Future quote, >10-day opening carry-forward, >10-day internal gap, >10-day tail gap -> Unavailable.
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("CHF", jan1, jan1).await,
         Err(Unavailable)
     );
     assert_eq!(
-        rates.fetch_daily_fiat_on_demand("OLD", jan1, jan1).await,
+        rates.fetch_daily_fiat_on_demand("AOA", jan1, jan1).await,
+        Err(Unavailable)
+    );
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("CAD", dec24, jan4).await,
+        Err(Unavailable)
+    );
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("AUD", dec24, jan4).await,
         Err(Unavailable)
     );
 }

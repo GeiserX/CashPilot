@@ -16,8 +16,8 @@ export interface IncomeExportOptions {
 }
 
 /**
- * Available export currencies: USD first, followed by any supported ECB fiat
- * codes in alphabetical order.
+ * Available export currencies: USD first, followed by any supported ISO-4217
+ * fiat codes in alphabetical order.
  */
 export function incomeExportCurrencies(fiatCurrencies?: string[] | null): string[] {
   const seen = new Set<string>();

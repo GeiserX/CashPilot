@@ -3946,12 +3946,15 @@ const CP = (() => {
         ? t('app.row.custom_no_balance')
         : t('app.row.never_read');
       balanceHtml = `<span class="muted" title="${why}">&mdash;</span>${disconnectedLabel}`;
-    } else if (nativeLabel && formatCurrency(displayBalance, currency).includes(currency)) {
-      // No price for this unit, so the "converted" figure already IS the
-      // native one. Printing it twice read as two different numbers.
-      balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}<div class="cell-sub">${t('app.row.no_price')}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
     } else if (nativeLabel) {
-      balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}<div class="cell-sub">${escapeHtml(nativeLabel)}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
+      const mode = serviceBalanceDisplayMode(currency);
+      if (mode === 'no-price') {
+        balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}<div class="cell-sub">${t('app.row.no_price')}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
+      } else if (mode === 'same-currency') {
+        balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}${cashOutHtml}${ageLabel}${bonusLabel}${disconnectedLabel}`;
+      } else {
+        balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}<div class="cell-sub">${escapeHtml(nativeLabel)}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
+      }
     } else {
       balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}${cashOutHtml}${ageLabel}${bonusLabel}${disconnectedLabel}`;
     }
@@ -9823,6 +9826,20 @@ const CP = (() => {
     return 'USD';
   }
 
+  // Decide by currency code — never by inspecting formatted strings, where
+  // Intl prints "CHF 10.00" (containing "CHF") for a priced CHF balance and
+  // "€10.00" (omitting "EUR") for a priced EUR balance.
+  function serviceBalanceDisplayMode(nativeCurrency) {
+    nativeCurrency = nativeCurrency || 'USD';
+    const priced = nativeCurrency === 'USD'
+      || Boolean(_exchangeRates.crypto_usd && _exchangeRates.crypto_usd[nativeCurrency])
+      || Boolean(_exchangeRates.fiat && _exchangeRates.fiat[nativeCurrency]);
+    if (!priced) return 'no-price';
+    return effectiveDisplayCurrency(nativeCurrency) === nativeCurrency
+      ? 'same-currency'
+      : 'converted';
+  }
+
   // digits 'whole' drops the cents only when the shown amount has none: $5 is
   // "$5", and the same bound in euros at 0.86 is "€4.30", never "€4".
   function formatCurrency(val, nativeCurrency, digits) {
@@ -9877,22 +9894,33 @@ const CP = (() => {
 
     // 'whole' writes currency decimals and drops them only when the formatter's
     // own rounding leaves them zero: 1.005 is "1.01", 4.999 is "5".
+    // An unconverted native fiat figure keeps real digits up to 2 (so 12.5 JPY
+    // stays ¥12.5 on a JPY dashboard); converted figures use minor units only.
     const whole = digits === 'whole';
-    const fractionDigits = whole ? currencyDigits : (digits ?? currencyDigits);
+    const unconvertedNative = !whole && digits === undefined && nativeCurrency === currency;
+    const minFractionDigits = whole ? currencyDigits : (digits ?? currencyDigits);
+    const maxFractionDigits = unconvertedNative
+      ? Math.max(currencyDigits, 2)
+      : minFractionDigits;
     try {
       return new Intl.NumberFormat(undefined, {
         style: 'currency',
         currency,
-        minimumFractionDigits: fractionDigits,
-        maximumFractionDigits: fractionDigits,
+        minimumFractionDigits: minFractionDigits,
+        maximumFractionDigits: maxFractionDigits,
         ...(whole ? { trailingZeroDisplay: 'stripIfInteger' } : {}),
       }).format(displayAmount);
     } catch {
-      const text = displayAmount.toFixed(fractionDigits);
+      const plain = new Intl.NumberFormat('en-US', {
+        useGrouping: false,
+        minimumFractionDigits: minFractionDigits,
+        maximumFractionDigits: maxFractionDigits,
+      }).format(displayAmount);
+      const text = plain === '-0' || /^-0\.0+$/.test(plain) ? plain.slice(1) : plain;
       // Intl does not know this code: show it the same way as above.
       const safeCode = String(currency).replace(/[^A-Za-z0-9$._-]/g, '').slice(0, 32);
-      const stripped = whole && fractionDigits > 0
-        ? text.replace(new RegExp(`\\.0{${fractionDigits}}$`), '')
+      const stripped = whole && minFractionDigits > 0
+        ? text.replace(new RegExp(`\\.0{${minFractionDigits}}$`), '')
         : text;
       return stripped + ' ' + safeCode;
     }
@@ -9924,7 +9952,8 @@ const CP = (() => {
   }
 
   // A balance or payout in its own unit, without dropping a coin's small units.
-  // Fiat uses its ISO-4217 minor units (0 for JPY, 3 for KWD, 2 for EUR/USD).
+  // Fiat uses max(minor units, real fractional digits up to 2) with halfExpand
+  // decimal rounding, so 12.5 JPY stays "12.5" and 1.2345 KWD rounds to "1.235".
   // Anything else (BTC, XMR, a provider's token) shows at least eight decimals
   // (one satoshi), and more for a small amount so that eight significant digits
   // show, up to twelve (one piconero). Trailing zeros are trimmed back to two.
@@ -9934,12 +9963,18 @@ const CP = (() => {
     if (isFiatCurrency(currency)) {
       const code = String(currency || 'USD').trim().toUpperCase();
       const serverDecimals = _exchangeRates.fiat_decimals && _exchangeRates.fiat_decimals[code];
-      const decimals = typeof serverDecimals === 'number'
+      const minor = typeof serverDecimals === 'number'
         ? serverDecimals
         : (/^(?:BIF|CLP|DJF|GNF|ISK|JPY|KMF|KRW|PYG|RWF|UGX|VND|VUV|XAF|XOF|XPF)$/.test(code)
           ? 0
           : (/^(?:BHD|IQD|JOD|KWD|LYD|OMR|TND)$/.test(code) ? 3 : 2));
-      return amount.toFixed(decimals);
+      if (!Number.isFinite(amount)) return String(amount);
+      const text = new Intl.NumberFormat('en-US', {
+        useGrouping: false,
+        minimumFractionDigits: minor,
+        maximumFractionDigits: Math.max(minor, 2),
+      }).format(amount);
+      return text === '-0' || /^-0\.0+$/.test(text) ? text.slice(1) : text;
     }
     const places = Number.isFinite(amount) && amount !== 0
       ? Math.min(12, Math.max(8, 7 - Math.floor(Math.log10(Math.abs(amount)))))
