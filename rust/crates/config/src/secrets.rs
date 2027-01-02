@@ -799,16 +799,14 @@ mod tests {
                 })
             })
         };
-        assert_eq!(
-            warned(&[]),
-            [false, false],
-            "the start makes a missing file"
-        );
+        // The start makes a missing file.
+        assert!(warned(&[]) == [false, false]);
         for empty in ["", " \n"] {
             std::fs::write(fleet.join(".fleet_key"), empty).unwrap();
-            assert_eq!(warned(&[]), [true, true], "{empty:?}");
+            assert!(warned(&[]) == [true, true]);
             let set = [("CASHPILOT_API_KEY", "fixture-fleet")];
-            assert_eq!(warned(&set), [false, false], "the variable is the key");
+            // The variable is the key.
+            assert!(warned(&set) == [false, false]);
         }
         std::fs::remove_dir_all(&dir).ok();
     }
