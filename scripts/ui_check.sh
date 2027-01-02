@@ -85,6 +85,9 @@ esac
 
 # Keep the fresh install and its startup log private. Only the first-boot
 # check needs the single-use value, passed on stdin, never on the command line.
+# The log exists before the server starts: the loop below reads it at once,
+# and the server in the background may not have opened it yet.
+: >"$WORK/ui.log"
 CASHPILOT_DATA_DIR="$WORK/data" CASHPILOT_FLEET_DIR="$WORK/fleet" \
   CASHPILOT_FLEET_PORT=off CASHPILOT_UPDATE_CHECK=0 \
   python -m uvicorn app.main:app --host 127.0.0.1 --port 0 >"$WORK/ui.log" 2>&1 &
