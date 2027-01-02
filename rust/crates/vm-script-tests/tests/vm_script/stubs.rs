@@ -666,28 +666,6 @@ seen() { [ -e "$T/up" ] && echo UP || echo DOWN; cat "$CALLS"; cut -d' ' -f1,3- 
 "#].concat()
 }
 
-/// The guest's life under systemd with a link that refuses to go down while
-/// $T/stuck is there, and a note of how the link read when each QEMU started.
-pub fn stuck() -> String {
-    [LIFE, SYSTEMD, r#"
-export T; : >"$T/starts"; : >"$T/kicks"
-sed -i 's|^exec -a|echo "qemu tap=$(cat "$T/tap")" >>"$T/starts"; exec -a|' "$T/path/ip"
-cat >>"$T/stubs.sh" <<'STUB'
-DESKTOP=1; PASSWD_FILE=$T/passwd; units_refresh() { :; }; netwatch_ready() { :; }; net_conflict() { :; }; script_version() { :; }
-path_inputs() { echo A; }; status_path_json() { echo '{}'; }; path_json_ok() { [ "${1:0:1}" = "{" ]; }
-guest_path() { echo "eth0 192.168.1.1"; }; proof_if_due() { :; }
-eval "life_nsx() $(declare -f nsx | tail -n +2)"
-nsx() { case "$*" in "ip link set cpvm-tap down") [ ! -e "$T/stuck" ] || return 1 ;; esac; life_nsx "$@"; }
-eval "life_systemctl() $(declare -f systemctl | tail -n +2)"
-systemctl() { case "$*" in "start --no-block cashpilot-vm-guard.service") echo "kick tap=$(cat "$T/tap")" >>"$T/kicks" ;; esac; life_systemctl "$@"; }
-STUB
-source "$T/stubs.sh"
-echo "x:x:1:1::/:/bin/false" >"$T/passwd"; echo 3 >"$RUN_DIR/gen"; echo A >"$RUN_DIR/path.inputs"; echo up >"$T/tap"
-says() { jq -er '"\(.guard.state) | \(.guard.reason) | \(.tap)"' "$STATUS_DIR/status.json"; }
-cleanup() { for p in $(cat "$T/qemus" 2>/dev/null); do kill -9 "$p" 2>/dev/null || true; done; }
-"#].concat()
-}
-
 /// One pass that has proven the fence and raises the link, in a process of its
 /// own, with the real raise and the real cut. Server mode: the cut count is all
 /// that tells the pass of a cut. The tap is a file, and $T/seen has each change.

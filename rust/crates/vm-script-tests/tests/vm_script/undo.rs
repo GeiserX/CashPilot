@@ -453,19 +453,34 @@ fn undo_without_pgrep_keeps_the_fence_even_when_ledger_says_fw_never_started(
     // - live-guest: finds a running guest QEMU even with no qemu.pid -> fence stays
     // - no-guest: confirms no guest is running -> Undo finishes cleanly
     // - proc-unreadable: fails closed -> fence stays, with a message naming procps
-    let mut extra = "".to_string();
-    let mut after = "".to_string();
-    if case == "live-guest" {
-        extra = [STAND_IN_QEMU, "Q=$(stand_in)\n"].concat();
-        after = STAND_IN_GONE.to_string();
-    } else {
-        if case == "proc-unreadable" {
-            extra = "PROC_DIR=\"$T/no-proc\"\n".to_string();
-            after = r#"grep -q procps "$T/err" && echo "ERR_PROCPS=yes" || echo "ERR_PROCPS=no"
+    let (extra, after) = match case {
+        "live-guest" => ([STAND_IN_QEMU, "Q=$(stand_in)\n"].concat(), STAND_IN_GONE),
+        "proc-unreadable" => (
+            "PROC_DIR=\"$T/no-proc\"\n".to_string(),
+            r#"grep -q procps "$T/err" && echo "ERR_PROCPS=yes" || echo "ERR_PROCPS=no"
+"#,
+        ),
+        // As root every process named qemu-* counts as the guest, also the stand-in
+        // of a test that runs at the same time. So the scan sees only its own shell
+        // and the process that started this test.
+        "no-guest" => (
+            r#"
+eval "real$(declare -f _guest_proc_scan)"
+_guest_proc_scan() {
+  local PROC_DIR=$T/proc p
+  mkdir -p "$PROC_DIR"
+  for p in "$BASHPID" "$PPID"; do ln -sfn "/proc/$p" "$PROC_DIR/$p"; done
+  real_guest_proc_scan; local rc=$?
+  echo "scan=$rc" >>"$T/scans"
+  return "$rc"
+}
 "#
-            .to_string();
-        }
-    }
+            .to_string(),
+            r#"sort -u "$T/scans"
+"#,
+        ),
+        _ => unreachable!(),
+    };
     let r = undo(&[&*r#"
 mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
 touch "$WRAPPER" "$BIN"
@@ -475,10 +490,11 @@ DESKTOP=0
 # No pgrep: has() says so, and pgrep fails as a missing command does.
 has() { [ "$1" = firewall-cmd ] || [ "$1" = iptables-save ]; }; pgrep() { return 127; }
 host_rules_remove() { call host_rules_remove; }
-"#.replace("@STARTED@", if started { "true" } else { "false" }), &extra].concat()).after(&after).done();
+"#.replace("@STARTED@", if started { "true" } else { "false" }), &extra].concat()).after(after).done();
     let lines = &r.lines;
     if case == "no-guest" {
         assert!(lines.has("RC=0"), "{lines:?}");
+        assert_eq!(lines.tails("scan="), ["1"], "{lines:?}");
         assert_eq!(
             lines
                 .iter()
