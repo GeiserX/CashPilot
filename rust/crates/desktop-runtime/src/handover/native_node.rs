@@ -481,7 +481,12 @@ pub fn restored_mystnodes_identity(archive: &[u8]) -> Option<String> {
         if entry.kind != '0' {
             return None;
         }
-        let text = std::str::from_utf8(&entry.data).ok()?;
+        let text = match std::str::from_utf8(&entry.data) {
+            Ok(text) => text,
+            // No text, so no key: an archive or a file of the system.
+            Err(_) if !name.starts_with(KEY_PREFIX) && name != REMEMBERED => continue,
+            Err(_) => return None,
+        };
         if name == REMEMBERED {
             if selected.replace(remembered(text)?).is_some() {
                 return None;
