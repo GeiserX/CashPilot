@@ -428,7 +428,7 @@ async fn a_locked_sign_in_keeps_the_form_and_its_return_path() {
     };
     assert!(tag("username").contains(r#"value="owner1""#), "{page}");
     assert!(tag("password").contains("autofocus"), "{page}");
-    assert!(page.contains(r#"name="next""#), "{page}");
+    assert!(page.contains(r#"name="next" value="/fleet""#), "{page}");
     assert!(!page.contains(PHRASE), "{page}");
 
     let hostile = sign_in(&env, peer(0), "owner1", PHRASE, "//evil.example").await;

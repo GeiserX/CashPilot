@@ -3464,7 +3464,7 @@ async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request
             assert!(head.starts_with("HTTP/1.1 100"), "got: {head:?}");
 
             // Connected last, so that its own 10 s header limit does not end it first.
-            let fleet_idle = connect_idle_fleet_tls(fleet_port).await;
+            let mut fleet_idle = connect_idle_fleet_tls(fleet_port).await;
 
             let pid = child.id().to_string();
             assert!(
@@ -3489,12 +3489,24 @@ async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request
 
             if cut_off {
                 // Neither request ends. Both are cut at 8 s; one wait after the other is 12 s.
-                let heads = (
-                    response_head(&mut download).await,
-                    response_head(&mut upload).await,
-                );
-                let cut = draining.elapsed();
+                let dashboard = async {
+                    let heads = (
+                        response_head(&mut download).await,
+                        response_head(&mut upload).await,
+                    );
+                    (heads, draining.elapsed())
+                };
+                let fleet = async {
+                    // The end of the stream and a cut connection both mean closed.
+                    let read = fleet_idle.read(&mut [0u8; 1]).await;
+                    (matches!(read, Ok(0) | Err(_)), draining.elapsed())
+                };
+                let ((heads, cut), (fleet_closed, fleet_cut)) = tokio::join!(dashboard, fleet);
                 assert_eq!(heads, (String::new(), String::new()));
+                assert!(
+                    fleet_closed && fleet_cut < std::time::Duration::from_secs(8),
+                    "D4 MINOR 1: the fleet listener must stop while the dashboard drains, took {fleet_cut:?}"
+                );
                 assert!(
                     cut < std::time::Duration::from_secs(10),
                     "D4 MINOR 1: an idle fleet TLS client must not delay the end of the drain, took {cut:?}"

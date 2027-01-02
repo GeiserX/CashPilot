@@ -1587,11 +1587,12 @@ fn a_broken_external_key_file_stops_the_start_without_another_key() {
                 matches!(result, Err(FernetError::KeyFileUnreadable { .. })),
                 "{name}: {result:?}"
             );
-            assert_eq!(
-                data_key.exists(),
-                with_data_key,
-                "{name}: a key was written"
-            );
+            // Compared with `==`, so that a failure prints no key.
+            let kept = match fs::read_to_string(&data_key) {
+                Ok(text) => with_data_key && text == stored.as_base64(),
+                Err(_) => !with_data_key,
+            };
+            assert!(kept, "{name}: a key was written");
         }
     }
 }
