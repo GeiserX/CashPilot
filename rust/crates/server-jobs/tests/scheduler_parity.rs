@@ -2515,12 +2515,10 @@ async fn a_failed_exchange_rate_fetch_is_logged_once_per_change() {
         tokio::time::sleep(Duration::from_secs(60)).await;
     }))
     .await;
-    let port = TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    let refuses = format!("http://{port}");
+    // Taken but not listening, so no other test gets the port.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let refuses = format!("http://{}", closed.local_addr().unwrap());
 
     let rates = cashpilot_server_jobs::LiveRates::new();
     let normal = HttpClient::default();
