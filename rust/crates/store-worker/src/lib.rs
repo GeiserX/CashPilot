@@ -511,7 +511,9 @@ fn take_snapshots(data_dir: &Path, lock: &MigrateLock) -> Result<BackupOutcome, 
             || (older_worker_ran
                 && !seal_matches(data_dir, PRE_4_0_BACKUP_NAME, LIVE_SEAL_FILENAME)?)
     } else {
-        !path_exists(&backups.join(LIVE_SEAL_FILENAME))?
+        // A folder without its manifest, with the stamp still there, is a renewal that was cut off.
+        (restored && path_exists(&backups.join(PRE_4_0_BACKUP_NAME))?)
+            || !path_exists(&backups.join(LIVE_SEAL_FILENAME))?
     };
     if owed_4_0 {
         mark_snapshot_stale(data_dir, PRE_4_0_BACKUP_NAME, lock)?;
@@ -525,6 +527,11 @@ fn take_snapshots(data_dir: &Path, lock: &MigrateLock) -> Result<BackupOutcome, 
     // startup loads (.worker_key, .worker_id), so an unchanged retry reuses the snapshot
     // instead of archiving and duplicating it.
     write_seal(data_dir, LIVE_SEAL_4_1_FILENAME)?;
+    // Without a `pre-4.0.0` to renew, nothing else takes this stamp away, and each later start
+    // would take one more snapshot. What it asked for, a fresh `pre-4.1.0`, is there now.
+    if restored && !owed_4_0 {
+        fs::remove_file(backups.join(RESTORED_STAMP_FILENAME))?;
+    }
     Ok(backup)
 }
 

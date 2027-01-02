@@ -252,6 +252,38 @@ fn a_deleted_pre_4_0_snapshot_does_not_come_back_with_4_0_data() {
     assert_eq!(snapshot_key(data, PRE_4_1_BACKUP_NAME), "key-4.0");
 }
 
+/// A 4.0 image leaves its stamp, also when `pre-4.0.0` is deleted. One new snapshot is due for it,
+/// not one at each restart.
+#[test]
+fn a_restore_after_a_deleted_pre_4_0_snapshot_costs_one_new_snapshot() {
+    let dir = tempdir().unwrap();
+    let data = dir.path();
+    folder_4_0(data);
+    fs::remove_dir_all(snapshot(data, PRE_4_0_BACKUP_NAME)).unwrap();
+    start_4_1(data);
+    fs::write(data.join("backups/.restored"), "").unwrap();
+    assert!(matches!(start_4_1(data), BackupOutcome::Created { .. }));
+    assert!(!snapshot(data, PRE_4_0_BACKUP_NAME).exists());
+    assert_eq!(start_4_1(data), BackupOutcome::AlreadyExists);
+}
+
+/// A start that is cut off while it renews `pre-4.0.0` leaves that folder without a manifest.
+/// The next start makes it again, and the one after that owes nothing.
+#[test]
+fn a_renewal_of_pre_4_0_that_was_cut_off_is_made_again_once() {
+    let dir = tempdir().unwrap();
+    let data = dir.path();
+    folder_4_0(data);
+    start_4_1(data);
+    fs::write(data.join("backups/.restored"), "").unwrap();
+    let old = snapshot(data, PRE_4_0_BACKUP_NAME);
+    fs::remove_dir_all(&old).unwrap();
+    fs::create_dir(&old).unwrap();
+    assert!(matches!(start_4_1(data), BackupOutcome::Created { .. }));
+    assert_eq!(snapshot_key(data, PRE_4_0_BACKUP_NAME), "key-4.0");
+    assert_eq!(start_4_1(data), BackupOutcome::AlreadyExists);
+}
+
 /// The files of 4.1 stay out of a snapshot, so a restore cannot bring an old identity back.
 #[test]
 fn a_snapshot_never_holds_the_pin_or_the_identity() {
