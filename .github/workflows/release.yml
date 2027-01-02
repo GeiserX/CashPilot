@@ -335,6 +335,21 @@ jobs:
         with:
           driver: docker
 
+      # Docker Hub makes no public repository by itself, and the registry only says
+      # "unauthorized" for one that is missing.
+      - name: Every image has its public repository
+        id: repositories
+        if: steps.changes.outputs.ui == 'true' || steps.changes.outputs.worker == 'true'
+        run: |
+          set -euo pipefail
+          for repo in cashpilot-tunnel cashpilot-socket-proxy cashpilot-browser-chrome cashpilot-worker cashpilot; do
+            tags=$(.github/scripts/hub-repository.sh "drumsergio/$repo")
+            if [ "$tags" = missing ]; then
+              echo "::error::Docker Hub has no public repository drumsergio/$repo. Create it, then run this release again."
+              exit 1
+            fi
+          done
+
       - name: Get latest version tag
         id: version
         if: steps.changes.outputs.ui == 'true' || steps.changes.outputs.worker == 'true'
@@ -388,7 +403,7 @@ jobs:
               echo "::error::Expected v4.0.0 after $LATEST, got $NEW_TAG. Check the breaking marker and published images."
               exit 1
             fi
-            for repo in cashpilot-tunnel cashpilot-socket-proxy cashpilot-worker cashpilot; do
+            for repo in cashpilot-tunnel cashpilot-socket-proxy cashpilot-browser-chrome cashpilot-worker cashpilot; do
               tag="drumsergio/$repo:${NEW_TAG#v}"
               digest=$(.github/trivy/read-tag.sh "$tag" '{{.Manifest.Digest}}' digest)
               if [ -n "$digest" ]; then
@@ -539,7 +554,7 @@ jobs:
         id: recovery-images
         if: needs.build.result == 'skipped'
         run: |
-          for image in cashpilot cashpilot-worker cashpilot-tunnel cashpilot-socket-proxy; do
+          for image in cashpilot cashpilot-worker cashpilot-tunnel cashpilot-socket-proxy cashpilot-browser-chrome; do
             ref="drumsergio/$image:${TAG#v}"
             if ! digest=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}') ||
                 [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
