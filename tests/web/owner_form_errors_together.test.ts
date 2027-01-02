@@ -6,11 +6,11 @@
 // The server half is f4_m2b_register_rejects_wrong_setup_token in
 // rust/apps/server/tests/all_182_server_routes.rs.
 import { expect, test } from 'bun:test';
-import { lift, read, t } from './lib/web.ts';
+import { lift, read, scriptElements, t } from './lib/web.ts';
 
 const SHORT = 'Password must be at least 10 characters';
-const scripts = [...read('templates/onboarding.html').matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)]
-  .map(([, code]) => code).filter(code => code.includes('function handleRegister('));
+const scripts = scriptElements(read('templates/onboarding.html'))
+  .map(({ body }) => body).filter(code => code.includes('function handleRegister('));
 
 async function submit(setup_token: string, status: number) {
   expect(scripts).toHaveLength(1);
@@ -55,4 +55,11 @@ test('a short password with no token says both without a request', async () => {
   expect(requests).toEqual([]);
   expect(error).toContain(SHORT);
   expect(error).toContain('The setup token is required.');
+});
+
+test('the script finder reads the tag in any case, as a browser does', () => {
+  expect(scriptElements('<SCRIPT type="module">a()</SCRIPT ><scripts>no</scripts>\n<script>b()</script>')).toEqual([
+    { tag: '<SCRIPT type="module">', body: 'a()' },
+    { tag: '<script>', body: 'b()' },
+  ]);
 });

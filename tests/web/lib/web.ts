@@ -28,6 +28,29 @@ export function cut(src: string, start: string, end: string): string {
   return src.slice(from, to);
 }
 
+/**
+ * Each script element of a page: its start tag and its body. A browser reads the tag
+ * name in any case and ends the body at the first `</script`, so this does the same,
+ * by position and without a regular expression for the tag.
+ */
+export function scriptElements(html: string): { tag: string; body: string }[] {
+  const lower = html.toLowerCase();
+  const found: { tag: string; body: string }[] = [];
+  let at = 0;
+  for (;;) {
+    const start = lower.indexOf('<script', at);
+    if (start < 0) return found;
+    at = start + '<script'.length;
+    if (!' \t\n\r\f/>'.includes(lower[at] ?? '')) continue; // another tag, such as <scripts>
+    const open = lower.indexOf('>', at);
+    if (open < 0) return found;
+    const close = lower.indexOf('</script', open);
+    found.push({ tag: html.slice(start, open + 1), body: html.slice(open + 1, close < 0 ? html.length : close) });
+    if (close < 0) return found;
+    at = close;
+  }
+}
+
 /** One function of an indented script, by name. */
 export function functionSource(src: string, name: string): string {
   const head = ['  function ', '  async function '].map(kind => `${kind}${name}(`).find(line => src.includes(`\n${line}`));
