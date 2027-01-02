@@ -561,6 +561,15 @@ fn approval_ran_out(server: &Server, id: i64) {
     );
 }
 
+/// The enrolment of this worker is older than the 24 hours it may take.
+fn enrolment_ran_out(server: &Server, id: i64) {
+    approval_ran_out(server, id);
+    server.sql(
+        "UPDATE workers SET key_issued_at = datetime('now', '-25 hours') WHERE id = ?1",
+        [id],
+    );
+}
+
 /// An enrolment over the fleet port whose answer was lost. After that, the owner approved
 /// another key pair, and that approval ran out unused.
 async fn stuck_enrolment(server: &Server, worker: &Worker, bearer: &str) -> (Value, i64) {
@@ -588,6 +597,7 @@ async fn an_unfinished_enrolment_stays_bound_after_its_approval_ran_out() {
     let server = Server::new().await;
     let mut worker = Worker::new("n");
     let (key, id) = stuck_enrolment(&server, &worker, SHARED).await;
+    enrolment_ran_out(&server, id);
     let own = key.as_str().unwrap();
     for (port, bearer) in [
         (Port::Plain, SHARED),
@@ -629,14 +639,14 @@ async fn an_unfinished_enrolment_stays_bound_after_its_approval_ran_out() {
 }
 
 #[tokio::test]
-async fn back_to_legacy_frees_an_enrolment_whose_24_hours_ran_out() {
+async fn back_to_legacy_ends_the_binding_of_an_old_enrolment_and_removal_frees_it() {
     let server = Server::new().await;
     let worker = Worker::new("n");
     let port = Port::Fleet(Some(&worker.id));
     let (status, reply) = server.beat(port, SHARED, &worker).await;
     assert_eq!(status, 200, "{}", names(&reply));
     let id = reply["worker_id"].as_i64().unwrap();
-    approval_ran_out(&server, id);
+    enrolment_ran_out(&server, id);
     // Its fleet port is closed now, so it never shows its id again.
     server
         .refused(Port::Plain, SHARED, &worker, 426, "pinned_only")
@@ -645,13 +655,16 @@ async fn back_to_legacy_frees_an_enrolment_whose_24_hours_ran_out() {
     let path = format!("/api/workers/{id}/unpair");
     let (status, _) = server.owner(Method::POST, &path, Value::Null).await;
     assert_eq!(status, 200);
+    // Now the rule of 4.0 holds: after 24 hours nobody gets this key, also not over plain HTTP.
+    let (status, late) = server.beat(Port::Plain, SHARED, &worker).await;
+    assert_eq!((status, late.get("worker_key")), (401, None));
+    // The owner removes the row, and the worker joins as a new one.
+    let path = format!("/api/workers/{id}");
+    let (status, _) = server.owner(Method::DELETE, &path, Value::Null).await;
+    assert_eq!(status, 200);
     let (status, again) = server.beat(Port::Plain, SHARED, &worker).await;
-    assert_eq!(
-        (status, again["worker_key"] == reply["worker_key"]),
-        (200, true),
-        "{}",
-        names(&again)
-    );
+    assert_eq!(status, 200, "{}", names(&again));
+    assert!(again["worker_key"].is_string() && again["worker_key"] != reply["worker_key"]);
 }
 
 /// A one-time token, ready to use.
