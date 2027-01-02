@@ -93,6 +93,18 @@ pub trait KeychainBackend {
     /// Whether an error other than `NotFound` must refuse regeneration
     /// (true on macOS and Windows, matching Go `refuseKeyRegen`).
     fn is_always_present(&self) -> bool;
+
+    /// Check access before a full erase. The live Linux backend checks lock metadata
+    /// without unlocking, prompting or reading any secret.
+    fn check_for_cleanup(&self) -> Result<(), KeychainError> {
+        for account in ALL_KEYCHAIN_ACCOUNTS {
+            match self.get(KEYRING_SERVICE, account) {
+                Ok(_) | Err(KeychainError::NotFound) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Decode a raw string read from macOS `/usr/bin/security find-generic-password -wa`
@@ -1237,6 +1249,11 @@ impl KeychainBackend for OsKeychain {
     fn is_always_present(&self) -> bool {
         cfg!(any(target_os = "macos", target_os = "windows"))
     }
+
+    #[cfg(target_os = "linux")]
+    fn check_for_cleanup(&self) -> Result<(), KeychainError> {
+        os_impl::check_for_cleanup()
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -1422,6 +1439,51 @@ mod os_impl {
             .build()
             .map_err(|e| KeychainError::Unavailable(format!("tokio runtime: {e}")))?;
         rt.block_on(fut)
+    }
+
+    pub fn check_for_cleanup() -> Result<(), KeychainError> {
+        use secret_service::Error;
+
+        let denied = |e: Error| KeychainError::LockedOrDenied(e.to_string());
+        run_rt(async {
+            // Only a missing bus, service or collection permits file-only cleanup.
+            // A failed lock check or a denied search must leave the folder usable.
+            let ss = SecretService::connect(EncryptionType::Dh)
+                .await
+                .map_err(|e| {
+                    if matches!(&e, Error::Unavailable)
+                        || matches!(&e, Error::Zbus(zbus::Error::MethodError(name, ..))
+                        if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown")
+                    {
+                        KeychainError::Unavailable(e.to_string())
+                    } else {
+                        denied(e)
+                    }
+                })?;
+            let collections = ss.get_all_collections().await.map_err(denied)?;
+            let login = collections
+                .into_iter()
+                .find(|c| c.collection_path.as_str() == LINUX_LOGIN_COLLECTION_PATH);
+            let collection = match login {
+                Some(login) => login,
+                None => ss.get_default_collection().await.map_err(|e| match e {
+                    Error::NoResult => KeychainError::Unavailable(e.to_string()),
+                    _ => denied(e),
+                })?,
+            };
+            if collection.is_locked().await.map_err(denied)? {
+                return Err(denied(Error::Locked));
+            }
+            for &account in ALL_KEYCHAIN_ACCOUNTS {
+                let attrs = HashMap::from([("service", KEYRING_SERVICE), ("username", account)]);
+                for item in collection.search_items(attrs).await.map_err(denied)? {
+                    if item.is_locked().await.map_err(denied)? {
+                        return Err(denied(Error::Locked));
+                    }
+                }
+            }
+            Ok(())
+        })
     }
 
     async fn open_linux_collection<'a>(

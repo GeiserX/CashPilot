@@ -1,4 +1,4 @@
-"""Every text that a user of the Desktop reads says CashPilotClub.
+"""Every text that a user of the Desktop reads says CashPilot Club.
 
 Program files, folders, scheduled tasks, firewall rules, containers and package ids keep the
 old name, because upgrades and running installations find them by it. ALLOWED is the whole
@@ -15,7 +15,7 @@ RUST = Path(__file__).resolve().parent.parent / "rust"
 DESKTOP = RUST / "apps/desktop"
 
 # "joinCashPilot" and "notCashPilot" are names in the code, so a letter before it is no text.
-OLD_NAME = re.compile(r"(?<![A-Za-z])Cash ?Pilot(?!Club)")
+OLD_NAME = re.compile(r"(?<![A-Za-z])Cash ?Pilot(?! ?Club)")
 
 # What a text may hold, and why. Each one is cut out before the text is searched.
 ALLOWED = {
@@ -284,7 +284,7 @@ const Z: &str = "last \
     assert [text for _, text in texts] == [r"one \"two\"", 'three "four"', "five", "also in the product", "last line"]
     assert texts[0][0] == 3 and modules == ["other"]
     assert old_name("CashPilot is closing") and old_name("the CashPilot Desktop data") and old_name("Cash Pilot")
-    assert not old_name("CashPilotClub is closing") and not old_name(r"C:\ProgramData\CashPilot")
+    assert not old_name("CashPilot Club is closing") and not old_name(r"C:\ProgramData\CashPilot")
 
 
 def test_the_reader_of_rust_skips_only_what_is_built_for_tests_alone():

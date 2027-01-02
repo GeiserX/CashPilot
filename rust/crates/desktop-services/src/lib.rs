@@ -49,6 +49,7 @@ use cashpilot_desktop_app::{
 use cashpilot_desktop_earnings::{redact_url_secrets, scrub_credentials};
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_desktop_runtime::service_lock::USER_WAIT;
+use cashpilot_docker_engine::api::on_heap;
 use cashpilot_docker_engine::{
     ContainerShape, DEFAULT_STOP_TIMEOUT_SECS, HostGpus, LABEL_CPU_SHARES_HINT, LABEL_CUSTOM,
     LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_MEM_LIMIT_HINT,
@@ -539,7 +540,7 @@ impl ServiceManager {
         let own = opts.expect_image.is_some();
         let ended = opts.ended.clone();
         let mut so_far = SoFar::default();
-        let done = self.deploy_locked(slug, values, opts, &mut so_far).await;
+        let done = on_heap(|| self.deploy_locked(slug, values, opts, &mut so_far)).await;
         // Before `so_far` goes: from then on nobody knows what was typed.
         self.show_warnings();
         let logins = match &done {
@@ -935,6 +936,19 @@ impl ServiceManager {
         // the fence is applied first and a fence that cannot be applied refuses the deploy
         // (Go runtime.go:456-474, networkForDeploy lanfence.go:1045-1072). A fence-gated
         // service holds the fence lock from this check through its start.
+        if opts.restored_volume.is_some()
+            && (slug != "mysterium"
+                || existing.is_some()
+                || instances != 1
+                || !svc.docker.fence_gated
+                || svc.custom
+                || !custom_image.is_empty()
+                || opts.follow_tag
+                || effective_image != svc.docker.image
+                || !effective_image.contains("@sha256:"))
+        {
+            return Err(say("go.runtime.mystnodes.conflict", &[]).into());
+        }
         let gated = svc.docker.fence_gated;
         let _fence_guard = if gated {
             Some(self.fence_lock.lock().await)
@@ -965,6 +979,7 @@ impl ServiceManager {
             &fence_mode,
             &daemon_facts.os_type,
         )?;
+        spec.restored_volume.clone_from(&opts.restored_volume);
         spec.keys_in_file.clone_from(&keys_in_file);
         secretenv::values_for_file(slug, &keys_in_file, &spec.env)?;
         if let Some(hint) = &seed_hint {

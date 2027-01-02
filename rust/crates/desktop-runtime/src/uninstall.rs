@@ -20,7 +20,7 @@ use crate::crypto::{
     NativeRegistry, NativeRegistryEntry, load_native_registry, write_private_atomic,
 };
 use crate::helper::{HELPER_RUN_RECORD, HelperManager, RegistrationBinding, RunningHelper};
-use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
+use crate::keychain::{KeychainBackend, KeychainError, delete_all_keychain_secrets};
 use crate::lock_wait::HeldLock;
 use crate::native_registry::{self, LIST_WAIT};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
@@ -1970,8 +1970,34 @@ fn erase_run_marker() -> &'static [u8] {
 
 /// Whether the erase marker in `dir` is the one this run wrote.
 fn holds_our_erase_marker(dir: &Path) -> bool {
-    crate::crypto::read_regular_file_nonblocking(&dir.join(ERASE_MARKER_FILE))
-        .is_ok_and(|text| text.as_bytes() == erase_run_marker())
+    crate::crypto::read_regular_file_nonblocking(&dir.join(ERASE_MARKER_FILE)).is_ok_and(|text| {
+        let bytes = text.as_bytes();
+        bytes.strip_suffix(FILES_ONLY).unwrap_or(bytes) == erase_run_marker()
+    })
+}
+
+// If the process stops after removing the key files, the next run still knows
+// why this folder can be erased without contacting Secret Service.
+const FILES_ONLY: &[u8] = b"file-keys-only\n";
+
+fn uses_key_files(dir: &Path) -> bool {
+    use crate::keychain::{
+        FALLBACK_FLEET_KEY, FALLBACK_MASTER_KEY, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT,
+    };
+    let files = [
+        FALLBACK_MASTER_KEY,
+        FALLBACK_FLEET_KEY,
+        FALLBACK_PAIRING,
+        FALLBACK_PAIRING_ALT,
+    ];
+    let local_file =
+        |name: &str| fs::symlink_metadata(dir.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0);
+    files.into_iter().any(local_file)
+        || (local_file(ERASE_MARKER_FILE)
+            && crate::crypto::read_regular_file_nonblocking(&dir.join(ERASE_MARKER_FILE))
+                .is_ok_and(|text| {
+                    text.starts_with("--delete-data\nrun=") && text.as_bytes().ends_with(FILES_ONLY)
+                }))
 }
 
 /// `--delete-data --delete-shared-keychain` on a folder that passed every check. Deleting
@@ -1987,12 +2013,37 @@ fn erase_shared_keychain_then_folder(
     installation_lock: &mut Option<HeldFolder>,
     report: &mut UninstallReport,
 ) {
-    if installation_lock.is_none() {
+    let Some(held) = installation_lock.as_mut() else {
         report.stop_for_replacement(
             app_dir,
             "refused --delete-shared-keychain, skipped deleting the keychain entries and erasing the data folder",
         );
         return;
+    };
+    // A login keyring can be locked even when there are also keys on disk.
+    // Probe before marking, then check ownership again after the D-Bus calls.
+    if !keychain.is_always_present() {
+        use crate::handover::texts;
+        match keychain.check_for_cleanup() {
+            Ok(()) => {}
+            Err(KeychainError::Unavailable(_)) if uses_key_files(app_dir) => {
+                held.file_keys_only = true;
+                let before = report.failures.len();
+                delete_data_folder(app_dir, hooks, installation_lock, report);
+                if report.failures.len() == before {
+                    report.lines.push(texts::erased_key_files());
+                }
+                return;
+            }
+            Err(KeychainError::Unavailable(_)) => {
+                report.failures.push(texts::no_keyring());
+                return;
+            }
+            Err(_) => {
+                report.failures.push(texts::unlock_for_cleanup());
+                return;
+            }
+        }
     }
     // The folder at the path must still be the one whose lock this cleanup holds, before
     // the marker goes in and again after, so a folder that replaced it is never marked
@@ -2013,7 +2064,7 @@ fn erase_shared_keychain_then_folder(
             return;
         }
     }
-    if let Err(err) = write_erase_marker(app_dir, hooks) {
+    if let Err(err) = write_erase_marker(app_dir, hooks, false) {
         report.failures.push(format!(
             "could not mark data folder {} for erasing ({err}); skipped deleting the keychain entries and erasing the data folder",
             app_dir.display()
@@ -2055,8 +2106,16 @@ fn erase_shared_keychain_then_folder(
 /// but its folder could not be synced, it is already visible: the error says so, so
 /// the operator knows CashPilot will refuse to open the folder (`erasing`) until the
 /// same cleanup runs again and finishes. Either way no key and no folder is deleted.
-fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), String> {
-    match hooks.write_erase_marker(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker()) {
+fn write_erase_marker(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+    file_keys_only: bool,
+) -> Result<(), String> {
+    let mut marker = erase_run_marker().to_vec();
+    if file_keys_only {
+        marker.extend_from_slice(FILES_ONLY);
+    }
+    match hooks.write_erase_marker(&app_dir.join(ERASE_MARKER_FILE), &marker) {
         Ok(()) => Ok(()),
         Err((true, e)) => Err(format!(
             "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilotClub will not open {} until the same cleanup runs again and finishes",
@@ -2231,6 +2290,7 @@ fn replacement_still_present(app_dir: &Path) -> Option<String> {
 
 /// What cleanup holds on the folder, until the folder is gone.
 struct HeldFolder {
+    file_keys_only: bool,
     /// Only for `--delete-data`: nobody runs the app on the folder, and nobody can begin.
     #[allow(dead_code)]
     turn: Option<WorkTurn>,
@@ -2279,6 +2339,7 @@ fn lock_installation(
         }
     }
     let lock = HeldFolder {
+        file_keys_only: false,
         turn: None,
         helper: None,
         takeover: HeldLock::of(file),
@@ -2471,7 +2532,7 @@ fn clear_and_rename_locked(
     hooks: &dyn UninstallHooks,
     lock: HeldFolder,
 ) -> Result<PathBuf, EraseError> {
-    let marked = write_erase_marker(app_dir, hooks);
+    let marked = write_erase_marker(app_dir, hooks, lock.file_keys_only);
     let still_ours = installation_lock_still_current(app_dir, Some(&lock));
     // The marker went into the folder of another installation, which it would block.
     if matches!(still_ours, Err(LockCheck::Replaced)) && holds_our_erase_marker(app_dir) {
