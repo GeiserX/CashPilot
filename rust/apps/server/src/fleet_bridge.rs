@@ -1897,6 +1897,59 @@ async fn handle_worker_retire(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn the_connection_a_worker_retires_on_stays_open_for_the_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let id = "a".repeat(64);
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (id, client_id, name, url, system_info, key_confirmed) \
+                 VALUES (1, 'cid', 'box', '', '{\"secure_vm\":{}}', 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO worker_identities (worker_id, endpoint_id) VALUES (1, ?1)",
+                [&id],
+            )
+            .unwrap();
+        });
+        let listed = cashpilot_fleet_tls::connections::Connections::default();
+        let connect = || FleetPeer {
+            endpoint_id: Some(id.clone()),
+            addr: ([192, 168, 1, 20], 40000).into(),
+            connection: Arc::new(listed.register("")),
+        };
+        let (asking, other) = (connect(), connect());
+        fleet_links::may_use_own_key(&store, 1, Some(&other))
+            .unwrap()
+            .unwrap();
+        let auth = AuthState::new(
+            Arc::new(store),
+            cashpilot_config::secrets::Secret::new("x".repeat(48)),
+            cashpilot_server_auth::BearerKeys::default(),
+            0.0,
+            cashpilot_server_auth::SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap();
+        let answer = handle_worker_retire(
+            State(Arc::new(auth)),
+            Some(axum::Extension(WorkerPrincipal::OwnKey {
+                worker_row_id: 1,
+                client_id: "cid".to_owned(),
+            })),
+            Some(axum::Extension(asking.clone())),
+            Bytes::from_static(br#"{"client_id":"cid"}"#),
+        )
+        .await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        assert!(other.connection.is_closed());
+        // A closed connection fails every write, so the worker would not get the answer.
+        assert!(!asking.connection.is_closed());
+    }
+
     #[test]
     fn enrollment_stops_when_a_lookup_fails() {
         let dir = tempfile::tempdir().unwrap();

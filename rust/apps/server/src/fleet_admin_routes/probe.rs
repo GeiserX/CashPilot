@@ -21,6 +21,10 @@ pub(super) struct ProbeTarget {
 /// directly to the transport so Host and TLS SNI still use the original name.
 async fn validated_ip(raw: &str, headers: &HeaderMap) -> Result<(Url, IpAddr), String> {
     validated_ip_with_lookup(raw, headers, |name, port| async move {
+        #[cfg(test)]
+        if let Some(ip) = tests::slow_lookup(&name).await {
+            return Ok(vec![ip]);
+        }
         tokio::net::lookup_host((name, port))
             .await
             .map(|addrs| addrs.map(|addr| addr.ip()).collect())
@@ -342,17 +346,31 @@ mod tests {
         }
     }
 
+    /// The address rules refuse loopback, so these tests need the address of a real interface.
+    fn own_ip() -> IpAddr {
+        let route = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        route.connect("192.0.2.1:9").unwrap();
+        route.local_addr().unwrap().ip()
+    }
+
+    const SLOW_NAME: &str = "slow-name.lan";
+
+    /// What a real lookup does and an address does not: it makes the probe wait once.
+    pub(super) async fn slow_lookup(name: &str) -> Option<IpAddr> {
+        if name != SLOW_NAME {
+            return None;
+        }
+        tokio::task::yield_now().await;
+        Some(own_ip())
+    }
+
     /// A worker with its key, and a port of this machine that hands over what it got first.
-    /// The address rules refuse loopback, so this needs the address of a real interface.
     fn worker_on_a_port(
         store: &ServerStore,
         answers: bool,
     ) -> (ProbeTarget, std::sync::mpsc::Receiver<Vec<u8>>) {
         use std::io::Read;
-        let route = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
-        route.connect("192.0.2.1:9").unwrap();
-        let ip = route.local_addr().unwrap().ip();
-        let port = std::net::TcpListener::bind((ip, 0)).unwrap();
+        let port = std::net::TcpListener::bind((own_ip(), 0)).unwrap();
         let url = format!("http://{}", port.local_addr().unwrap());
         let (tx, got) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -409,6 +427,43 @@ mod tests {
         // The first byte of a TLS handshake.
         assert_eq!(first.first(), Some(&0x16));
         assert!(!String::from_utf8_lossy(&first).contains("the-worker-key"));
+    }
+
+    #[tokio::test]
+    async fn a_worker_pinned_while_its_name_is_looked_up_never_gets_its_key_over_plain_http() {
+        for pinned in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+            let (mut target, got) = worker_on_a_port(&store, true);
+            target.url = target.url.replace(&own_ip().to_string(), SLOW_NAME);
+            {
+                let mut call = std::pin::pin!(probe(&target, &store));
+                // Up to the first wait: the pin was read, and the name is not looked up yet.
+                tokio::select! {
+                    biased;
+                    _ = &mut call => panic!("the probe did not wait for the lookup"),
+                    () = std::future::ready(()) => {}
+                }
+                if pinned {
+                    // The pin alone: the owner's click also ends the call, a bit later.
+                    store.with_connection(|conn| {
+                        conn.execute(
+                            "INSERT INTO worker_identities (worker_id, endpoint_id) VALUES (1, ?1)",
+                            ["a".repeat(64)],
+                        )
+                        .unwrap();
+                    });
+                }
+                call.await.unwrap_err();
+            }
+            // The worker hands over what it got before it hangs up, and only then the probe ends.
+            let got = got.try_recv().unwrap_or_default();
+            // Without a pin the key does go out, so the check is not empty.
+            assert_eq!(
+                String::from_utf8_lossy(&got).contains("the-worker-key"),
+                !pinned
+            );
+        }
     }
 
     #[tokio::test]

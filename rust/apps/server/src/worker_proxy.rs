@@ -1936,86 +1936,96 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_worker_pinned_while_a_call_connects_never_gets_its_key_over_plain_http() {
+    /// Whether the worker's key goes out over plain HTTP in a command, or in a stream, when the
+    /// worker gets its pin while the connection opens.
+    async fn key_goes_out(stream: bool, pinned: bool) -> bool {
         use std::io::Read;
         // The address rules refuse loopback, so this needs the address of a real interface.
         let route = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
         route.connect("192.0.2.1:9").unwrap();
         let ip = route.local_addr().unwrap().ip();
-        for (stream, pinned) in [(false, true), (true, true), (false, false)] {
-            let port = std::net::TcpListener::bind((ip, 0)).unwrap();
-            let url = format!("http://{}", port.local_addr().unwrap());
-            let (tx, got) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let (mut io, _) = port.accept().unwrap();
-                let mut all = Vec::new();
-                io.read_to_end(&mut all).ok();
-                tx.send(String::from_utf8_lossy(&all).into_owned()).ok();
-            });
-            let dir = tempfile::tempdir().unwrap();
-            let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
-            let key = store.fernet().encrypt_value("the-worker-key").unwrap();
-            store.with_connection(|conn| {
-                conn.execute(
-                    "INSERT INTO workers (id, client_id, name, url, status, api_key_enc, \
-                     key_confirmed) VALUES (1, 'box-1', 'box', ?1, 'online', ?2, 1)",
-                    [&url, &key],
-                )
-                .unwrap();
-            });
-            {
-                let call = async {
-                    if stream {
-                        let open =
-                            open_worker_stream(&store, 1, "/api/x", "x", &[], "en", |_| true);
-                        // The worker never answers.
-                        tokio::time::timeout(Duration::from_secs(2), open)
-                            .await
-                            .is_ok_and(|opened| opened.is_ok())
-                    } else {
-                        proxy_to_worker(
-                            &store,
-                            None,
-                            1,
-                            Method::GET,
-                            "/api/status",
-                            None,
-                            None,
-                            None,
-                            "en",
-                            Duration::from_secs(2),
-                        )
+        let port = std::net::TcpListener::bind((ip, 0)).unwrap();
+        let url = format!("http://{}", port.local_addr().unwrap());
+        let (tx, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut io, _) = port.accept().unwrap();
+            let mut all = Vec::new();
+            io.read_to_end(&mut all).ok();
+            tx.send(String::from_utf8_lossy(&all).into_owned()).ok();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let key = store.fernet().encrypt_value("the-worker-key").unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, api_key_enc, \
+                 key_confirmed) VALUES (1, 'box-1', 'box', ?1, 'online', ?2, 1)",
+                [&url, &key],
+            )
+            .unwrap();
+        });
+        {
+            let call = async {
+                if stream {
+                    let open = open_worker_stream(&store, 1, "/api/x", "x", &[], "en", |_| true);
+                    // The worker never answers.
+                    tokio::time::timeout(Duration::from_secs(2), open)
                         .await
-                        .is_ok()
-                    }
-                };
-                let mut call = std::pin::pin!(call);
-                // Up to the first wait: the pin was read, and the connection is not open yet.
-                tokio::select! {
-                    biased;
-                    _ = &mut call => panic!("the call did not wait for the connection"),
-                    () = std::future::ready(()) => {}
+                        .is_ok_and(|opened| opened.is_ok())
+                } else {
+                    proxy_to_worker(
+                        &store,
+                        None,
+                        1,
+                        Method::GET,
+                        "/api/status",
+                        None,
+                        None,
+                        None,
+                        "en",
+                        Duration::from_secs(2),
+                    )
+                    .await
+                    .is_ok()
                 }
-                if pinned {
-                    store.with_connection(|conn| {
-                        conn.execute(
-                            "INSERT INTO worker_identities (worker_id, endpoint_id) VALUES (1, ?1)",
-                            ["a".repeat(64)],
-                        )
-                        .unwrap();
-                    });
-                }
-                assert!(!call.await);
+            };
+            let mut call = std::pin::pin!(call);
+            // Up to the first wait: the pin was read, and the connection is not open yet.
+            tokio::select! {
+                biased;
+                _ = &mut call => panic!("the call did not wait for the connection"),
+                () = std::future::ready(()) => {}
             }
-            // Wait on another thread: the connection is closed by a task of this runtime.
-            let got = tokio::task::spawn_blocking(move || got.recv_timeout(Duration::from_secs(5)))
-                .await
-                .unwrap()
-                .unwrap_or_else(|err| panic!("stream: {stream}, pinned: {pinned}: {err}"));
-            // Without a pin the key does go out, so the check above is not empty.
-            assert_eq!(got.contains("the-worker-key"), !pinned, "stream: {stream}");
+            if pinned {
+                store.with_connection(|conn| {
+                    conn.execute(
+                        "INSERT INTO worker_identities (worker_id, endpoint_id) VALUES (1, ?1)",
+                        ["a".repeat(64)],
+                    )
+                    .unwrap();
+                });
+            }
+            assert!(!call.await);
         }
+        // Wait on another thread: the connection is closed by a task of this runtime.
+        let got = tokio::task::spawn_blocking(move || got.recv_timeout(Duration::from_secs(5)))
+            .await
+            .unwrap()
+            .unwrap_or_else(|err| panic!("stream: {stream}, pinned: {pinned}: {err}"));
+        got.contains("the-worker-key")
+    }
+
+    // In both tests the key does go out without a pin, so the first check is not empty.
+    #[tokio::test]
+    async fn a_command_never_takes_the_key_over_plain_http_to_a_worker_pinned_meanwhile() {
+        assert!(!key_goes_out(false, true).await);
+        assert!(key_goes_out(false, false).await);
+    }
+
+    #[tokio::test]
+    async fn a_stream_never_takes_the_key_over_plain_http_to_a_worker_pinned_meanwhile() {
+        assert!(!key_goes_out(true, true).await);
+        assert!(key_goes_out(true, false).await);
     }
 
     #[tokio::test]
