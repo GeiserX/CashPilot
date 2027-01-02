@@ -33,6 +33,7 @@ struct MockDocker {
     apply_ok: Option<bool>,
     apply_repairs: bool,
     break_on_create: bool,
+    stop_304: bool,
     start_no_ip: bool,
     ping_500: bool,
     is_podman: bool,
@@ -379,7 +380,11 @@ async fn serve_mock(m: SharedMock) -> std::net::SocketAddr {
                     c["State"] = json!({"Status": "exited", "Running": false});
                     let entry = format!("stop {}", cname(c));
                     g.log.push(entry);
-                    StatusCode::NO_CONTENT.into_response()
+                    if g.stop_304 {
+                        StatusCode::NOT_MODIFIED.into_response()
+                    } else {
+                        StatusCode::NO_CONTENT.into_response()
+                    }
                 },
             ),
         )
@@ -1933,5 +1938,96 @@ async fn failed_start_retry_respects_start_wait_when_gated_lock_held() {
             .iter()
             .any(|l| l.starts_with("start cashpilot-mysterium")),
         "timed-out retry must not start earner"
+    );
+}
+
+#[tokio::test]
+async fn only_if_running_stop_304_refuses_replacement_and_restores_identity() {
+    let mut m = base_mock();
+    m.containers.push(old_mysterium(true));
+    m.exec_outputs.insert(
+        "old-myst".into(),
+        (
+            0,
+            r#"{"id":"0x1111111111111111111111111111111111111111"}"#.into(),
+        ),
+    );
+    m.stop_304 = true;
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+
+    let id_dir = h.dir.path().join(".fence_gated_identity");
+    std::fs::create_dir_all(&id_dir).unwrap();
+    let id_path = id_dir.join("cashpilot-mysterium");
+    let before_record = "MISMATCH previous hold";
+    std::fs::write(&id_path, before_record).unwrap();
+    h.state.fence.mismatch_held.lock().unwrap().insert(
+        "cashpilot-mysterium".into(),
+        cashpilot_worker::state::HeldReason {
+            text: "held before deploy".into(),
+            wire: None,
+        },
+    );
+
+    let before_mysterium: Vec<(String, String)> = h
+        .mock
+        .lock()
+        .unwrap()
+        .containers
+        .iter()
+        .filter(|c| cname(c).contains("mysterium"))
+        .map(|c| (cname(c), c["Id"].as_str().unwrap_or("").to_owned()))
+        .collect();
+    assert_eq!(
+        before_mysterium,
+        vec![("cashpilot-mysterium".to_owned(), "old-myst".to_owned())]
+    );
+
+    let mut body = replace_mysterium_body();
+    body["only_if_running"] = json!(true);
+    let (status, val) = post_api(&h.state, MYST_DEPLOY, body).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{val}");
+    assert_eq!(val["detail"]["error"], "container_stopped", "{val}");
+
+    // The earner container was neither renamed nor replaced/started (ignore firewall helper entries).
+    assert!(
+        !h.log().iter().any(|l| {
+            (l.starts_with("rename ") || l.starts_with("create ") || l.starts_with("start "))
+                && l.contains("cashpilot-mysterium")
+        }),
+        "304 already-stopped must abort before move_aside/create/start of cashpilot-mysterium: {:?}",
+        h.log()
+    );
+    let after_mysterium: Vec<(String, String)> = h
+        .mock
+        .lock()
+        .unwrap()
+        .containers
+        .iter()
+        .filter(|c| cname(c).contains("mysterium"))
+        .map(|c| (cname(c), c["Id"].as_str().unwrap_or("").to_owned()))
+        .collect();
+    assert_eq!(
+        after_mysterium, before_mysterium,
+        "exactly one mysterium container must remain with the same name and id"
+    );
+
+    // Identity file and mismatch_held state changed during preparation must be restored.
+    assert_eq!(
+        std::fs::read_to_string(&id_path).unwrap(),
+        before_record,
+        "identity snapshot on disk must be restored after 304 stop refusal"
+    );
+    let held = h
+        .state
+        .fence
+        .mismatch_held
+        .lock()
+        .unwrap()
+        .get("cashpilot-mysterium")
+        .map(|r| r.text.clone());
+    assert_eq!(
+        held.as_deref(),
+        Some("held before deploy"),
+        "mismatch_held entry cleared during preparation must be restored"
     );
 }

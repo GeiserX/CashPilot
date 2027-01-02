@@ -499,14 +499,16 @@ impl DockerClient {
         self.stop_timeout.map_or(base, |floor| base.max(floor))
     }
 
-    /// Stop a container. Uses `self.timeout + t` by default, or `self.timeout + 10 s` without
-    /// `t` (70 s with default timeout, matching docker-py), or at least `stop_timeout` when set
+    /// Stop a container and report whether Docker actually stopped a running container:
+    /// `Ok(true)` for HTTP 2xx, `Ok(false)` for HTTP 304 Not Modified (already stopped).
+    /// Uses `self.timeout + t` by default, or `self.timeout + 10 s` without `t`
+    /// (70 s with default timeout, matching docker-py), or at least `stop_timeout` when set
     /// explicitly via `with_stop_timeout`.
-    pub async fn stop_container(
+    pub async fn stop_container_was_running(
         &self,
         id_or_name: &str,
         stop_seconds: Option<u64>,
-    ) -> Result<(), DockerError> {
+    ) -> Result<bool, DockerError> {
         let seg = encode_path_segment(id_or_name);
         let path = match stop_seconds {
             Some(secs) => format!("/containers/{seg}/stop?t={secs}"),
@@ -516,11 +518,27 @@ impl DockerClient {
         let resp = self
             .request_with_timeout(Method::POST, &path, None, req_timeout)
             .await?;
-        if resp.status == 304 || (200..=299).contains(&resp.status) {
-            return Ok(());
+        if resp.status == 304 {
+            return Ok(false);
+        }
+        if (200..=299).contains(&resp.status) {
+            return Ok(true);
         }
         Self::check_status(resp, id_or_name)?;
-        Ok(())
+        Ok(true)
+    }
+
+    /// Stop a container. Uses `self.timeout + t` by default, or `self.timeout + 10 s` without
+    /// `t` (70 s with default timeout, matching docker-py), or at least `stop_timeout` when set
+    /// explicitly via `with_stop_timeout`.
+    pub async fn stop_container(
+        &self,
+        id_or_name: &str,
+        stop_seconds: Option<u64>,
+    ) -> Result<(), DockerError> {
+        self.stop_container_was_running(id_or_name, stop_seconds)
+            .await
+            .map(|_| ())
     }
 
     pub async fn remove_container(&self, id_or_name: &str, force: bool) -> Result<(), DockerError> {

@@ -3445,12 +3445,35 @@ async fn deploy_raw_inner(
         let old_id = guards::id_of(&old_c).to_owned();
         let stop_res = state
             .docker
-            .stop_container(&old_id, Some(stop_timeout(state, slug)))
+            .stop_container_was_running(&old_id, Some(stop_timeout(state, slug)))
             .await;
         state.record_docker_result(&stop_res);
         match stop_res {
-            Ok(()) => {}
+            Ok(false) if start && spec.only_if_running => {
+                crate::lan_fence::restore_identity(
+                    state,
+                    &name,
+                    identity_before.as_deref(),
+                    held_before,
+                );
+                return Err(DeployError::Response(detail(
+                    StatusCode::CONFLICT,
+                    json!({
+                        "error": "container_stopped",
+                        "message": format!(
+                            "{name} was stopped after the check, and an update would start it. Nothing changed."
+                        ),
+                    }),
+                )));
+            }
+            Ok(_) => {}
             Err(DockerError::NotFound(_)) => {
+                crate::lan_fence::restore_identity(
+                    state,
+                    &name,
+                    identity_before.as_deref(),
+                    held_before,
+                );
                 return Err(DeployError::TargetChanged {
                     actual: "none".to_owned(),
                 });

@@ -1033,3 +1033,35 @@ fn demux_keeps_good_frames_when_the_last_is_cut_short() {
         "plain tty output\n"
     );
 }
+
+#[tokio::test]
+async fn stop_container_was_running_distinguishes_204_from_304() {
+    let app = Router::new()
+        .route(
+            "/containers/running/stop",
+            post(|| async { axum::http::StatusCode::NO_CONTENT }),
+        )
+        .route(
+            "/containers/stopped/stop",
+            post(|| async { axum::http::StatusCode::NOT_MODIFIED }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let client = DockerClient::from_host(&format!("http://{addr}")).unwrap();
+    assert!(
+        client
+            .stop_container_was_running("running", Some(5))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !client
+            .stop_container_was_running("stopped", Some(5))
+            .await
+            .unwrap()
+    );
+}
