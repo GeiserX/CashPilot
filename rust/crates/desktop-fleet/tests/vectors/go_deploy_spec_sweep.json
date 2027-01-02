@@ -1324,7 +1324,7 @@
   },
   {
     "slug": "uprock",
-    "source_sha256": "83f0c705d26084c23d9475753fd9841862b2430f2086caea1e4ce53157c51857",
+    "source_sha256": "cd45b2971b99317783f175e8fb299e815c11ae1c71a17261820a14d86fd6b32e",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,

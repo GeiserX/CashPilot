@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "Vous pouvez miner vers une adresse publique dans la cryptomonnaie de votre choix sans créer de compte."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock est une plateforme DePIN (réseau d'infrastructure physique décentralisé) qui vous permet de gagner des cryptomonnaies en partageant votre connexion Internet. Fait partie de l'écosystème Web3 au sens large. Des images Docker communautaires existent, mais pas d'image officielle. L'extension de navigateur est l'interface principale.\n"
-  source: "10af70251bd4"
+  text: "Uprock est une plateforme DePIN (réseau d'infrastructure physique décentralisé) qui vous permet de gagner des cryptomonnaies en partageant votre connexion Internet. Fait partie de l'écosystème Web3 au sens large. Des images Docker communautaires existent, mais pas d'image officielle. Fonctionne comme application sous Windows, macOS, Linux, Android et iOS, ou comme programme en ligne de commande uprock depuis npm.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "Partage de connexion Internet DePIN - paiement en crypto, extension de navigateur principalement"
-  source: "8a2d46191a56"
+  text: "Partage de connexion Internet DePIN - paiement en crypto, applications pour ordinateur et téléphone"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "Gains en crypto/jetons. Pas d'image Docker officielle — l'extension de navigateur est le client principal."
-  source: "efc9c728dbb6"
+  text: "Gains en crypto/jetons. Pas d'image Docker officielle. Fonctionne comme application sous Windows, macOS, Linux, Android et iOS, ou comme programme en ligne de commande uprock depuis npm."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"
