@@ -4,13 +4,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use cashpilot_backup::{
-    BackupOutcome, BackupSpec, MANIFEST_FILENAME, MigrateLock, PRE_4_0_BACKUP_NAME,
+    BackupOutcome, BackupSpec, EntryKind, MANIFEST_FILENAME, MigrateLock, PRE_4_0_BACKUP_NAME,
     PRE_4_1_BACKUP_NAME, WORKER_PIN_FILENAME as UI_PIN, create_pre_upgrade_backup,
     restore_worker_backup,
 };
 use cashpilot_store_worker::{
-    NODE_ACCOUNTS_DB_FILENAME, WORKER_ID_FILENAME, WORKER_KEY_FILENAME, WorkerStore,
-    reseal_existing,
+    NODE_ACCOUNTS_DB_FILENAME, RENEWING_4_0_FILENAME, WORKER_ID_FILENAME, WORKER_KEY_FILENAME,
+    WorkerStore, reseal_existing,
 };
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
@@ -282,6 +282,71 @@ fn a_renewal_of_pre_4_0_that_was_cut_off_is_made_again_once() {
     assert!(matches!(start_4_1(data), BackupOutcome::Created { .. }));
     assert_eq!(snapshot_key(data, PRE_4_0_BACKUP_NAME), "key-4.0");
     assert_eq!(start_4_1(data), BackupOutcome::AlreadyExists);
+}
+
+/// Cut off a moment earlier: the old snapshot has its archive name already, and the new folder is
+/// not there yet. That is not a snapshot which the user deleted.
+#[test]
+fn a_renewal_of_pre_4_0_cut_off_before_its_new_folder_is_made_again_once() {
+    let dir = tempdir().unwrap();
+    let data = dir.path();
+    folder_4_0(data);
+    start_4_1(data);
+    let backups = data.join("backups");
+    let renewing = backups.join(RENEWING_4_0_FILENAME);
+    fs::write(backups.join(".restored"), "").unwrap();
+
+    // The note comes first: a start that cannot write it leaves the old snapshot in its place.
+    fs::create_dir(&renewing).unwrap();
+    assert!(WorkerStore::open(data, "box", false).is_err());
+    assert!(!backups.join("pre-4.0.0-2").exists());
+    assert_eq!(snapshot_key(data, PRE_4_0_BACKUP_NAME), "key-4.0");
+    fs::remove_dir(&renewing).unwrap();
+
+    fs::write(&renewing, "").unwrap();
+    fs::rename(
+        backups.join(PRE_4_0_BACKUP_NAME),
+        backups.join("pre-4.0.0-2"),
+    )
+    .unwrap();
+    assert!(matches!(start_4_1(data), BackupOutcome::Created { .. }));
+    assert_eq!(snapshot_key(data, PRE_4_0_BACKUP_NAME), "key-4.0");
+    assert!(!renewing.exists());
+    assert_eq!(start_4_1(data), BackupOutcome::AlreadyExists);
+    assert!(!backups.join("pre-4.0.0-3").exists());
+}
+
+/// A 4.0 worker that ran on the folder of a paired one does not know the files of 4.1, so its
+/// snapshot holds them.
+#[test]
+fn a_snapshot_of_4_0_that_holds_a_pin_does_not_bring_it_back() {
+    let dir = tempdir().unwrap();
+    let data = dir.path();
+    fs::write(data.join(WORKER_ID_FILENAME), "client-1").unwrap();
+    fs::write(data.join(WORKER_KEY_FILENAME), "key-4.0").unwrap();
+    fs::write(data.join(UI_PIN), "old pin").unwrap();
+    fs::write(data.join(".identity_key"), "old seed").unwrap();
+    let mut spec = BackupSpec::worker(data, PRE_4_0_BACKUP_NAME);
+    for entry in &mut spec.entries {
+        if let EntryKind::Folder { exclude_names, .. } = entry {
+            exclude_names.retain(|name| name != UI_PIN && name != ".identity_key");
+        }
+    }
+    let lock = MigrateLock::try_acquire(data).unwrap();
+    create_pre_upgrade_backup(&spec, &lock).unwrap();
+    drop(lock);
+    let old = snapshot(data, PRE_4_0_BACKUP_NAME);
+    assert!(old.join(UI_PIN).exists() && old.join(".identity_key").exists());
+
+    fs::write(data.join(UI_PIN), "new pin").unwrap();
+    fs::write(data.join(".identity_key"), "new seed").unwrap();
+    restore_worker_backup(data, PRE_4_0_BACKUP_NAME).unwrap();
+    assert!(!data.join(UI_PIN).exists());
+    assert_eq!(
+        fs::read_to_string(data.join(".identity_key")).unwrap(),
+        "new seed"
+    );
+    assert_eq!(key(data), "key-4.0");
 }
 
 /// The files of 4.1 stay out of a snapshot, so a restore cannot bring an old identity back.

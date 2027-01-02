@@ -271,7 +271,8 @@ pub const WORKER_IDENTITY_FILENAMES: &[&str] = &[".worker_key", ".worker_id", ".
 /// worker's tests see both and compare them.
 pub const WORKER_PIN_FILENAME: &str = ".ui_pin";
 /// Files that only a 4.1 worker makes: the pin, and the worker's own identity with its TLS leaf.
-/// A worker snapshot never holds them, so a restore never brings an old one back.
+/// A worker snapshot of 4.1 never holds them, and a restore leaves them out of an older one, so
+/// an old identity or pairing never comes back.
 pub const WORKER_4_1_FILENAMES: &[&str] = &[
     WORKER_PIN_FILENAME,
     ".identity_key",
@@ -2592,7 +2593,8 @@ where
 /// Restore a worker backup like [`restore_backup`]. It binds the verified snapshot and recovery
 /// transaction to [`BackupRole::Worker`], accepts verified empty fresh-install worker snapshots,
 /// removes live worker identity files (`.worker_key`, `.worker_id`, `.node-accounts.db` and its
-/// SQLite sidecars) that the snapshot does not hold, removes [`WORKER_PIN_FILENAME`], keeps live Docker state records untouched,
+/// SQLite sidecars) that the snapshot does not hold, always removes [`WORKER_PIN_FILENAME`],
+/// keeps the other [`WORKER_4_1_FILENAMES`] and the live Docker state records as they are,
 /// and marks the snapshot as restored so the worker's next start takes a fresh snapshot.
 pub fn restore_worker_backup(
     root: &Path,
@@ -2602,7 +2604,8 @@ pub fn restore_worker_backup(
     restore_backup_inner(
         root,
         backup_name,
-        &[],
+        // A 4.0 worker on the folder of a paired one copies these files too.
+        WORKER_4_1_FILENAMES,
         None,
         &remove_omitted,
         true,
@@ -2822,7 +2825,7 @@ fn restore_backup_inner(
     // from a separate hard link (and never includes kept-live records).
     let mut omitted_to_remove: Vec<(PathBuf, bool)> = Vec::new();
     for &rel_key in remove_omitted {
-        if manifest.files.contains_key(rel_key)
+        if (manifest.files.contains_key(rel_key) && rel_key != WORKER_PIN_FILENAME)
             || (keep_worker_records && is_live_docker_record(rel_key))
         {
             continue;
@@ -3040,7 +3043,7 @@ fn ensure_kept_live_symlinks_not_targeted_by_restore(
         }
     }
     for &rel_key in remove_omitted {
-        if manifest.files.contains_key(rel_key)
+        if (manifest.files.contains_key(rel_key) && rel_key != WORKER_PIN_FILENAME)
             || (keep_worker_records && is_live_docker_record(rel_key))
         {
             continue;

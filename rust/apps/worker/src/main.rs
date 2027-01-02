@@ -1,4 +1,6 @@
-use cashpilot_backup::{WORKER_RESTORE_RECORD_FILENAME, restore_worker_backup};
+use cashpilot_backup::{
+    WORKER_4_1_FILENAMES, WORKER_RESTORE_RECORD_FILENAME, restore_worker_backup,
+};
 use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
 use cashpilot_socket_policy::{Profile, digest, patch_compose, policy, write_digest_file};
@@ -347,6 +349,13 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                             "Did not restore {kept}: there is no live copy, so no volume restore is unfinished now, and restoring /data does not roll volumes back"
                         );
                     }
+                } else if WORKER_4_1_FILENAMES
+                    .iter()
+                    .any(|name| kept.eq_ignore_ascii_case(name))
+                {
+                    println!(
+                        "Did not restore {kept}: a pairing with the server never comes back from a backup"
+                    );
                 } else if live {
                     println!(
                         "Kept the live {kept}: it records the current Docker containers, and restoring /data does not roll containers back"
