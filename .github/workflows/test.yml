@@ -16,11 +16,11 @@ concurrency:
   cancel-in-progress: true
 
 # `checks` runs the browser-free harnesses and the real-browser checks.
-# `install-files` reads the release's compose files with Docker Compose.
 # `docs-checks` holds the documentation against what ships.
-# `pytest` runs the suite, split into shards that run at once. `test` is the check
-# branch protection requires: it passes only when every other job passed and every
-# collected test ran in exactly one shard. ci-scope.test.sh tries that out.
+# `install-files` reads the release's compose files with Docker Compose.
+# `pytest` runs the whole suite, split into shards that run at once.
+# `test` is the check branch protection requires: it passes only when
+# every other job passed and every collected test ran in exactly one shard.
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -278,8 +278,9 @@ jobs:
       # Every shard runs to the end, so one red run lists every failure.
       fail-fast: false
       matrix:
-        # Change the count here, in the name above and in CASHPILOT_TEST_SHARD together.
-        # test-shards-check.py fails when a shard is missing.
+        # Change the count here and in the two "of 2" / "/2" below together;
+        # parse_shard in tests/shards.py and .github/scripts/test-shards-check.py
+        # fail when they disagree.
         shard: [1, 2]
     env:
       CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/2
