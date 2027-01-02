@@ -8,6 +8,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::Path;
 
 use cashpilot_worker_runtime::owner_migrate::copy::{self, Stat};
+use sha2::{Digest, Sha256};
 
 /// The tree the fixed vector was taken on: a nested file, an empty folder, a link, a name that
 /// sorts after ASCII and one that sorts before lower case.
@@ -73,10 +74,34 @@ fn the_digest_changes_with_a_mode_an_owner_a_link_or_a_byte() {
     assert_ne!(copy::digest_with(r, pinned).unwrap()["digest"], base);
 }
 
+/// The digest of `tree` as the format describes it, from the modes and owners on disk: for each
+/// path in order `"{path}\0{mode}\0{uid}\0{gid}\0"`, the target or contents, and a line end.
+fn expected_live_digest(root: &Path) -> serde_json::Value {
+    let bytes: Vec<u8> = (0u8..=255).collect();
+    let mut hash = Sha256::new();
+    for (name, contents) in [
+        (".", &b""[..]),
+        ("Z", b"upper"),
+        ("a.txt", b"alpha\n"),
+        ("empty", b""),
+        ("link", b"a.txt"),
+        ("sub", b""),
+        ("sub/b.bin", &bytes),
+        ("\u{e9}.txt", b"x"),
+    ] {
+        let meta = fs::symlink_metadata(root.join(name)).unwrap();
+        let (mode, uid, gid) = (meta.mode(), meta.uid(), meta.gid());
+        hash.update(format!("{name}\0{mode}\0{uid}\0{gid}\0"));
+        hash.update(contents);
+        hash.update(b"\n");
+    }
+    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    serde_json::json!({"digest": hex, "files": 4, "bytes": 268})
+}
+
 /// Compare a candidate digest against the real `symlink_metadata` `(mode, uid, gid)` of `root`.
 fn check_live_lstat_digest(root: &Path, actual: &serde_json::Value) -> Result<(), String> {
-    let r = root.to_str().unwrap();
-    let expected = copy::digest_with(r, |_, meta| (meta.mode(), meta.uid(), meta.gid())).unwrap();
+    let expected = expected_live_digest(root);
     if actual == &expected {
         Ok(())
     } else {
