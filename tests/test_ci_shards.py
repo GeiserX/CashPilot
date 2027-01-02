@@ -205,7 +205,8 @@ class TestTheWorkflow:
     def test_the_shards_run_the_whole_suite_with_no_filter(self):
         steps = self._doc()["jobs"]["pytest"]["steps"]
         (command,) = [s["run"] for s in steps if "pytest" in str(s.get("run", ""))]
-        assert command.startswith("uv run pytest tests/ ")
+        # ci-scope.sh narrows TESTS for a change in rust/ or the docs, and ci-scope.test.sh checks it.
+        assert command.startswith('read -ra tests <<< "${TESTS:-tests/}"\nuv run pytest "${tests[@]}" ')
         for narrowing in (" -k ", " -m ", "--deselect", "--ignore", "-x"):
             assert narrowing not in f" {command} ", command
 

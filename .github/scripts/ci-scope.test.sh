@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Runs ci-scope.sh on pull requests made up for it, in a copy of this repository. A wrong "no"
+# there would leave checks out without a red mark anywhere.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+script=${1:-$PWD/.github/scripts/ci-scope.sh}
+copy=$(mktemp -d)
+trap 'cd "$OLDPWD" && git worktree remove --force "$copy/tree"; rm -rf "$copy"' EXIT
+git worktree add --quiet --detach "$copy/tree" HEAD
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@localhost GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@localhost
+cd "$copy/tree"
+base=$(git rev-parse HEAD)
+failed=0
+
+# Checks out the merge of a pull request that changes these files. "-name" deletes one.
+pull_request() {
+  git checkout --quiet --force --detach "$base"
+  git clean -fdq
+  local file tree
+  for file; do
+    case "$file" in
+    -*) git rm --quiet "${file#-}" ;;
+    *) mkdir -p "$(dirname "$file")" && echo >> "$file" && git add --force "$file" ;;
+    esac
+  done
+  tree=$(git write-tree)
+  HEAD_SHA=$(git commit-tree "$tree" -p "$base" -m change)
+  git reset --quiet --hard "$(git commit-tree "$tree" -p "$base" -p "$HEAD_SHA" -m merge)"
+  export EVENT=pull_request HEAD_REF=a-branch HEAD_SHA
+}
+
+# expect <what> <"all" or "less"> <case>
+expect() {
+  local got all right=no
+  got=$(bash "$script" "$1" 2> "$copy/why") || got="failed: $got"
+  case "$1" in desktop) all=desktop=true ;; *) all=tests=tests/ ;; esac
+  case "$2" in
+  all) [ "$got" != "$all" ] || right=yes ;;
+  less) [[ "$got" != "$1="?* || "$got" = "$all" ]] || right=yes ;;
+  esac
+  if [ "$right" = no ]; then
+    echo "WRONG $1 for $3: wanted $2, got ${got:0:100} ($(cat "$copy/why"))"
+    failed=1
+  fi
+}
+
+both() { expect desktop "$2" "$1" && expect tests "$3" "$1"; }
+
+pull_request docs/faq.md README.md; both "the documentation" less less
+pull_request rust/apps/server/src/main.rs; both "the server" less less
+pull_request rust/apps/server/src/main.rs docs/faq.md rust/tools-docs/src/lib.rs; both "the server and the documentation" less less
+pull_request rust/crates/worker-runtime/src/lib.rs; both "the worker" less less
+
+pull_request rust/apps/desktop/src/main.rs; both "the Desktop" all less
+pull_request rust/crates/pricing/src/lib.rs; both "a crate that the Desktop shares" all less
+pull_request docs/faq.md rust/crates/i18n/src/lib.rs rust/apps/server/src/main.rs; both "a shared crate among others" all less
+pull_request -rust/crates/pricing/src/lib.rs; both "a deleted file of a shared crate" all less
+pull_request rust/Cargo.lock; both "the lockfile" all less
+pull_request rust/packaging/desktop/window.sh; both "the packaging" all less
+pull_request rust/crates/unknown/src/lib.rs; both "a crate without a manifest" all less
+pull_request rust/tools-new/notes.txt; both "a folder that is no crate" all less
+for file in rust-toolchain.toml .github/workflows/rust.yml .github/scripts/ci-scope.sh app/i18n/de.json \
+  app/static/js/app.js app/templates/base.html services/bandwidth/honeygain.yml docker-compose.yml \
+  unraid/cashpilot-ui.xml scripts/cashpilot-vm tests/desktop_links.json new-file; do
+  pull_request "$file" docs/faq.md; both "$file" all all
+done
+pull_request app/main.py; both "Python" all all
+pull_request rust/apps/server/check.py; both "Python among the Rust files" less all
+
+pull_request docs/faq.md
+EVENT=push both "a push" all all
+HEAD_REF=train/u both "a train" all all
+HEAD_REF=rust/ci-train-u-1234567 both "a side branch of a train" all all
+HEAD_SHA=$base both "another head" all all
+HEAD_SHA="" both "no head" all all
+pull_request; both "an empty list" all all
+pull_request docs/faq.md && git reset --quiet --hard "$HEAD_SHA"; both "no merge commit" all all
+pull_request docs/faq.md
+mkdir "$copy/bin"
+# shellcheck disable=SC2016 # the new script reads its own $1
+printf '#!/bin/sh\n[ "$1" != diff ] || exit 128\nexec %s "$@"\n' "$(command -v git)" > "$copy/bin/git"
+chmod +x "$copy/bin/git"
+PATH="$copy/bin:$PATH" both "a list that cannot be read" all all
+printf '#!/bin/sh\nexit 101\n' > "$copy/bin/cargo" && chmod +x "$copy/bin/cargo" && rm "$copy/bin/git"
+PATH="$copy/bin:$PATH" expect desktop all "crates that cannot be read"
+
+# The tests that read the changed files are among those that run.
+reads() {
+  local list test
+  pull_request "$1"
+  list=$(bash "$script" tests 2> /dev/null)
+  for test in "${@:2}"; do
+    [ ! -e "tests/test_$test.py" ] || [[ " ${list#tests=} " == *" tests/test_$test.py "* ]] ||
+      { echo "WRONG: test_$test.py does not run for $1" && failed=1; }
+  done
+}
+reads rust/apps/server/src/main.rs compat_python i18n_keys no_committed_credentials image_pins
+reads docs/faq.md docs_header_matches_the_brand no_committed_credentials image_pins
+
+# The workflows leave a job out for a clear "false" only. Without an answer they run it.
+for workflow in rust rust-desktop; do
+  if grep -n 'outputs\.desktop' ".github/workflows/$workflow.yml" | grep -vE "outputs\.desktop (==|!=) 'false'|desktop: \\$\{\{ steps\.scope\.outputs\.desktop \}\}"; then
+    echo "WRONG: $workflow.yml must compare with 'false'" && failed=1
+  fi
+done
+
+[ "$failed" = 0 ] && echo "ci-scope.sh runs what each change needs."
+exit "$failed"

@@ -35,6 +35,9 @@ jobs:
       actions: read
     outputs:
       skip: ${{ steps.find.outputs.skip }}
+      # "false" when the Desktop is not built from the changes. Only that leaves the macOS and
+      # Windows jobs out: without an answer they run.
+      desktop: ${{ steps.scope.outputs.desktop }}
     defaults:
       run:
         working-directory: .
@@ -60,6 +63,20 @@ jobs:
             echo "base..head status: ${status:-unknown}; passed rust/ci-train-* push runs: ${passed:-0}"
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+      # The merge commit and its two parents: what the pull request changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.find.outputs.skip != 'true'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: scope
+        if: steps.find.outputs.skip != 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/ci-scope.sh desktop >> "$GITHUB_OUTPUT"
 
   frontend:
     needs: dedup
@@ -88,7 +105,7 @@ jobs:
           retention-days: 1
 
   native:
-    needs: frontend
+    needs: [dedup, frontend]
     # Without this, a failed dedup would skip these builds although frontend passed.
     if: ${{ !cancelled() && needs.frontend.result == 'success' }}
     strategy:
@@ -96,7 +113,7 @@ jobs:
       matrix:
         # The release files for Linux are built on 22.04.
         os: [ubuntu-latest, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
-        exclude: ${{ fromJSON(startsWith(github.ref, 'refs/heads/rust/ci-') && !startsWith(github.ref, 'refs/heads/rust/ci-train-') && '[{"os":"macos-latest"},{"os":"windows-latest"},{"os":"windows-11-arm"}]' || '[]') }}
+        exclude: ${{ fromJSON(((startsWith(github.ref, 'refs/heads/rust/ci-') && !startsWith(github.ref, 'refs/heads/rust/ci-train-')) || needs.dedup.outputs.desktop == 'false') && '[{"os":"macos-latest"},{"os":"windows-latest"},{"os":"windows-11-arm"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -200,9 +217,9 @@ jobs:
   # The jobs above start the debug program. Only the release program has the frames of the release:
   # what fits there on the stack of the main thread, which is 1 MB on Windows, is seen here.
   windows-release-start:
-    needs: frontend
+    needs: [dedup, frontend]
     # Like the Windows builds above: for pull requests and trains, not for lanes.
-    if: ${{ !cancelled() && needs.frontend.result == 'success' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
+    if: ${{ !cancelled() && needs.frontend.result == 'success' && needs.dedup.outputs.desktop != 'false' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -222,7 +239,7 @@ jobs:
 
   windows-task-proof:
     needs: dedup
-    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && needs.dedup.outputs.desktop != 'false' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

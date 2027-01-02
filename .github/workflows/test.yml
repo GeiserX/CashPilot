@@ -47,6 +47,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: What a pull request may leave out
+        run: .github/scripts/ci-scope.test.sh
+
       # Nothing here parsed the JavaScript, and pytest cannot: appending a
       # syntax error to app.js leaves the whole suite green. What ships in that
       # state is a completely dead dashboard — app.js is one IIFE assigned to
@@ -257,20 +260,20 @@ jobs:
           done
 
   pytest:
-    name: pytest (shard ${{ matrix.shard }} of 4)
+    name: pytest (shard ${{ matrix.shard }} of 2)
     runs-on: ubuntu-latest
-    # One shard takes about a quarter of the 17 minutes. A hung test still
-    # ends its shard long before GitHub's six-hour default.
-    timeout-minutes: 30
+    # One of two shards takes about 25 minutes. A hung test still ends its
+    # shard long before GitHub's six-hour default.
+    timeout-minutes: 45
     strategy:
       # Every shard runs to the end, so one red run lists every failure.
       fail-fast: false
       matrix:
-        # Change the count here and in the two "of 4" / "/4" below together;
+        # Change the count here and in the two "of 2" / "/2" below together;
         # tests/test_ci_shards.py fails when they disagree.
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     env:
-      CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/4
+      CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/2
       CASHPILOT_TEST_SHARD_REPORT: shard-report-${{ matrix.shard }}.json
       COVERAGE_FILE: .coverage.shard-${{ matrix.shard }}
       # tests/test_proxy_tunnel_real_docker.py runs only with this set. The
@@ -312,8 +315,22 @@ jobs:
       # test failures, so the plain pass proved nothing extra. Each shard
       # collects the whole suite and keeps its own modules (tests/shards.py);
       # -rs lists every skipped test with its reason.
+      # A pull request that changes only rust/ or the documentation runs the tests that
+      # read such files. Anything else, and every push, runs them all.
+      - name: Which tests this change needs
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/ci-scope.sh tests >> "$GITHUB_OUTPUT"
+
       - name: Run this shard of the tests with coverage
-        run: uv run pytest tests/ --tb=short -rs --cov=app --cov-report=
+        env:
+          TESTS: ${{ steps.scope.outputs.tests }}
+        run: |
+          read -ra tests <<< "${TESTS:-tests/}"
+          uv run pytest "${tests[@]}" --tb=short -rs --cov=app --cov-report=
 
       - name: Keep the shard's coverage and report
         if: always()

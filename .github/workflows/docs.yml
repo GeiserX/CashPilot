@@ -55,7 +55,8 @@ on:
 # later could deploy last and publish a stale site. Pull requests get their own group.
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: false
+  # A new push replaces a pull request's run. Deployments of main wait for each other.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
