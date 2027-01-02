@@ -655,7 +655,8 @@ daemon's DNS servers. In 4.0 empty means unset, so they get `1.1.1.1` and
 `9.9.9.9`. A container keeps its DNS servers until it is next deployed.
 
 **What to do.** Nothing if these two servers are fine. To use your own resolver,
-set `CASHPILOT_CONTAINER_DNS` to its IP address and redeploy the containers. On
+set `CASHPILOT_CONTAINER_DNS` to its IP address, run `docker compose up -d` so
+that the worker starts again with it, and then redeploy the containers. On
 CashPilotClub's isolated network the fence drops lookups to a private address,
 such as a resolver on your LAN, so name a public one there. A resolver on the
 LAN works only on

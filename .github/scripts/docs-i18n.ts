@@ -4,8 +4,8 @@
 //   bun .github/scripts/docs-i18n.ts build [locale ...]
 //   bun .github/scripts/docs-i18n.ts anchors <page.md>
 //
-// Run from the repository root. `build` needs the English site in site/ and the `python` that
-// Zensical is installed in.
+// Run from the repository root. `build` and `anchors` need the English site in site/, and `build`
+// needs the `python` that Zensical is installed in.
 //
 // Zensical gives a project one language: HTML allows one per document, and the theme takes its
 // `lang`, `dir` and words from `theme.language`. So each locale is its own build:
@@ -52,7 +52,8 @@ const LINKS = [
   /^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)/gm, // [ref]: url
 ];
 
-const read = (path: string) => readFileSync(path, 'utf8');
+/** A text file. Git on Windows can write its lines with \r\n. */
+export const read = (path: string) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n');
 const toml = (path: string) => Bun.TOML.parse(read(path)) as any;
 const markdown = (folder: string) => (existsSync(folder) ? [...new Glob('**/*.md').scanSync({ cwd: folder })].sort() : []);
 
@@ -379,7 +380,10 @@ if (import.meta.main) {
   if (command === 'check' && args.length === 0) process.exit(check());
   if (command === 'build') process.exit(build(args));
   if (command === 'anchors' && args.length === 1) {
-    console.log(headingIds(splitFront(read(`docs/${args[0]}`))[1]).join('\n'));
+    // The built page, because upgrading.md only includes another file.
+    const page = `site/${pageUrl(args[0])}index.html`;
+    if (!existsSync(page)) fail(`${page} missing: build the English site first`);
+    console.log(builtIds(page).join('\n'));
     process.exit(0);
   }
   console.log('usage: bun .github/scripts/docs-i18n.ts check | build [locale ...] | anchors <page.md>');

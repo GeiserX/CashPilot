@@ -74,7 +74,7 @@ export function readPage(html: string): Page {
       continue;
     }
     if (tag === 'script' || tag === 'style') {
-      const end = new RegExp(`</${tag}`, 'gi');
+      const end = new RegExp(`</${tag}(?=[\\s/>])`, 'gi');
       end.lastIndex = TOKEN.lastIndex;
       TOKEN.lastIndex = end.exec(html)?.index ?? html.length;
     }
@@ -96,7 +96,7 @@ export function readPage(html: string): Page {
     const inDrawing = drawing.at(-1) || tag === 'svg' || tag === 'math';
     if (inDrawing && token.groups.attributes.endsWith('/')) continue;
     if (isOpen('article') && !inDrawing && HIDES.includes(tag)) page.hiding.push(tag);
-    if (isOpen('article') || !HIDES_UNCLOSED.includes(tag)) open[tag] = (open[tag] ?? 0) + 1;
+    if (!HIDES_UNCLOSED.includes(tag) || (isOpen('article') && !inDrawing)) open[tag] = (open[tag] ?? 0) + 1;
     if (tag === 'svg' || tag === 'math') drawing.push(true);
     if (tag === 'foreignobject') drawing.push(false);
   }

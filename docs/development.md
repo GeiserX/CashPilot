@@ -24,7 +24,7 @@ To translate a page, or to fix a translation:
 2. Put the English page's hash in the front matter: `source_hash: <hash>`. `check` prints the hash it expects when a page has none. When the English page changes later, the translation shows a note that links the newer English page until someone updates it.
 3. Never translate code blocks, inline code, commands, environment variables, file paths or link targets. Referral links stay exactly as they are, and their disclosure lines are translated in full.
    Copy each count marker such as `<!-- n:docker -->21<!-- /n -->` as it is: the build fills in the number from the catalog, and `check` fails on a count typed without its marker.
-4. Keep each heading's English id, so links into the page still work: `## Preguntas frecuentes { #frequently-asked-questions }`. `bun .github/scripts/docs-i18n.ts anchors faq.md` lists them.
+4. Keep each heading's English id, so links into the page still work: `## Preguntas frecuentes { #frequently-asked-questions }`. After an English build, `bun .github/scripts/docs-i18n.ts anchors faq.md` lists them.
 5. Translate the navigation labels and the notes in `docs/i18n/<lang>/locale.toml`.
 6. Run the same checks as CI. They need [Bun](https://bun.sh) 1.3 and the packages in `docs/requirements-docs.txt`:
 

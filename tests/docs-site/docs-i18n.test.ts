@@ -1,6 +1,9 @@
 // The check of the translated docs finds what a translation must not change.
 import { expect, test } from 'bun:test';
-import { headingIds, sourceHash, splitFront, translationProblems } from '../../.github/scripts/docs-i18n';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { headingIds, read, sourceHash, splitFront, translationProblems } from '../../.github/scripts/docs-i18n';
 
 const ENGLISH = `---
 title: Start
@@ -76,4 +79,23 @@ test('the heading ids are those of the built page', () => {
 test('the front matter is no part of the page', () => {
   expect(splitFront(GERMAN)[0]).toBe('source_hash: 0123456789ab\n');
   expect(splitFront('# A\n---\nb\n---\n')).toEqual(['', '# A\n---\nb\n---\n']);
+});
+
+test('a page with the line ends of Windows is the same page', () => {
+  const folder = mkdtempSync(`${tmpdir()}/i18n-`);
+  writeFileSync(`${folder}/page.md`, GERMAN.replaceAll('\n', '\r\n'));
+  expect(read(`${folder}/page.md`)).toBe(GERMAN);
+  rmSync(folder, { recursive: true });
+});
+
+test('the anchors are those of the built page, also of a page that includes another file', () => {
+  const folder = mkdtempSync(`${tmpdir()}/i18n-`);
+  const anchors = () => Bun.spawnSync(['bun', resolve('.github/scripts/docs-i18n.ts'), 'anchors', 'upgrading.md'], { cwd: folder });
+  mkdirSync(`${folder}/docs`);
+  writeFileSync(`${folder}/docs/upgrading.md`, '--8<-- "UPGRADING.md"\n');
+  expect(anchors().exitCode).toBe(1);
+  mkdirSync(`${folder}/site/upgrading`, { recursive: true });
+  writeFileSync(`${folder}/site/upgrading/index.html`, '<h2 id="menu">Menu</h2><article><h1 id="upgrading">U</h1><p id="x"></p><h2 id="from-3x">3</h2></article>');
+  expect(anchors().stdout.toString()).toBe('upgrading\nfrom-3x\n');
+  rmSync(folder, { recursive: true });
 });

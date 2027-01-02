@@ -82,6 +82,8 @@ test('code, scripts, drawings and comments are not read as text', () => {
   expect(plainUrls).toEqual([]);
   expect(hiding).toEqual([]);
   expect(readPage('<article><svg><a href="#x"/></svg> http://a.b</article>').plainUrls).toEqual(['http://a.b']);
+  expect(readPage('<article><svg><textarea></svg></article>').hiding).toEqual([]);
+  expect(readPage(`<script>'</scripted><a href="no">'</script >`).links).toEqual([]);
 });
 
 test('a page that nothing links to, and a page without its Markdown copy, are found', () => {
