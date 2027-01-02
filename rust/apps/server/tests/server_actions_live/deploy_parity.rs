@@ -3616,3 +3616,42 @@ async fn a_recreated_worker_keeps_its_name() {
     beat_as(&env, &token, &cid, "0111c4f0efd6").await;
     assert_eq!(name(&cid), "delta");
 }
+
+/// 1,000 ports took about 51 s to start, longer than a deploy can wait for.
+#[tokio::test]
+async fn a_recorded_port_range_too_wide_to_start_is_refused_until_a_narrower_one_is_typed() {
+    let info = format!(r#"{{"docker_available":true,"features":{ALL_WORKER_FEATURES}}}"#);
+    let info: Value = serde_json::from_str(&info).unwrap();
+    let (env, log, id) = boxed(true, 0, info, json!([])).await;
+    record(
+        &env,
+        id,
+        "mysterium",
+        json!({
+            "image": "mysteriumnetwork/myst",
+            "env": {"UDP_PORTS": "23000:23999", "UI_ADDRESS": "127.0.0.1"},
+            "volumes": {"mysterium-data": {"bind": "/var/lib/mysterium-node", "mode": "rw"}}
+        }),
+    );
+    let path = format!("/api/deploy/mysterium?worker_id={id}");
+    let redeploy = |typed: Value| {
+        let body =
+            json!({"env": typed, "replace_existing": true, "expected_containers": {"1": CID}});
+        call(&env, Method::POST, &path, body)
+    };
+    let (status, body) = redeploy(json!({})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let text = body["detail"].as_str().unwrap();
+    assert!(text.contains("spans 1000 ports"), "{text}");
+    assert!(
+        text.contains("at most 300") && text.contains("23000:23299"),
+        "{text}"
+    );
+    assert!(text.contains("was not touched"), "{text}");
+    assert_eq!(posted(&log), Value::Null, "the worker was asked to deploy");
+
+    let (status, body) = redeploy(json!({"UDP_PORTS": "23000:23299"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let ports = posted(&log)["ports"].as_object().unwrap().clone();
+    assert_eq!(ports.keys().filter(|p| p.ends_with("/udp")).count(), 300);
+}

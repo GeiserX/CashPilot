@@ -271,6 +271,9 @@ async fn spawn_fake_docker(
             .delete(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(name): Path<String>| async move {
                 let mut g = st.lock().unwrap();
                 g.calls.push(("DELETE".into(), format!("/volumes/{name}")));
+                if let Some((code, msg)) = g.take_fault(&format!("remove_volume:{name}")) {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
                 if g.volumes.remove(&name).is_some() {
                     StatusCode::NO_CONTENT.into_response()
                 } else {
@@ -461,6 +464,11 @@ async fn spawn_fake_docker(
                 g.calls.push(("GET".into(), format!("/containers/{id}/json")));
                 if id.starts_with("cid-")
                     && let Some((code, msg)) = g.take_fault("inspect_created")
+                {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
+                if id == "cashpilot-ui"
+                    && let Some((code, msg)) = g.take_fault("inspect_dashboard")
                 {
                     return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                 }
@@ -5273,3 +5281,7 @@ async fn failed_recovered_asides_write_and_removal_blocks_mount_reuse() {
 mod image_update_trial;
 #[path = "worker_deploy_live/init_image_refused.rs"]
 mod init_image_refused;
+#[path = "worker_deploy_live/host_rights.rs"]
+mod host_rights;
+#[path = "worker_deploy_live/volumes.rs"]
+mod volumes;

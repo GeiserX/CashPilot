@@ -1935,3 +1935,25 @@ async fn failed_start_retry_respects_start_wait_when_gated_lock_held() {
         "timed-out retry must not start earner"
     );
 }
+
+#[tokio::test]
+async fn a_node_put_back_by_hand_after_a_failed_deploy_is_stopped_and_says_what_brings_it_back() {
+    let mut m = base_mock();
+    m.containers.push(old_mysterium(true));
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+    lan_fence::mark_failed(&h.state, "cashpilot-mysterium", true);
+    let held = lan_fence::guard(&h.state).await;
+    assert!(h.log().iter().any(|l| l == "stop cashpilot-mysterium"));
+    let why = &held["cashpilot-mysterium"];
+    assert!(why.contains("put back or started by hand"), "{why}");
+    assert!(why.contains("Redeploy it from the CashPilot Club dashboard"));
+
+    // The heartbeat carries the sentence, and the code for the dashboard's own language.
+    let sent = read_routes::list_managed_containers(&h.state)
+        .await
+        .unwrap();
+    let mut sent = sent.iter();
+    let node = sent.find(|c| c["name"] == "cashpilot-mysterium").unwrap();
+    assert_eq!(node["held"], json!(why));
+    assert_eq!(node["held_reason"]["code"], "reason.held.failed_deploy");
+}

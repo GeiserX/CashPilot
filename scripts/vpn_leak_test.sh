@@ -43,7 +43,7 @@
 #      the earner reaches nothing;
 #   i. the tunnel's log and its processes' command lines hold no key. That
 #      the worker's create call holds none is a unit test
-#      (tests/test_worker_wireguard.py), since the lab makes the tunnel itself.
+#      (rust/crates/tunnel-spec/tests/spec_parity.rs), since the lab makes the tunnel itself.
 #
 # Last, the escape check, the capture and the canary run once more against a
 # namespace opened on purpose (the tunnel's firewall table deleted and a

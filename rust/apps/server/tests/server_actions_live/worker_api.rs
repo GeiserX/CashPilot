@@ -4,6 +4,11 @@ use axum::body::Bytes;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 
+#[path = "worker_api/copy_removal.rs"]
+mod copy_removal;
+#[path = "worker_api/wireguard.rs"]
+mod wireguard;
+
 #[derive(Debug)]
 struct Seen {
     method: Method,
@@ -21,6 +26,7 @@ enum WorkerMode {
     KeyRefused,
     Timeout,
     Worker5xx,
+    Busy,
 }
 #[derive(Clone, Default)]
 struct Capture(Arc<Mutex<Vec<Seen>>>, Arc<Mutex<WorkerMode>>);
@@ -79,6 +85,9 @@ async fn observe(
             Json(json!({"detail":"worker unavailable"})),
         )
             .into_response();
+    }
+    if mode == WorkerMode::Busy {
+        return (StatusCode::CONFLICT, Json(json!({"detail":"busy"}))).into_response();
     }
     if mode == WorkerMode::ProxyTestError && uri.path() == "/api/proxy-test" {
         return (
