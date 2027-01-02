@@ -5251,6 +5251,72 @@ fn full_cleanup_without_keyring_erases_file_keys_even_on_retry() {
     }
 }
 
+/// The real Secret Service code, in a child copy of this test binary for each bus address.
+/// No address here leads to a bus, so no keyring is ever asked.
+#[cfg(target_os = "linux")]
+#[test]
+fn full_cleanup_of_key_files_needs_no_session_bus() {
+    use cashpilot_desktop_runtime::keychain::{FALLBACK_MASTER_KEY, OsKeychain};
+    use std::os::unix::fs::PermissionsExt;
+
+    const CHILD: &str = "CASHPILOT_NO_BUS_CHILD";
+    if let Some(folder) = std::env::var_os(CHILD) {
+        println!("{:?}", full_cleanup(Path::new(&folder), &OsKeychain));
+        return;
+    }
+    let tmp = TempDir::new().unwrap();
+    let at = |name: &str| tmp.path().join(name);
+    // A socket file that nobody listens on any more, and one in a closed folder.
+    drop(std::os::unix::net::UnixListener::bind(at("left")).unwrap());
+    fs::create_dir(at("closed")).unwrap();
+    fs::set_permissions(at("closed"), fs::Permissions::from_mode(0o000)).unwrap();
+    let root = fs::read_dir(at("closed")).is_ok();
+    fs::create_dir(at("runtime")).unwrap();
+    for (case, bus, erased) in [
+        ("missing", Some("gone"), true),
+        ("refused", Some("left"), true),
+        ("unset", None, true),
+        ("denied", Some("closed/bus"), false),
+    ] {
+        if root && case == "denied" {
+            continue; // Nothing is closed for root.
+        }
+        let folder = at(&format!("home-{case}")).join("data");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("config.json"), b"{}").unwrap();
+        fs::write(folder.join(FALLBACK_MASTER_KEY), b"test fixture").unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "full_cleanup_of_key_files_needs_no_session_bus",
+                "--nocapture",
+            ])
+            .env(CHILD, &folder)
+            // Without an address the bus is looked for in this folder.
+            .env("XDG_RUNTIME_DIR", at("runtime"))
+            .env_remove("DBUS_SESSION_BUS_ADDRESS");
+        if let Some(bus) = bus {
+            let address = format!("unix:path={}", at(bus).display());
+            child.env("DBUS_SESSION_BUS_ADDRESS", address);
+        }
+        let out = child.output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && text.contains("1 passed"),
+            "{case}: {text}"
+        );
+        assert_eq!(!folder.exists(), erased, "{case}: {text}");
+        assert_eq!(text.contains("key files"), erased, "{case}: {text}");
+        if !erased {
+            assert!(text.to_lowercase().contains("unlock"), "{case}: {text}");
+            assert!(!folder.join(".cashpilot-erasing").exists(), "{case}");
+            assert!(folder.join(FALLBACK_MASTER_KEY).exists(), "{case}");
+        }
+    }
+    fs::set_permissions(at("closed"), fs::Permissions::from_mode(0o700)).unwrap();
+}
+
 #[test]
 fn full_cleanup_locked_keyring_stops_before_marking_or_deleting() {
     use cashpilot_desktop_runtime::crypto::MasterKey;
