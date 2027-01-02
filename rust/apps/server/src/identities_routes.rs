@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 use crate::{
     custom_services_routes::load_custom_service,
     live_routes,
-    net_earnings_routes::add_audit_event,
+    net_earnings_routes::{add_audit_event, audit_done},
     restore_uploads::RESTORE_HEADER_MAX,
     s6a_support::{
         Tr, detail, heartbeat_partial, internal_error, is_android, is_desktop, list_workers,
@@ -625,13 +625,12 @@ async fn add_identity(
         }
         Err(_) => return internal_error(),
     };
-    // `_audit` is best effort in 3.x: a failed write is logged, never the answer.
-    let _ = add_audit_event(
+    audit_done(
         &state.store,
+        principal.as_ref().map(|Extension(p)| p),
         "identity_add",
         &format!("{slug}|{label}|copy {copy}"),
         "added",
-        principal.as_ref().map(|Extension(p)| p),
         Some(worker_id),
         "",
     );
@@ -836,12 +835,12 @@ async fn forget_identity(
         }
         Err(_) => return internal_error(),
     }
-    let _ = add_audit_event(
+    audit_done(
         &state.store,
+        principal.as_ref().map(|Extension(p)| p),
         "identity_forget",
         &format!("{}|{}|copy {}", row.slug, row.name, row.instance),
         "deleted",
-        principal.as_ref().map(|Extension(p)| p),
         Some(row.worker_id),
         "",
     );
@@ -959,6 +958,26 @@ fn identity_in_use(
     }
     found.remove(&except_worker.unwrap_or(-1));
     Ok(found.into_iter().collect())
+}
+
+/// The names of the other boxes that already run this id, for the question a deploy asks.
+pub(crate) fn boxes_using(
+    store: &ServerStore,
+    slug: &str,
+    name: &str,
+    value: &str,
+    own_box: i64,
+) -> Result<Vec<String>, rusqlite::Error> {
+    let rows = load_identities(store)?;
+    let used = identity_in_use(store, &rows, slug, name, value, Some(own_box))?;
+    Ok(crate::worker_proxy::try_workers(store)?
+        .into_iter()
+        .filter(|w| used.contains(&w.id))
+        .map(|w| match w.name.is_empty() {
+            true => format!("worker {}", w.id),
+            false => w.name,
+        })
+        .collect())
 }
 
 /// Port of `app/main.py:api_identity_reuse` (`GET /api/identities/reuse/{slug}`).

@@ -571,7 +571,7 @@ fn build_routers_inner(
             fixed_now,
         ))
         .merge(metadata_routes::routes(actions.clone(), activity.clone()))
-        .merge(crate::action_routes::images::routes(actions))
+        .merge(crate::action_routes::images::routes(actions.clone()))
         .merge(cashpilot_supporter_api::routes_with_store(
             cfg.store.as_ref().clone(),
         ))
@@ -579,7 +579,7 @@ fn build_routers_inner(
             |key| std::env::var(key).ok(),
             env_info_labels,
         ))
-        .merge(custom_services_routes::routes(cfg.store.clone()))
+        .merge(custom_services_routes::routes(actions))
         .merge(crate::desktops::routes(
             cfg.store.clone(),
             auth.clone(),

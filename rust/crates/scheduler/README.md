@@ -65,7 +65,7 @@ sit outside the interval executor's instance limit and shutdown.
 | main.py collection lock, attempt stamps, deadline and health | test_collection_run_timeout.py, test_cancelled_collection_run.py, test_ui_health_endpoint.py |
 | update_check.py independent cooldowns | test_update_check_retry_after_failure.py, test_update_security_releases.py |
 | main.py and database.py device link retry window | test_device_link_retry.py, test_retrying_device_notice.py |
-| image_updates.py, claims.py and routers/claims.py per-service timing | test_image_updates.py, test_claims.py |
+| image_updates.py, claims.py and routers/claims.py per-service timing | [images/tests.rs](../../apps/server/src/action_routes/images/tests.rs), test_claims.py |
 
 The host owns startup checks, runtime task execution, database writes,
 release payloads, metrics, notifications and the job bodies. For the

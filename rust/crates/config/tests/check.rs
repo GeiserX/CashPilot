@@ -375,6 +375,30 @@ fn old_names_are_listed_without_failing_the_check() {
     assert_eq!(report.exit_code(), 0);
 }
 
+// 4.0 offered CASHPILOT_LOG in its templates and never used it. An install that still sets it,
+// to anything, starts and logs one line; the empty value a compose file passes logs nothing.
+#[test]
+fn a_leftover_log_setting_logs_one_line_and_refuses_nothing() {
+    let host = Host::new();
+    let run = |role, value| {
+        let env = host.env(&[("CASHPILOT_LOG", value)]);
+        let report = match role {
+            Role::Server => check::server(&env).0,
+            Role::Worker => check::worker(&env, "n").0,
+        };
+        let lines: Vec<_> = report.startup_lines().map(|f| f.to_string()).collect();
+        (report.exit_code(), lines)
+    };
+    for role in [Role::Server, Role::Worker] {
+        for value in ["info", "debug,json", "verbose,xml"] {
+            let line =
+                "CASHPILOT_LOG is no longer used and is harmless to keep: it never changed the log";
+            assert_eq!(run(role, value), (0, vec![line.to_owned()]), "{value}");
+        }
+        assert_eq!(run(role, ""), (0, vec![]));
+    }
+}
+
 // Matrix row 5: every key set to its own example value, plus the legacy
 // names, `_FILE` secrets and a mismatched encryption key. Nothing refuses,
 // and every value set in the environment is the value in effect.
@@ -2048,4 +2072,113 @@ fn captcha_placeholders_match_3x() {
     for value in ["0x4AAAAAAA", "${a}b", "$", "${", "$1abc", "real-key-value"] {
         assert!(!is_captcha_placeholder(value), "{value}");
     }
+}
+
+// 3.x `app/metrics.py` setup() warned at start; the server's access rule is
+// `read_metrics_token` in apps/server/src/listener.rs.
+#[test]
+fn open_metrics_are_called_out_at_start_and_in_the_check() {
+    const ON: (&str, &str) = ("CASHPILOT_METRICS_ENABLED", "true");
+    const TOKEN: &str = "CASHPILOT_METRICS_TOKEN";
+    let host = Host::new();
+    let file = host.write("metrics-token", "scrape-test\n");
+    let warned = |pairs: &[(&str, &str)]| {
+        let (report, settings) = check::server(&host.env(pairs));
+        assert!(settings.is_some(), "{pairs:?}: {:?}", report.findings);
+        let warnings = messages(&report, Level::Warn);
+        assert_eq!(report.startup_lines().count(), warnings.len(), "{pairs:?}");
+        assert_eq!(
+            report.exit_code(),
+            if warnings.is_empty() { 0 } else { 2 },
+            "{pairs:?}"
+        );
+        warnings
+    };
+    for open in [
+        &[ON][..],
+        &[ON, (TOKEN, "")],
+        &[ON, ("CASHPILOT_METRICS_TOKEN_FILE", " ")],
+    ] {
+        let warnings = warned(open);
+        assert_eq!(warnings.len(), 1, "{open:?}: {warnings:?}");
+        for part in ["needs no login", "earnings", TOKEN, "reverse proxy"] {
+            assert!(warnings[0].contains(part), "{part}: {warnings:?}");
+        }
+    }
+    for silent in [
+        &[ON, (TOKEN, "scrape-test")][..],
+        // The server asks for a token of only spaces too.
+        &[ON, (TOKEN, "   ")],
+        &[ON, ("CASHPILOT_METRICS_TOKEN_FILE", file.as_str())],
+        &[],
+        &[("CASHPILOT_METRICS_ENABLED", "false")],
+        &[(TOKEN, "scrape-test")],
+    ] {
+        assert_eq!(warned(silent), [""; 0], "{silent:?}");
+    }
+}
+
+#[test]
+fn an_unreadable_metrics_token_file_refuses_without_the_open_warning() {
+    let host = Host::new();
+    let missing = host.path("nowhere").display().to_string();
+    let (report, settings) = check::server(&host.env(&[
+        ("CASHPILOT_METRICS_ENABLED", "true"),
+        ("CASHPILOT_METRICS_TOKEN_FILE", missing.as_str()),
+    ]));
+    assert!(settings.is_none());
+    assert_eq!(messages(&report, Level::Refuse).len(), 1);
+    assert_eq!(messages(&report, Level::Warn), [""; 0]);
+}
+
+// 3.x started and took the first key that matched. The start refuses through the same
+// function (server-auth's `BearerKeys::validate`).
+#[test]
+fn two_access_keys_with_one_value_are_refused_by_name_only() {
+    const READ: &str = "CASHPILOT_READONLY_API_KEY";
+    const ADMIN: &str = "CASHPILOT_ADMIN_API_KEY";
+    const FLEET: &str = "CASHPILOT_API_KEY";
+    const SAME: &str = "one-value-for-two";
+    let host = Host::new();
+    let file = host.write("key", &format!("{SAME}\n"));
+    let refused = |host: &Host, pairs: &[(&str, &str)]| {
+        let env = host.env(pairs);
+        let (report, settings) = check::server(&env);
+        let refused = messages(&report, Level::Refuse);
+        assert_eq!(settings.is_none(), !refused.is_empty(), "{pairs:?}");
+        for args in [&["--upgrade".to_owned()][..], &["--json".to_owned()], &[]] {
+            let (text, code) = check::run(Role::Server, args, &env, "n");
+            assert_eq!(code == 1, !refused.is_empty(), "{pairs:?}: {text}");
+            assert!(!text.contains(SAME), "{text}");
+        }
+        refused
+    };
+    let says = |first: &str, second: &str| {
+        format!(
+            "{first} and {second} have the same value, so the server cannot tell who is calling; give each key its own value"
+        )
+    };
+    for (first, second) in [(READ, ADMIN), (READ, FLEET), (ADMIN, FLEET)] {
+        let from_file = format!("{second}_FILE");
+        for other in [
+            (second, SAME),
+            (second, " one-value-for-two "),
+            (from_file.as_str(), file.as_str()),
+        ] {
+            assert_eq!(
+                refused(&host, &[(first, SAME), other]),
+                [says(first, second)]
+            );
+        }
+    }
+    let all = [(READ, SAME), (ADMIN, SAME), (FLEET, SAME)];
+    assert_eq!(refused(&host, &all).len(), 3);
+    let differ = [(READ, "read"), (ADMIN, "admin"), (FLEET, "fleet")];
+    assert_eq!(refused(&host, &differ), [""; 0]);
+    assert_eq!(refused(&host, &[(READ, ""), (ADMIN, " ")]), [""; 0]);
+
+    // The key that the server made itself at an earlier start.
+    host.write("fleet/.fleet_key", SAME);
+    assert_eq!(refused(&host, &[(ADMIN, SAME)]), [says(ADMIN, FLEET)]);
+    assert_eq!(refused(&host, &[(ADMIN, "admin")]), [""; 0]);
 }

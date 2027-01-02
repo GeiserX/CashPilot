@@ -1119,6 +1119,59 @@ async fn proxied_only_refuses_start_and_stop_uses_catalog_timeout() {
     );
 }
 
+/// An earner that shares a network shares it with one of this worker's tunnels, or it does not
+/// start: a stranger's container is not a route.
+#[tokio::test]
+async fn an_earner_joined_to_something_else_than_a_tunnel_is_not_started() {
+    for (labels, allowed) in [
+        (json!({"cashpilot.role": "tunnel"}), true),
+        (json!({}), false),
+        (
+            json!({"cashpilot.role": "tunnel", "cashpilot.version": "1"}),
+            false,
+        ),
+        (
+            json!({"cashpilot.role": "tunnel", "cashpilot.managed": "false"}),
+            false,
+        ),
+        (Value::Null, false),
+    ] {
+        let mut fake = FakeDockerState::default();
+        if !labels.is_null() {
+            fake.containers.insert(
+                "other".into(),
+                managed("honeygain", "other", "id-other", labels.clone(), json!({})),
+            );
+        }
+        fake.containers.insert(
+            "cashpilot-honeygain".into(),
+            managed(
+                "honeygain",
+                "cashpilot-honeygain",
+                "id-hg",
+                json!({}),
+                json!({"NetworkMode": "container:other"}),
+            ),
+        );
+        let h = harness(fake, |_| {}).await;
+        let (status, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/start",
+            TOK,
+            None,
+        )
+        .await;
+        if allowed {
+            assert_eq!(status, StatusCode::OK, "{labels}: {body}");
+            continue;
+        }
+        assert_eq!(status, StatusCode::FORBIDDEN, "{labels}: {body}");
+        assert_eq!(body["detail"]["error"], "route_not_tunnel", "{labels}");
+        assert_docker_untouched(&h.fake);
+    }
+}
+
 /// B3: a delete with its data refuses the catalog's critical volumes unless the owner's
 /// approval names exactly the reviewed set, and `only_if_restore_unfinished` removes nothing
 /// when no restore is unfinished.
@@ -2087,6 +2140,47 @@ async fn w2b_gvisor_down_or_bad_engine_is_unavailable_without_creation() {
         let engine = engine.lock().unwrap();
         assert_eq!(engine.requests[0], "GET /_ping");
         assert!(engine.created.is_empty() && engine.removed.is_empty());
+    }
+}
+
+/// The socket proxy answers 403 for a container without the worker's owner label. The worker of
+/// the Home Assistant add-on is one, so its check runs from `CASHPILOT_HELPER_IMAGE`.
+#[tokio::test]
+async fn gvisor_check_runs_from_the_named_image_when_the_proxy_hides_the_worker() {
+    let pinned = format!(
+        "drumsergio/cashpilot-worker:3.6.0@sha256:{}",
+        "a".repeat(64)
+    );
+    for helper_image in [Some(pinned), None] {
+        let mut fake = gvisor_engine();
+        fake.replies.insert(
+            "GET /containers/cashpilot-worker/json".into(),
+            (
+                StatusCode::FORBIDDEN,
+                br#"{"message":"owner policy denied access to containers"}"#.to_vec(),
+            ),
+        );
+        let docker = Arc::new(Mutex::new(fake));
+        let mut state = WorkerState::new(default_auth(), spawn_fake_docker(docker.clone()).await);
+        state.hostname = "cashpilot-worker".into();
+        state.container_network = Some("earners".into());
+        state.helper_image = helper_image.clone();
+        let app = build_worker_router_with_state(Arc::new(state));
+        let (status, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let engine = docker.lock().unwrap();
+        if let Some(image) = helper_image {
+            assert_eq!(body["state"], "green", "{body}");
+            assert_probe_cleaned(&engine);
+            assert_eq!(engine.created[0]["Image"], image);
+        } else {
+            assert_eq!(body["state"], "red", "{body}");
+            assert_eq!(
+                body["message"],
+                "The worker could not find its own image to run the probe from."
+            );
+            assert!(engine.created.is_empty());
+        }
     }
 }
 
@@ -4832,6 +4926,122 @@ async fn ping_http_500_counts_as_docker_outage_in_health() {
     })
     .await
     .expect("test timed out");
+}
+
+/// What the worker's own page says under "Docker access".
+#[cfg(unix)]
+async fn docker_access_on_the_page(h: &Harness) -> String {
+    let (status, html) = send(&h.app, Method::GET, "/", TOK, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, rest) = html
+        .as_str()
+        .unwrap()
+        .split_once("<label>Docker access</label><span>")
+        .expect("the page names the way to Docker");
+    rest.split_once("</span>").unwrap().0.to_owned()
+}
+
+/// A worker behind a proxy that runs this release's policy.
+#[cfg(unix)]
+fn behind_a_current_proxy(ws: &mut WorkerState) {
+    ws.docker_proxied = true;
+    ws.version = "4.1.0".to_owned();
+    ws.raw_socket = ws.data_dir.join("docker.sock");
+    ws.proxy_digest_path = ws.data_dir.join("policy.digest");
+    let digest = cashpilot_socket_policy::digest().unwrap();
+    std::fs::write(&ws.proxy_digest_path, digest).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_worker_page_warns_about_nothing_on_a_healthy_install() {
+    let h = harness(FakeDockerState::default(), behind_a_current_proxy).await;
+    assert_eq!(docker_access_on_the_page(&h).await, "socket proxy");
+
+    let mut socket = None;
+    let h = harness(FakeDockerState::default(), |ws| {
+        ws.docker_proxied = false;
+        ws.raw_socket = ws.data_dir.join("docker.sock");
+        ws.proxy_digest_path = ws.data_dir.join("no-digest");
+        socket = Some(std::os::unix::net::UnixListener::bind(&ws.raw_socket).unwrap());
+    })
+    .await;
+    assert_eq!(
+        docker_access_on_the_page(&h).await,
+        "direct socket (root on this host)"
+    );
+    drop(socket);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_worker_page_says_to_remove_a_raw_socket_mounted_beside_the_proxy() {
+    let (mut socket, mut path) = (None, String::new());
+    let h = harness(FakeDockerState::default(), |ws| {
+        behind_a_current_proxy(ws);
+        socket = Some(std::os::unix::net::UnixListener::bind(&ws.raw_socket).unwrap());
+        path = ws.raw_socket.display().to_string();
+    })
+    .await;
+    assert_eq!(
+        docker_access_on_the_page(&h).await,
+        format!("socket proxy, but {path} is also mounted: remove that path from the worker")
+    );
+    drop(socket);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_worker_page_notes_a_raw_socket_that_the_worker_cannot_open() {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut socket, mut path) = (None, std::path::PathBuf::new());
+    let h = harness(FakeDockerState::default(), |ws| {
+        behind_a_current_proxy(ws);
+        socket = Some(std::os::unix::net::UnixListener::bind(&ws.raw_socket).unwrap());
+        path = ws.raw_socket.clone();
+    })
+    .await;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(
+        docker_access_on_the_page(&h).await,
+        format!(
+            "socket proxy ({} is in this container, but the worker&#x27;s user cannot open it. \
+             If your install lets you, remove that path from the worker&#x27;s container.)",
+            path.display()
+        )
+    );
+    drop(socket);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_worker_page_says_how_to_renew_a_proxy_with_an_old_policy() {
+    let h = harness(FakeDockerState::default(), |ws| {
+        behind_a_current_proxy(ws);
+        std::fs::write(&ws.proxy_digest_path, "0123456789ab").unwrap();
+    })
+    .await;
+    let text = docker_access_on_the_page(&h).await;
+    assert!(
+        text.starts_with(
+            "socket proxy: its policy is not the one this worker image (v4.1.0) expects"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("drumsergio/cashpilot-socket-proxy:4.1.0"),
+        "{text}"
+    );
+    assert!(text.contains("compose"), "{text}");
+
+    // Installed without Compose, as on Unraid: no compose command there.
+    h.fake.lock().unwrap().containers.insert(
+        "cashpilot-worker".into(),
+        json!({"Id": "w1", "Name": "/cashpilot-worker", "Config": {"Labels": {}}}),
+    );
+    let text = docker_access_on_the_page(&h).await;
+    assert!(text.contains("Unraid"), "{text}");
+    assert!(!text.contains("docker compose"), "{text}");
 }
 
 #[tokio::test]

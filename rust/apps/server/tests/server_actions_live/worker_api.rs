@@ -15,6 +15,7 @@ struct Seen {
 enum WorkerMode {
     #[default]
     Normal,
+    FloatingImage,
     MalformedJson,
     ProxyTestError,
     KeyRefused,
@@ -118,6 +119,10 @@ async fn observe(
         }
         "/api/proxied/honeygain/1/deploy" if bytes.is_empty()=>json!({"expected_container":"a".repeat(64)}),
         "/api/proxied/honeygain/1/deploy"=>json!({"exit":{"ip":"1.1.1.1","country":"AU"}}),
+        "/api/containers/traffmonetizer/image-check" if mode == WorkerMode::FloatingImage =>
+            json!({"latest":{"id":"new"},"ref":"traffmonetizer/cli_v2:latest","floating":true,"containers":[{"image_id":"old","container_id":"a".repeat(64),"status":"running"}]}),
+        "/api/containers/traffmonetizer/image-check" =>
+            json!({"floating":false,"ref":traffmonetizer()["image"]}),
         "/api/containers/honeygain/image-check"=>{
             tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             json!({"latest":{"id":"new","digest":"new-digest"},"ref":"honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4","floating":true,"containers":[{"image_id":"old","digest":"old-digest","container_id":"a".repeat(64),"status":"running"}]})
@@ -1676,6 +1681,68 @@ async fn s6b2_identity_shared_then_confirmed() {
         1
     );
     seen.empty();
+}
+
+/// The id is changed by then: an error would make the owner change it again, and stopping
+/// there left the proxied copies on the old id.
+#[test]
+fn an_identity_change_succeeds_when_only_its_audit_row_cannot_be_written() {
+    const NAME: &str =
+        "worker_api::an_identity_change_succeeds_when_only_its_audit_row_cannot_be_written";
+    const CHILD: &str = "CASHPILOT_TEST_AUDIT_REFUSED";
+    if std::env::var_os(CHILD).is_some() {
+        return tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(change_without_audit_row());
+    }
+    // The server writes its log to stderr, so a child process is what makes it readable.
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NAME, "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&child.stderr);
+    let ran = String::from_utf8_lossy(&child.stdout);
+    assert!(child.status.success(), "{log}");
+    assert!(ran.contains("1 passed"), "{ran}");
+    let lines: Vec<_> = log.lines().filter(|l| l.contains("audit row")).collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(
+        lines[0].contains("identity_change \"honeygain|HONEYGAIN_DEVICE_NAME|copy 1\" changed"),
+        "{log}"
+    );
+    for private in ["new-box", "fresh-name", &runtime_pw()] {
+        assert!(!log.contains(private), "the log shows a private value");
+    }
+}
+
+async fn change_without_audit_row() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    let old = env.store.fernet().encrypt_value("new-box").unwrap();
+    env.store.with_connection(|c| {
+        c.execute("INSERT INTO device_identities(slug,worker_id,instance,kind,name,value_encrypted,source) VALUES('honeygain',1,'1','env','HONEYGAIN_DEVICE_NAME',?,'deploy')", [old]).unwrap();
+        c.execute_batch("CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'refused'); END;").unwrap();
+    });
+    let (code, reply) = call(
+        &env,
+        Method::POST,
+        "/api/identities/1/change",
+        json!({"value":"fresh-name","expected_containers":{"1":"none","p1":"a".repeat(64)}}),
+    )
+    .await;
+    assert_eq!(code, 200, "{reply}");
+    let deploy = "/api/containers/honeygain/deploy-checked";
+    seen.take(Method::GET, &format!("{deploy}?instance=1"));
+    let sent = seen.take(Method::POST, deploy).body;
+    assert_eq!(sent["env"]["HONEYGAIN_DEVICE_NAME"], "fresh-name");
+    seen.take(Method::GET, SEND);
+    let copy = seen.take(Method::POST, SEND).body;
+    assert_eq!(
+        copy["earner"]["env"]["HONEYGAIN_DEVICE_NAME"],
+        "fresh-name-p1"
+    );
+    assert_eq!(count(&env, "SELECT count(*) FROM audit_events"), 0);
 }
 
 #[tokio::test]
@@ -3860,5 +3927,64 @@ async fn hostname_controls_new_typed_secret_and_catalog_behave_as_expected() {
             json!("typed-dev")
         );
         seen.empty();
+    }
+}
+
+fn traffmonetizer() -> Value {
+    let svc: Value = serde_norway::from_str(include_str!(
+        "../../../../../services/bandwidth/traffmonetizer.yml"
+    ))
+    .unwrap();
+    svc["docker"].clone()
+}
+
+#[tokio::test]
+async fn automatic_updates_leave_an_arm_worker_on_the_old_image_until_redeploy() {
+    let (env, seen) = setup().await;
+    env.store
+        .set_config("image_updates", r#"{"mode":"auto"}"#)
+        .unwrap();
+    let docker = traffmonetizer();
+    common::record(
+        &env,
+        1,
+        "traffmonetizer",
+        json!({"image":docker["image"],"env":{}}),
+    );
+    env.store.with_connection(|c| {
+        c.execute("UPDATE workers SET containers=?, system_info=?",rusqlite::params![
+            json!([{"slug":"traffmonetizer","deployed_by":"worker","status":"running","container_id":"a".repeat(64),"image_id":"old","shape":{}}]).to_string(),
+            json!({"features":["image_updates"],"arch":"aarch64"}).to_string()
+        ]).unwrap();
+    });
+
+    // A digest pin ends the check immediately. A legacy floating tag can
+    // report an update but must fail the drift check before any deploy.
+    for mode in [WorkerMode::Normal, WorkerMode::FloatingImage] {
+        *seen.mode().lock().unwrap() = mode;
+        assert_eq!(
+            call(&env, Method::POST, "/api/image-updates/run", json!({}))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            while env.image_updates.running() {
+                tokio::task::yield_now().await
+            }
+        })
+        .await
+        .unwrap();
+        seen.take(Method::POST, "/api/containers/traffmonetizer/image-check");
+        seen.empty();
+        if mode == WorkerMode::Normal {
+            assert_eq!(count(&env, "SELECT count(*) FROM image_updates"), 0);
+        } else {
+            let detail:String=env.store.with_connection(|c|c.query_row("SELECT detail FROM image_updates WHERE slug='traffmonetizer' AND result='skipped'",[],|r|r.get(0)).unwrap());
+            assert!(
+                detail.contains(docker["image_by_arch"]["arm64"].as_str().unwrap()),
+                "{detail}"
+            );
+        }
     }
 }

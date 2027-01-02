@@ -77,6 +77,8 @@ pub struct ActivityRuntime {
     pub round_running: AtomicBool,
     /// Optional test override for the loop sleep interval (production uses 5-min wall-clock boundary).
     pub interval_override: Option<Duration>,
+    #[cfg(feature = "fault-injection")]
+    pub deadline_override: Option<Instant>,
 }
 
 impl Default for ActivityRuntime {
@@ -85,6 +87,8 @@ impl Default for ActivityRuntime {
             state: Mutex::new(ActivityState::default()),
             round_running: AtomicBool::new(false),
             interval_override: None,
+            #[cfg(feature = "fault-injection")]
+            deadline_override: None,
         }
     }
 }
@@ -1150,6 +1154,8 @@ pub async fn run_round(state: &Arc<WorkerState>, now_secs: i64) -> Option<Value>
     let active_owners: BTreeSet<String> = groups.keys().cloned().collect();
 
     let deadline = Instant::now() + ROUND_BUDGET;
+    #[cfg(feature = "fault-injection")]
+    let deadline = state.activity.deadline_override.unwrap_or(deadline);
     let net_cache = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
     let sem = Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL));
     let mut set = tokio::task::JoinSet::new();
@@ -1327,5 +1333,56 @@ mod tests {
             st.prev.is_empty(),
             "Break A19: counters must be cleared on switch-on"
         );
+    }
+
+    #[test]
+    fn host_context_keeps_dns_but_no_bridge_routes_or_peers() {
+        let owner = json!({"HostConfig":{"Dns":["192.168.1.1"]},"NetworkSettings":{"Networks":{"bridge":{"Gateway":"172.17.0.1"}}}});
+        let context = host_context(&owner);
+        assert_eq!(context.dns, ["192.168.1.1"]);
+        assert_eq!(context.peers, Some(Vec::new()));
+        assert!(context.gateways.is_empty() && context.subnets.is_empty());
+    }
+
+    #[test]
+    fn counter_gaps_and_missing_snmp_start_a_fresh_baseline() {
+        let docker = DockerClient::new(
+            cashpilot_worker_runtime::DockerEndpoint::parse("http://127.0.0.1:9").unwrap(),
+        );
+        let auth = crate::WorkerAuthConfig {
+            worker_key: None,
+            fleet_key: None,
+            key_pending: false,
+            worker_name: String::new(),
+            worker_url: String::new(),
+        };
+        let state = WorkerState::new(auth, docker);
+        let start = Instant::now();
+        let sample = |secs, opens, fails| {
+            let data = json!({"netns":"net:[1]","snmp_end":{
+                "tcp":{"ActiveOpens":opens,"PassiveOpens":0,"AttemptFails":fails,"EstabResets":0},
+                "udp":{"InDatagrams":2,"OutDatagrams":5}
+            }});
+            compute_deltas(&state, "box", &data, start + Duration::from_secs(secs))
+        };
+        assert!(sample(0, 100, 2)["opens"].is_null());
+        let next = sample(300, 160, 5);
+        assert_eq!(next["opens"], 60);
+        assert_eq!(next["attempt_fails"], 3);
+        assert_eq!(next["udp_in"], 0);
+        assert_eq!(next["delta_seconds"], 300.0);
+        let stale = sample(1200, 5000, 5);
+        assert!(stale["opens"].is_null() && stale["delta_seconds"].is_null());
+        assert_eq!(sample(1500, 5010, 5)["opens"], 10);
+        let missing = compute_deltas(
+            &state,
+            "box",
+            &json!({"netns":"net:[1]"}),
+            start + Duration::from_secs(1800),
+        );
+        assert!(missing["opens"].is_null());
+        assert!(sample(2100, 5020, 5)["opens"].is_null());
+        assert!(sample(2400, 50, 5)["opens"].is_null());
+        assert_eq!(sample(2700, 70, 5)["opens"], 20);
     }
 }

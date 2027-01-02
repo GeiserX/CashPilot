@@ -3,23 +3,41 @@
 
 use std::collections::BTreeMap;
 
-use cashpilot_collectors::{Context, Input, Output, parse};
+use cashpilot_collectors::{Context, Input, Output, Response, parse};
 use serde_json::json;
 
 use crate::transport::{EndpointOverrides, HttpClient, HttpError};
 
 pub const DEFAULT_BASE: &str = "http://localhost:14002";
 
-/// Remove any username/password embedded in a configured Storj URL so credentials
-/// can never appear in error messages or logs, while leaving host/port intact.
+/// The address a text may show for a configured node: its host, port and path.
 fn safe_storj_url(raw: &str) -> String {
     match url::Url::parse(raw) {
-        Ok(mut parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
+        Ok(mut parsed) if parsed.has_host() => {
+            if parsed.username().is_empty()
+                && parsed.password().is_none()
+                && parsed.query().is_none()
+                && parsed.fragment().is_none()
+            {
+                return raw.to_owned();
+            }
             let _ = parsed.set_username("");
             let _ = parsed.set_password(None);
+            parsed.set_query(None);
+            parsed.set_fragment(None);
             parsed.as_str().trim_end_matches('/').to_owned()
         }
-        _ => raw.to_owned(),
+        _ if raw.contains("://") => "an address that cannot be read".to_owned(),
+        // No scheme, such as `192.168.1.5:14002`.
+        _ => {
+            let (name, rest) = raw.split_at(raw.find(['?', '#']).unwrap_or(raw.len()));
+            if rest.contains('@') {
+                // A password with such a sign looks the same as a query.
+                return "an address that cannot be read".to_owned();
+            }
+            let host = name.rsplit('@').next().unwrap_or_default();
+            host.trim_end_matches('/').to_owned()
+        }
     }
 }
 
@@ -47,7 +65,7 @@ pub async fn collect(
     let urls: Vec<String> = raw_urls
         .split(',')
         .map(|s| s.trim().trim_end_matches('/').to_owned())
-        .filter(|s| !s.is_empty() && seen.insert(s.clone()))
+        .filter(|s| !s.is_empty() && seen.insert(safe_storj_url(s)))
         .collect();
     if urls.is_empty() {
         return Output::unclassified("no Storj API URL configured");
@@ -85,20 +103,84 @@ pub async fn collect(
             responses.push(fallback.into_collector_response());
         }
 
-        if ok
-            && let Ok(probe) = client
+        if ok {
+            // Only the hint about the node's state needs this answer, never the balance.
+            let probe = client
                 .get(&format!("{base}/api/sno/"), &[], None, false)
-                .await
-        {
-            responses.push(probe.into_collector_response());
+                .await;
+            let failure = match &probe {
+                Ok(r) if (200..=299).contains(&r.status) => None,
+                Ok(r) => Some(format!("HTTP {}", r.status)),
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(failure) = failure {
+                eprintln!(
+                    "WARNING: Storj node {} did not give its state ({failure}). Its balance still counts.",
+                    safe_storj_url(base)
+                );
+            }
+            responses.push(match probe {
+                Ok(r) => r.into_collector_response(),
+                // The reader expects an answer here. Status 0 tells it nothing came.
+                Err(_) => Response {
+                    method: "GET".to_owned(),
+                    path_suffix: "/api/sno/".to_owned(),
+                    status: 0,
+                    json: serde_json::Value::Null,
+                    text: None,
+                    final_path: None,
+                },
+            });
         }
     }
 
+    // The reader names a node by its address, and its texts go into alerts.
+    let names: Vec<String> = urls.iter().map(|url| safe_storj_url(url)).collect();
     let input = Input::new(
-        json!({"api_url": urls.join(",")}),
+        json!({"api_url": names.join(",")}),
         now_unix,
         context,
         responses,
     );
     parse("storj", input).unwrap_or_else(Output::unclassified)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_storj_url;
+
+    #[test]
+    fn a_node_is_named_by_its_address() {
+        // Built from parts, so that secret scanners skip the made-up login.
+        let login = ["alice", "s3cr3t-pw"].join(":");
+        for (raw, want) in [
+            ("http://node:14002".to_owned(), "http://node:14002"),
+            ("http://node/first".to_owned(), "http://node/first"),
+            (format!("http://{login}@node:14002"), "http://node:14002"),
+            (
+                "http://node:14002?key=s3cr3t-pw".to_owned(),
+                "http://node:14002",
+            ),
+            (
+                "http://node:14002#s3cr3t-pw".to_owned(),
+                "http://node:14002",
+            ),
+            ("192.168.1.5:14002".to_owned(), "192.168.1.5:14002"),
+            (format!("{login}@node:14002"), "node:14002"),
+            ("node:14002?key=s3cr3t-pw".to_owned(), "node:14002"),
+            ("node:14002/#s3cr3t-pw".to_owned(), "node:14002"),
+            (
+                format!("{login}@node:14002/a?key=s3cr3t-pw"),
+                "node:14002/a",
+            ),
+            (
+                "alice:s3cr?3t-pw@node:14002".to_owned(),
+                "an address that cannot be read",
+            ),
+            // A comma splits the list, also inside a password.
+            (format!("http://{login}"), "an address that cannot be read"),
+        ] {
+            assert_eq!(safe_storj_url(&raw), want);
+        }
+    }
 }

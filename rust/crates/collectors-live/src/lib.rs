@@ -9,7 +9,7 @@ pub mod transport;
 
 use std::collections::BTreeMap;
 
-pub use cashpilot_collectors::{Context, ErrorKind, Output, State};
+pub use cashpilot_collectors::{Context, ErrorKind, Output, State, status_error};
 pub use providers::mysterium::{
     ClaimOutcome, ClaimResult, MysteriumClaimAdapter, NOT_AWARDED, STATUS_CLAIMED, UNKNOWN_STATUS,
 };

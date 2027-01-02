@@ -10,16 +10,22 @@ use axum::{
     Json, Router,
     body::{Body, Bytes, to_bytes},
     extract::{Request, State},
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
     routing::post,
 };
 use cashpilot_earnings::Day;
-use cashpilot_fleet::worker::{Account, Heartbeat, Registry};
+use cashpilot_fleet::{
+    refusal,
+    worker::{Account, Heartbeat, Registry},
+};
 use cashpilot_fleet_tls::FleetPeer;
 use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller as HeartbeatCaller};
-use cashpilot_server_auth::{AuthState, WorkerPrincipal, parse_utc_timestamp, require_worker_auth};
+use cashpilot_i18n::Catalog;
+use cashpilot_server_auth::{
+    AuthState, WorkerPrincipal, parse_utc_timestamp, request_messages, require_worker_auth,
+};
 use cashpilot_store_server::{MoveWorkerOutcome, ServerStore};
 use chrono::{DateTime, NaiveDate, Utc};
 use ring::rand::{SecureRandom, SystemRandom};
@@ -242,7 +248,15 @@ pub(crate) fn ui_worker_ingest_routes(auth: Arc<AuthState>) -> Router {
         .with_state(auth)
 }
 
-fn unauthorized(detail: &str) -> Response {
+const INVALID_API_KEY: &str = "api.invalid_api_key";
+/// Desktop knows the English text of this key and the next one (`desktop-fleet/src/protocol.rs`).
+const INVALID_WORKER_KEY: &str = "api.invalid_missing_per_worker_key";
+const ENROLLMENT_NEVER_COMPLETED: &str = "api.enrollment_never_completed_worker_shared";
+const ENROLL_TOKEN_REFUSED: &str = "api.enroll_token_refused";
+
+/// A 401 with the text of the locale `key`.
+fn unauthorized(messages: &Catalog, key: &str) -> Response {
+    let detail = messages.t(key, &json!({}));
     (
         StatusCode::UNAUTHORIZED,
         [(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"))],
@@ -259,6 +273,7 @@ fn random_worker_key() -> String {
 
 #[derive(Debug, PartialEq, Eq)]
 enum PersistErr {
+    /// The locale key of the answer.
     Unauthorized(&'static str),
     /// The key is known, but not with this key pair.
     Link(Refusal),
@@ -286,6 +301,30 @@ fn enrolled_by_token(conn: &rusqlite::Connection, client_id: &str) -> rusqlite::
     )
 }
 
+/// A worker with no `CASHPILOT_WORKER_NAME` reports its container ID, which is new each
+/// time the container is recreated. The stored name then stays (`app/database.py:upsert_worker`).
+fn name_before_container_id(
+    store: &ServerStore,
+    client_id: &str,
+    reported: &str,
+) -> rusqlite::Result<Option<String>> {
+    let is_container_id = reported.len() == 12
+        && reported
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    if !is_container_id {
+        return Ok(None);
+    }
+    store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT name FROM workers WHERE client_id = ?1 AND COALESCE(name, '') != ''",
+            [client_id],
+            |r| r.get(0),
+        )
+        .optional()
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn persist_enroll_tx(
     store: &ServerStore,
@@ -310,9 +349,7 @@ fn persist_enroll_tx(
         let token_bound =
             enrolled_by_token(conn, effective_cid).map_err(|_| PersistErr::Internal)?;
         if token_bound {
-            return Err(PersistErr::Unauthorized(
-                "Invalid or missing per-worker API key",
-            ));
+            return Err(PersistErr::Unauthorized(INVALID_WORKER_KEY));
         }
 
         let current_row: Option<(i64, Option<String>, i64, Option<String>)> =
@@ -335,9 +372,7 @@ fn persist_enroll_tx(
             .map_err(|_| PersistErr::Internal)?;
 
         match (existing_row_id, current_row) {
-            (Some(_), None) => Err(PersistErr::Unauthorized(
-                "Invalid or missing per-worker API key",
-            )),
+            (Some(_), None) => Err(PersistErr::Unauthorized(INVALID_WORKER_KEY)),
             (_, Some((row_id, key_enc, confirmed_int, key_issued_at))) => {
                 // The row can be new since the key was checked: another box enrolled it.
                 fleet_links::admit_shared_key(conn, row_id, peer, now)??;
@@ -347,14 +382,10 @@ fn persist_enroll_tx(
                     .and_then(|enc| store.fernet().decrypt_value(enc).ok());
                 if let Some(existing_key) = existing_plain {
                     if confirmed_int != 0 {
-                        return Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ));
+                        return Err(PersistErr::Unauthorized(INVALID_WORKER_KEY));
                     }
                     if enrollment_state(key_issued_at.as_deref(), false, now) != "pending" {
-                        return Err(PersistErr::Unauthorized(
-                            "Enrollment never completed; worker shared key is no longer accepted",
-                        ));
+                        return Err(PersistErr::Unauthorized(ENROLLMENT_NEVER_COMPLETED));
                     }
                     let changed = conn
                         .execute(
@@ -373,9 +404,7 @@ fn persist_enroll_tx(
                         )
                         .map_err(|_| PersistErr::Internal)?;
                     if changed == 0 {
-                        return Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ));
+                        return Err(PersistErr::Unauthorized(INVALID_WORKER_KEY));
                     }
                     Ok((row_id, Some(existing_key)))
                 } else {
@@ -404,9 +433,7 @@ fn persist_enroll_tx(
                         )
                         .map_err(|_| PersistErr::Internal)?;
                     if changed == 0 {
-                        return Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ));
+                        return Err(PersistErr::Unauthorized(INVALID_WORKER_KEY));
                     }
                     Ok((row_id, Some(plain)))
                 }
@@ -442,9 +469,7 @@ fn persist_enroll_tx(
                     Err(rusqlite::Error::SqliteFailure(e, _))
                         if e.code == rusqlite::ErrorCode::ConstraintViolation =>
                     {
-                        Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ))
+                        Err(PersistErr::Unauthorized(INVALID_WORKER_KEY))
                     }
                     Err(_) => Err(PersistErr::Internal),
                 }
@@ -662,8 +687,31 @@ enum HeartbeatAuthDecision {
     TokenClaim { token_hash: String },
 }
 
-/// Exact 3.x English text of `api.enroll_token_refused` (`app/i18n/en.json`).
-const ENROLL_TOKEN_REFUSED: &str = "This enrollment token is not valid for this server. It has expired, was revoked, or has already enrolled another server. Make a new one under Add a box on the fleet page.";
+/// The workers whose enrollment never completed and that the log has named, by `client_id`.
+static ENROLLMENT_WARNED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+/// 3.x wrote this on every heartbeat. Here a worker is named once, until it joins.
+fn warn_enrollment_never_completed(store: &ServerStore, row_id: i64, cid: &str) {
+    let mut warned = ENROLLMENT_WARNED.lock().unwrap_or_else(|e| e.into_inner());
+    if !warned.insert(cid.to_owned()) {
+        return;
+    }
+    drop(warned);
+    let name = store
+        .with_connection(|conn| {
+            conn.query_row("SELECT name FROM workers WHERE id = ?1", [row_id], |r| {
+                r.get::<_, String>(0)
+            })
+        })
+        .unwrap_or_default();
+    eprintln!(
+        "WARNING: Worker {name:?} (client ID {cid:?}) sent the shared fleet key more than {} hours \
+         after it got its own key, and has never used its own key. The shared key is no longer \
+         accepted for it. Upgrade that worker to 1.0.0+, give it a writable and persistent /data, \
+         then remove it on the Fleet page so that it can enroll again.",
+        WORKER_KEY_CONFIRM_WINDOW_SECS / 3600
+    );
+}
 
 /// Port of `_authenticate_worker_heartbeat` (`app/main.py:15620-15688`).
 fn authenticate_heartbeat_for_cid(
@@ -672,6 +720,7 @@ fn authenticate_heartbeat_for_cid(
     cid: &str,
     raw_cid_exact: &str,
     peer: Option<&FleetPeer>,
+    messages: &Catalog,
 ) -> Result<HeartbeatAuthDecision, Response> {
     if auth.bearer.fleet.is_none()
         && matches!(
@@ -681,14 +730,14 @@ fn authenticate_heartbeat_for_cid(
     {
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": "Fleet key not configured"})),
+            Json(json!({"detail": refusal::NO_FLEET_KEY})),
         )
             .into_response());
     }
 
     if let WorkerPrincipal::EnrollmentToken { token_hash, .. } = principal {
         if !client_id_ok(raw_cid_exact) {
-            return Err(unauthorized(ENROLL_TOKEN_REFUSED));
+            return Err(unauthorized(messages, ENROLL_TOKEN_REFUSED));
         }
         return Ok(HeartbeatAuthDecision::TokenClaim {
             token_hash: token_hash.clone(),
@@ -727,13 +776,13 @@ fn authenticate_heartbeat_for_cid(
                     row_id: *worker_row_id,
                 })
             } else {
-                Err(unauthorized("Invalid or missing per-worker API key"))
+                Err(unauthorized(messages, INVALID_WORKER_KEY))
             }
         }
         WorkerPrincipal::SharedFleetKey => match row {
             None => {
                 if enrolled_by_token {
-                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                    return Err(unauthorized(messages, INVALID_WORKER_KEY));
                 }
                 Ok(HeartbeatAuthDecision::Enroll {
                     existing_row_id: None,
@@ -754,7 +803,7 @@ fn authenticate_heartbeat_for_cid(
                     .and_then(|enc| auth.store.fernet().decrypt_value(enc).ok());
                 let Some(key_plain) = decrypted else {
                     if enrolled_by_token {
-                        return Err(unauthorized("Invalid or missing per-worker API key"));
+                        return Err(unauthorized(messages, INVALID_WORKER_KEY));
                     }
                     return Ok(HeartbeatAuthDecision::Enroll {
                         existing_row_id: Some(row_id),
@@ -769,10 +818,10 @@ fn authenticate_heartbeat_for_cid(
                 }
                 let confirmed = confirmed_int != 0;
                 if confirmed {
-                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                    return Err(unauthorized(messages, INVALID_WORKER_KEY));
                 }
                 if enrolled_by_token {
-                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                    return Err(unauthorized(messages, INVALID_WORKER_KEY));
                 }
                 if enrollment_state(key_issued_at.as_deref(), false, Utc::now()) == "pending" {
                     return Ok(HeartbeatAuthDecision::Reissue {
@@ -780,19 +829,69 @@ fn authenticate_heartbeat_for_cid(
                         key: key_plain,
                     });
                 }
-                Err(unauthorized(
-                    "Enrollment never completed; worker shared key is no longer accepted",
-                ))
+                warn_enrollment_never_completed(&auth.store, row_id, cid);
+                Err(unauthorized(messages, ENROLLMENT_NEVER_COMPLETED))
             }
         },
         WorkerPrincipal::EnrollmentToken { .. } => unreachable!(),
     }
 }
 
+/// The id a report is stored under, the id its worker moves to (empty for none) and how it
+/// signed in (`app/main.py:api_worker_heartbeat`).
+///
+/// `identity` had a worker when `move_to` was set. When that worker is gone by now, another
+/// report moved it or it was removed, and the install id decides: the old name never gets a
+/// second worker.
+fn authenticate_report<'a>(
+    auth: &AuthState,
+    principal: &WorkerPrincipal,
+    identity: &'a str,
+    move_to: &'a str,
+    raw_cid_exact: &str,
+    peer: Option<&FleetPeer>,
+    messages: &Catalog,
+) -> Result<(&'a str, &'a str, HeartbeatAuthDecision), Response> {
+    let decision =
+        authenticate_heartbeat_for_cid(auth, principal, identity, raw_cid_exact, peer, messages)?;
+    let gone = matches!(
+        decision,
+        HeartbeatAuthDecision::Enroll {
+            existing_row_id: None
+        }
+    );
+    if gone && !move_to.is_empty() {
+        let decision = authenticate_heartbeat_for_cid(
+            auth,
+            principal,
+            move_to,
+            raw_cid_exact,
+            peer,
+            messages,
+        )?;
+        return Ok((move_to, "", decision));
+    }
+    Ok((identity, move_to, decision))
+}
+
+/// The report as `heartbeat_api` takes it from a caller without its own worker key.
+///
+/// Only a worker's own key can move a worker, and `heartbeat_api` refuses every other caller
+/// that asks. The id is decided here, so the report goes on under it and asks for no move.
+fn without_move(payload: &Value, identity: &str) -> Value {
+    let mut report = payload.clone();
+    report["client_id"] = json!(identity);
+    if let Some(fields) = report.as_object_mut() {
+        fields.remove("new_client_id");
+    }
+    report
+}
+
 /// Authenticated `POST /api/workers/heartbeat` mounted over `heartbeat_api::routes_v4` (`receive_v4`)
 /// and synchronized with durable `ServerStore` persistence (`workers`, `api_key_enc`,
 /// and atomic `move_worker_client_id`).
 async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Request) -> Response {
+    let messages = request_messages(request.headers());
     let rounds = request
         .extensions()
         .get::<crate::activity::Rounds>()
@@ -812,7 +911,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     let peer = request.extensions().get::<FleetPeer>().cloned();
     let peer = peer.as_ref();
     let Some(worker_principal) = request.extensions().get::<WorkerPrincipal>().cloned() else {
-        return unauthorized("Invalid API key");
+        return unauthorized(messages, INVALID_API_KEY);
     };
 
     let (parts, body) = request.into_parts();
@@ -886,14 +985,16 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     };
 
     // Enforce `_authenticate_worker_heartbeat` BEFORE mutating anything.
-    let decision = match authenticate_heartbeat_for_cid(
+    let (identity, move_to, decision) = match authenticate_report(
         &auth,
         &worker_principal,
         identity,
+        move_to,
         raw_cid_exact,
         peer,
+        messages,
     ) {
-        Ok(d) => d,
+        Ok(decided) => decided,
         Err(resp) => return resp,
     };
     let mut fleet_link = None;
@@ -910,13 +1011,34 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         }
     }
 
+    let (registry, account) = load_registry_from_store(&auth.store);
+    let asks_to_move = obj
+        .get("new_client_id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.is_empty());
+
     // Map verified WorkerPrincipal to heartbeat_api::Caller (never infer OwnKey from payload!).
     let hb_caller = match &worker_principal {
-        WorkerPrincipal::OwnKey { client_id, .. } => HeartbeatCaller {
-            client_id: client_id.clone(),
-            activity: ActivityMode::Disabled,
-            key_kind: AuthKeyKind::OwnKey,
-        },
+        WorkerPrincipal::OwnKey {
+            worker_row_id,
+            client_id,
+        } => {
+            // Another report of this worker can move it after its key was checked. Its row
+            // then has the new id, and `heartbeat_api` knows the worker by that id only.
+            let moved_to = if asks_to_move && !registry.has_worker(client_id) {
+                match auth.store.get_worker_client_id(*worker_row_id) {
+                    Ok(current) => current,
+                    Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                }
+            } else {
+                None
+            };
+            HeartbeatCaller {
+                client_id: moved_to.unwrap_or_else(|| client_id.clone()),
+                activity: ActivityMode::Disabled,
+                key_kind: AuthKeyKind::OwnKey,
+            }
+        }
         WorkerPrincipal::SharedFleetKey | WorkerPrincipal::EnrollmentToken { .. } => {
             HeartbeatCaller {
                 client_id: identity.to_owned(),
@@ -927,9 +1049,13 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     };
 
     // Build and invoke the real `cashpilot_heartbeat_api::routes_v4` (`receive_v4`) router.
-    let (registry, account) = load_registry_from_store(&auth.store);
     let v4_router = cashpilot_heartbeat_api::routes_v4(registry, account);
-    let Ok(sanitized_body) = serde_json::to_vec(&payload) else {
+    let sanitized_body = if asks_to_move && hb_caller.key_kind != AuthKeyKind::OwnKey {
+        serde_json::to_vec(&without_move(&payload, identity))
+    } else {
+        serde_json::to_vec(&payload)
+    };
+    let Ok(sanitized_body) = sanitized_body else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let mut forwarded = Request::from_parts(parts, Body::from(sanitized_body));
@@ -988,7 +1114,14 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         .get("system_info")
         .map(Value::to_string)
         .unwrap_or_else(|| "{}".to_owned());
-    let display_name = if name.is_empty() { effective_cid } else { name };
+    let Ok(kept_name) = name_before_container_id(&auth.store, effective_cid, name) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let display_name = match &kept_name {
+        Some(kept) => kept.as_str(),
+        None if name.is_empty() => effective_cid,
+        None => name,
+    };
 
     let persist_res: Result<(i64, Option<String>), PersistErr> =
         auth.store.with_connection_mut(|conn| match decision {
@@ -1009,9 +1142,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     )
                     .map_err(|_| PersistErr::Internal)?;
                 if changed == 0 {
-                    return Err(PersistErr::Unauthorized(
-                        "Invalid or missing per-worker API key",
-                    ));
+                    return Err(PersistErr::Unauthorized(INVALID_WORKER_KEY));
                 }
                 Ok((row_id, None))
             }
@@ -1033,9 +1164,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     )
                     .map_err(|_| PersistErr::Internal)?;
                 if changed == 0 {
-                    return Err(PersistErr::Unauthorized(
-                        "Invalid or missing per-worker API key",
-                    ));
+                    return Err(PersistErr::Unauthorized(INVALID_WORKER_KEY));
                 }
                 Ok((row_id, Some(key)))
             }
@@ -1136,6 +1265,11 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     if !is_live || worker_row.is_some() {
                         return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
                     }
+                    // The worker that was to move is gone since it was looked up. The next
+                    // report enrols under the new id, and the token stays unused for it.
+                    if !move_to.is_empty() {
+                        return Err(PersistErr::Internal);
+                    }
                     fleet_links::may_enrol(conn, peer, now)??;
                     let changed = conn
                         .execute(
@@ -1235,10 +1369,15 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
 
     let persisted = match persist_res {
         Ok(pair) => pair,
-        Err(PersistErr::Unauthorized(msg)) => return unauthorized(msg),
+        Err(PersistErr::Unauthorized(key)) => return unauthorized(messages, key),
         Err(PersistErr::Link(refusal)) => return refusal.into_response(),
         Err(PersistErr::Internal) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+
+    ENROLLMENT_WARNED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(effective_cid);
 
     if auth.metrics_enabled {
         crate::metrics_bridge::record_heartbeat(display_name);
@@ -1600,10 +1739,12 @@ async fn handle_earnings_import(
     State(auth): State<Arc<AuthState>>,
     worker: Option<axum::Extension<WorkerPrincipal>>,
     peer: Option<axum::Extension<FleetPeer>>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    let messages = request_messages(&headers);
     let Some(axum::Extension(principal)) = worker else {
-        return unauthorized("Invalid API key");
+        return unauthorized(messages, INVALID_API_KEY);
     };
     let Ok(payload) = serde_json::from_slice::<EarningsImportInput>(&body) else {
         return StatusCode::UNPROCESSABLE_ENTITY.into_response();
@@ -1629,7 +1770,7 @@ async fn handle_earnings_import(
     match &principal {
         WorkerPrincipal::OwnKey { client_id, .. } => {
             if client_id != cid {
-                return unauthorized("Invalid or missing per-worker API key");
+                return unauthorized(messages, INVALID_WORKER_KEY);
             }
             if cid == "server" {
                 return (
@@ -1752,7 +1893,7 @@ async fn handle_earnings_import(
     // readings under the old source after a 200.
     let auth_row_id = match &principal {
         WorkerPrincipal::OwnKey { worker_row_id, .. } => *worker_row_id,
-        _ => return unauthorized("Invalid or missing per-worker API key"),
+        _ => return unauthorized(messages, INVALID_WORKER_KEY),
     };
     let written = rows.len();
     if written > 0 {
@@ -1761,7 +1902,7 @@ async fn handle_earnings_import(
             .with_connection_mut(|conn| write_import_rows(conn, auth_row_id, cid, &rows));
         match res {
             Ok(true) => {}
-            Ok(false) => return unauthorized("Invalid or missing per-worker API key"),
+            Ok(false) => return unauthorized(messages, INVALID_WORKER_KEY),
             Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         }
     }
@@ -1807,10 +1948,12 @@ async fn handle_worker_retire(
     State(auth): State<Arc<AuthState>>,
     worker: Option<axum::Extension<WorkerPrincipal>>,
     peer: Option<axum::Extension<FleetPeer>>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    let messages = request_messages(&headers);
     let Some(axum::Extension(principal)) = worker else {
-        return unauthorized("Invalid API key");
+        return unauthorized(messages, INVALID_API_KEY);
     };
     let Ok(payload) = serde_json::from_slice::<WorkerRetireInput>(&body) else {
         return StatusCode::UNPROCESSABLE_ENTITY.into_response();
@@ -1830,7 +1973,7 @@ async fn handle_worker_retire(
             client_id,
         } => {
             if client_id != cid {
-                return unauthorized("Invalid or missing per-worker API key");
+                return unauthorized(messages, INVALID_WORKER_KEY);
             }
             *worker_row_id
         }
@@ -1896,6 +2039,211 @@ async fn handle_worker_retire(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cashpilot_config::secrets::Secret;
+
+    /// The report was looked up under the old name, and another report then moved the worker.
+    #[test]
+    fn a_shared_key_report_during_a_move_enrols_no_second_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        let auth = AuthState::new(
+            store.clone(),
+            Secret::new("0123456789abcdef0123456789abcdef"),
+            cashpilot_server_auth::BearerKeys {
+                admin: None,
+                readonly: None,
+                fleet: Some(Secret::new("fleet")),
+                metrics: None,
+            },
+            0.0,
+            cashpilot_server_auth::SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap();
+        let (old, new) = (
+            "Google Pixel 7 (a1b2c3d4)",
+            "550e8400e29b41d4a716446655440000",
+        );
+        let decide = || {
+            authenticate_report(
+                &auth,
+                &WorkerPrincipal::SharedFleetKey,
+                old,
+                new,
+                "",
+                None,
+                request_messages(&HeaderMap::new()),
+            )
+        };
+
+        // Moved: the worker has its own key, so the shared key is refused there.
+        let key = store.fernet().encrypt_value("own").unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed) \
+                 VALUES (?1, '', ?2, ?3, 1)",
+                rusqlite::params![old, new, key],
+            )
+            .unwrap();
+        });
+        let Err(refused) = decide() else {
+            panic!("the shared key was taken for a worker with its own key");
+        };
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+
+        // Removed: it enrols under the install id, not under the old name.
+        store.with_connection(|conn| {
+            conn.execute("DELETE FROM workers", []).unwrap();
+        });
+        let Ok((identity, move_to, decision)) = decide() else {
+            panic!("a removed phone was refused");
+        };
+        assert_eq!((identity, move_to), (new, ""));
+        assert!(matches!(
+            decision,
+            HeartbeatAuthDecision::Enroll {
+                existing_row_id: None
+            }
+        ));
+    }
+
+    /// Sends a phone's report with its own key, while another report moves the worker at the
+    /// moment the handler reads `column` of `workers`. Without a column it moved before.
+    async fn report_during_a_move(column: Option<&'static str>) {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+
+        const OLD: &str = "Google Pixel 7 (a1b2c3d4)";
+        const NEW: &str = "550e8400e29b41d4a716446655440000";
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let store = Arc::new(store);
+        let auth = AuthState::new(
+            store.clone(),
+            Secret::new("0123456789abcdef0123456789abcdef"),
+            cashpilot_server_auth::BearerKeys {
+                admin: None,
+                readonly: None,
+                fleet: Some(Secret::new("fleet")),
+                metrics: None,
+            },
+            0.0,
+            cashpilot_server_auth::SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap();
+        let key = store.fernet().encrypt_value("own").unwrap();
+        let row_id = store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, system_info, api_key_enc, key_confirmed) \
+                 VALUES (?1, '', ?1, '{\"device_type\":\"android\"}', ?2, 1)",
+                rusqlite::params![OLD, key],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        });
+
+        let other = rusqlite::Connection::open(dir.path().join("cashpilot.db")).unwrap();
+        let moves_it = move || {
+            let moved = other
+                .execute(
+                    "UPDATE workers SET client_id = ?1 WHERE id = ?2",
+                    rusqlite::params![NEW, row_id],
+                )
+                .unwrap();
+            assert_eq!(moved, 1);
+        };
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if let Some(column) = column {
+            let done = done.clone();
+            store.with_connection(|conn| {
+                conn.authorizer(Some(move |context: AuthContext<'_>| {
+                    if let AuthAction::Read {
+                        table_name: "workers",
+                        column_name,
+                    } = context.action
+                        && column_name == column
+                        && !done.swap(true, std::sync::atomic::Ordering::SeqCst)
+                    {
+                        moves_it();
+                    }
+                    Authorization::Allow
+                }));
+            });
+        } else {
+            moves_it();
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        let mut request = Request::post("/api/workers/heartbeat")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "name": OLD,
+                    "url": "",
+                    "new_client_id": NEW,
+                    "containers": [],
+                    "system_info": {"device_type": "android", "os": "android"},
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        request.extensions_mut().insert(WorkerPrincipal::OwnKey {
+            worker_row_id: row_id,
+            client_id: OLD.to_owned(),
+        });
+        let response = handle_heartbeat_v4(State(Arc::new(auth)), request).await;
+
+        assert!(
+            done.load(std::sync::atomic::Ordering::SeqCst),
+            "the worker never moved"
+        );
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 65536).await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{body:?}");
+        let reply: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(reply["client_id"], NEW);
+        let workers = store.with_connection(|conn| {
+            conn.prepare("SELECT id, client_id, api_key_enc FROM workers")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<(i64, String, String)>>>()
+                .unwrap()
+        });
+        assert_eq!(workers, [(row_id, NEW.to_owned(), key)]);
+    }
+
+    #[tokio::test]
+    async fn a_report_is_taken_when_the_worker_moved_before_the_lookup() {
+        report_during_a_move(None).await;
+    }
+
+    #[tokio::test]
+    async fn a_report_is_taken_when_the_worker_moves_before_the_key_check() {
+        // Of the handler's reads, the key check is the first one that takes the key.
+        report_during_a_move(Some("api_key_enc")).await;
+    }
+
+    #[tokio::test]
+    async fn a_report_is_taken_when_the_worker_moves_after_the_key_check() {
+        // The list of workers is read next, and it is the first read of the address.
+        report_during_a_move(Some("url")).await;
+    }
 
     #[tokio::test]
     async fn the_connection_a_worker_retires_on_stays_open_for_the_answer() {
@@ -1941,6 +2289,7 @@ mod tests {
                 client_id: "cid".to_owned(),
             })),
             Some(axum::Extension(asking.clone())),
+            HeaderMap::new(),
             Bytes::from_static(br#"{"client_id":"cid"}"#),
         )
         .await;

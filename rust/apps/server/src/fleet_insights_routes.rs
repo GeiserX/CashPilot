@@ -24,7 +24,7 @@ use cashpilot_fleet_summary_api::Snapshot;
 use cashpilot_server_auth::GuardDeferred;
 use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
-use chrono::{DateTime, Local, NaiveDateTime, Utc};
+use chrono::{DateTime, Datelike, Local, NaiveDateTime, Utc};
 use rusqlite::params;
 use serde_json::{Map, Value, json};
 
@@ -74,9 +74,8 @@ const BRIDGE_INTERFACE: &str = "cp-isolated";
 struct InsightsState {
     store: Arc<ServerStore>,
     rates: LiveRates,
-    /// Wired for the carried `GET /api/fleet/economics` earnings-attribution port.
-    #[allow(dead_code)]
     network_stats: Option<cashpilot_server_jobs::NetworkStatsState>,
+    client: cashpilot_collectors_live::HttpClient,
     fixed_now: Option<DateTime<Utc>>,
 }
 
@@ -144,7 +143,9 @@ pub(crate) fn jwt_times(value: &str) -> (Option<DateTime<Utc>>, Option<DateTime<
         }
         let whole = secs.floor();
         let micros = ((secs - whole) * 1e6).round() as u32;
+        // A date past year 9999 is no expiry, for example one written in milliseconds.
         DateTime::from_timestamp(whole as i64, micros.min(999_999) * 1000)
+            .filter(|at| (1..=9999).contains(&at.year()))
     };
     let exp = stamp("exp");
     if exp.is_none() {
@@ -487,6 +488,41 @@ fn live_earnings_window(
     })
 }
 
+/// What the expected bitcoin of a pool is worked out from: the hashrate each pool reported,
+/// and the difficulty and reward of the network. The network is asked only when a pool that
+/// pays bitcoin has a hashrate, as in 3.x (`app/main.py:_expected_earnings`).
+async fn mining_figures(
+    state: &InsightsState,
+    deployments: &[Value],
+    services: &[Value],
+    locale: &str,
+) -> (Value, Value) {
+    let Some(stats) = &state.network_stats else {
+        return (Value::Null, Value::Null);
+    };
+    let hashrates = stats.pool_hashrate_json();
+    let pays_bitcoin = |slug: &str| {
+        services.iter().any(|service| {
+            service["slug"] == slug
+                && service["payment"]["currency"]
+                    .as_str()
+                    .is_some_and(|unit| unit.eq_ignore_ascii_case("BTC"))
+        })
+    };
+    let needed = deployments.iter().any(|deployment| {
+        deployment["status"] == "external"
+            && deployment["slug"]
+                .as_str()
+                .is_some_and(|slug| hashrates[slug].is_object() && pays_bitcoin(slug))
+    });
+    let network = if needed {
+        stats.bitcoin(&state.client, locale).await
+    } else {
+        Value::Null
+    };
+    (hashrates, network)
+}
+
 /// Port of `app/main.py:api_fleet_economics` (`GET /api/fleet/economics`).
 async fn get_fleet_economics(State(state): State<InsightsState>, headers: HeaderMap) -> Response {
     let Ok(config) = state.store.get_all_config() else {
@@ -563,6 +599,9 @@ async fn get_fleet_economics(State(state): State<InsightsState>, headers: Header
         .into_iter()
         .map(|d| json!({ "slug": d.slug, "status": d.status }))
         .collect();
+    let locale = cashpilot_server_auth::resolve_locale(&headers);
+    let (pool_hashrate, network_stats) =
+        mining_figures(&state, &deployment_rows, &services, locale).await;
 
     let observations = json!({
         "now": now.timestamp(),
@@ -576,8 +615,9 @@ async fn get_fleet_economics(State(state): State<InsightsState>, headers: Header
         "earned": window.earned,
         "measured": window.measured,
         "covered_days": window.covered_days,
+        "pool_hashrate": pool_hashrate,
+        "network_stats": network_stats,
     });
-    let locale = cashpilot_server_auth::resolve_locale(&headers);
     let summary = Snapshot::new(observations).economics_in(locale, &|key, params| {
         crate::metadata_routes::tr(&headers, key, params)
     });
@@ -1175,6 +1215,7 @@ pub fn routes_with_network_stats(
             store,
             rates,
             network_stats,
+            client: cashpilot_collectors_live::HttpClient::default(),
             fixed_now,
         })
 }

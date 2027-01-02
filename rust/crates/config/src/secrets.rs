@@ -82,6 +82,29 @@ impl Resolved {
     }
 }
 
+/// The pairs of keys with the same value. The start refuses the first one and `check` lists
+/// them all, both through this function. An empty key is no key.
+pub fn same_keys<'n>(keys: &[(&'n str, Option<&Secret>)]) -> Vec<(&'n str, &'n str)> {
+    // The start trims what Python's str.strip() trims.
+    let value = |key: Option<&Secret>| {
+        key.map(|k| {
+            k.expose()
+                .trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+                .to_owned()
+        })
+        .filter(|v| !v.is_empty())
+    };
+    let mut same = Vec::new();
+    for (i, (first, a)) in keys.iter().enumerate() {
+        for (second, b) in &keys[i + 1..] {
+            if value(*a).is_some() && value(*a) == value(*b) {
+                same.push((*first, *second));
+            }
+        }
+    }
+    same
+}
+
 /// Session-key values that 3.x ignored (app/users.py KNOWN_DEFAULT_SECRET_KEYS).
 pub const PLACEHOLDERS: &[&str] = &["changeme-generate-a-random-secret", "changeme"];
 
@@ -291,6 +314,18 @@ impl<'e> Reader<'e> {
                 _ => Source::Unset,
             },
         })
+    }
+
+    /// Whether `/metrics` answers without a token: the server's own rule
+    /// (`read_metrics_token`). A value of only spaces is a token there. A named
+    /// `_FILE` gives a token or refuses the start with its own finding.
+    pub fn metrics_open(&self) -> bool {
+        let set =
+            |name: &str, unset: fn(&str) -> bool| self.env.raw(name).is_some_and(|v| !unset(v));
+        !set("CASHPILOT_METRICS_TOKEN", str::is_empty)
+            && !set("CASHPILOT_METRICS_TOKEN_FILE", |path| {
+                path.trim().is_empty()
+            })
     }
 
     /// `_FILE` > environment > `<data>/.secret_key` > generate (app/auth.py).

@@ -41,6 +41,10 @@ async fn request(
         {
             Err(DockerError::NotFound(path.into()))
         }
+        403 => Err(DockerError::Api {
+            status: 403,
+            message: path.into(),
+        }),
         _ => Err(invalid()),
     }
 }
@@ -226,7 +230,10 @@ async fn image(state: &WorkerState) -> Result<Option<String>> {
                     .ok_or_else(invalid)?;
                 return Ok(Some(image.to_owned()));
             }
-            Err(DockerError::NotFound(_)) => (),
+            // The socket proxy answers 403 for a container without the worker's owner label,
+            // such as the worker itself as a Home Assistant add-on. Like 3.x
+            // `self_update._self_container`, go on to the named image.
+            Err(DockerError::NotFound(_) | DockerError::Api { status: 403, .. }) => (),
             Err(e) => return Err(e),
         }
     }

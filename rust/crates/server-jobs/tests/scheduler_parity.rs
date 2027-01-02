@@ -2465,3 +2465,89 @@ async fn s7d_daily_fiat_rejects_malformed_rates_and_maps_404() {
         Err(cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError::UnknownFiat)
     );
 }
+
+/// The log is the only place this is said, so a child process runs the fetches and this test
+/// reads what it logged.
+#[tokio::test]
+async fn a_failed_exchange_rate_fetch_is_logged_once_per_change() {
+    const NAME: &str = "a_failed_exchange_rate_fetch_is_logged_once_per_change";
+    const CHILD: &str = "CASHPILOT_TEST_RATE_LOG_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&child.stderr).into_owned();
+        assert!(child.status.success(), "{log}");
+        let said: Vec<&str> = log
+            .lines()
+            .filter(|l| l.starts_with("step ") || l.contains("xchange rate"))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "step both work",
+                "step one limits requests",
+                "WARNING: Exchange rate fetch from CoinGecko failed: HTTP 429.",
+                "step one refuses, the other is too slow",
+                "WARNING: Exchange rate fetch from CoinGecko failed: connection refused.",
+                "WARNING: Exchange rate fetch from Frankfurter failed: timeout.",
+                "step one is not readable, the other works",
+                "WARNING: Exchange rate fetch from CoinGecko failed: answer not readable.",
+                "Exchange rate fetch from Frankfurter works again.",
+                "step both work again",
+                "Exchange rate fetch from CoinGecko works again.",
+            ]
+        );
+        return;
+    }
+
+    let works = spawn_mock(
+        Router::new().fallback(|| async { Json(json!({"mysterium": {"usd": 0.5}, "rates": {}})) }),
+    )
+    .await;
+    let limits =
+        spawn_mock(Router::new().fallback(|| async { axum::http::StatusCode::TOO_MANY_REQUESTS }))
+            .await;
+    let unreadable = spawn_mock(Router::new().fallback(|| async { "private words" })).await;
+    let slow = spawn_mock(Router::new().fallback(|| async {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }))
+    .await;
+    // Taken but not listening, so no other test gets the port.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let refuses = format!("http://{}", closed.local_addr().unwrap());
+
+    let rates = cashpilot_server_jobs::LiveRates::new();
+    let normal = HttpClient::default();
+    let hasty = HttpClient::default().with_timeout(Duration::from_millis(300));
+    for (name, client, crypto, fiat) in [
+        ("both work", &normal, &works, &works),
+        ("one limits requests", &normal, &limits, &works),
+        (
+            "one refuses, the other is too slow",
+            &hasty,
+            &refuses,
+            &slow,
+        ),
+        (
+            "one is not readable, the other works",
+            &normal,
+            &unreadable,
+            &works,
+        ),
+        ("both work again", &normal, &works, &works),
+    ] {
+        eprintln!("step {name}");
+        let bases = EndpointOverrides::new()
+            .with_base("exchange_rates", crypto)
+            .with_base("exchange_rates_fiat", fiat);
+        for _ in 0..2 {
+            rates.refresh(client, &bases).await;
+        }
+        // A failure leaves the quotes that were there.
+        assert_eq!(rates.snapshot().crypto_usd.get("MYST"), Some(&0.5));
+    }
+}

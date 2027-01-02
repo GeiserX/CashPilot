@@ -1,7 +1,8 @@
 //! What changes a copy that exists. Its service is held by whoever calls, so nothing else of
 //! this app changes it meanwhile.
 use super::{
-    engine, gate,
+    engine::{self, TUNNEL_STOP},
+    gate,
     read::{self, Need, Network, Pair, Part},
     tunnel,
 };
@@ -21,8 +22,6 @@ use std::{
 };
 use tokio::{sync::OwnedMutexGuard, time::Instant};
 
-/// How long a tunnel gets to end by itself.
-const TUNNEL_STOP: u32 = 10;
 const CHANGED: &str =
     "The tunnel changed while the copy started, so the copy was stopped again. Try again.";
 
@@ -382,7 +381,7 @@ pub(super) async fn clear(session: &EngineSession, copy: &Copy<'_>) -> Result<()
             return Ok(());
         }
     }
-    let _ = engine::stop(session, t.id(), 2).await;
+    let _ = engine::stop(session, t.id(), TUNNEL_STOP).await;
     engine::delete(session, t.id(), true).await?;
     Ok(gate::remove(session, t.label(api::LABEL_GATE)).await?)
 }

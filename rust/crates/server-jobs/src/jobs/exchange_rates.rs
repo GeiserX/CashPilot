@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient, HttpError};
 use cashpilot_pricing::Rates;
 use cashpilot_scheduler::Outcome;
 use serde_json::Value;
@@ -163,6 +163,8 @@ pub enum DailyFiatError {
 pub struct LiveRates {
     inner: Arc<Mutex<ExchangeRatesCache>>,
     daily_provider: Option<Arc<DailyProvider>>,
+    /// The failure last logged for each source, by name.
+    logged_failures: Arc<Mutex<BTreeMap<&'static str, String>>>,
 }
 
 impl Default for LiveRates {
@@ -178,6 +180,7 @@ impl LiveRates {
         Self {
             inner: Arc::new(Mutex::new(ExchangeRatesCache::new())),
             daily_provider: None,
+            logged_failures: Default::default(),
         }
     }
 
@@ -199,6 +202,7 @@ impl LiveRates {
             inner: Arc::new(Mutex::new(cache)),
             // A snapshot has no transport and cannot trigger external HTTP.
             daily_provider: None,
+            logged_failures: Default::default(),
         }
     }
 
@@ -273,26 +277,80 @@ impl LiveRates {
         };
         let (crypto_base, fiat_base) = quote_bases(overrides);
 
+        let mut written = Vec::new();
         let (crypto_res, fiat_res) = tokio::join!(
-            fetch_crypto(&http, crypto_base),
+            fetch_crypto(&http, crypto_base, &mut written),
             fetch_fiat(&http, fiat_base)
         );
+        self.log_change("CoinGecko", crypto_res.as_ref().err());
+        self.log_change("Frankfurter", fiat_res.as_ref().err());
 
         let mut cache = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         // 3.x writes each quote in place, so the coins written before a mid-batch
         // exception stay even though the clock does not advance.
-        for (token, price) in crypto_res.written {
+        for (token, price) in written {
             cache.crypto_usd.insert(token, price);
         }
-        if crypto_res.completed {
+        if crypto_res.is_ok() {
             cache.crypto_last_fetch = now;
         }
-        if let Some(new_fiat) = fiat_res {
+        if let Ok(new_fiat) = fiat_res {
             cache.fiat = new_fiat;
             cache.fiat_last_fetch = now;
         }
         cache.last_fetch = cache.crypto_last_fetch.min(cache.fiat_last_fetch);
     }
+
+    /// Log a failure when it starts or its reason changes, and the first fetch that works again.
+    fn log_change(&self, source: &'static str, failure: Option<&String>) {
+        let mut logged = self
+            .logged_failures
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if logged.get(source) == failure {
+            return;
+        }
+        if let Some(reason) = failure {
+            eprintln!("WARNING: Exchange rate fetch from {source} failed: {reason}.");
+            logged.insert(source, reason.clone());
+        } else {
+            eprintln!("Exchange rate fetch from {source} works again.");
+            logged.remove(source);
+        }
+    }
+}
+
+/// The kind of a failed request. The error's own text can hold an address, so it stays out.
+fn failure_class(error: &HttpError) -> String {
+    match error {
+        HttpError::Timeout => "timeout",
+        HttpError::Connect(e) if e.contains("lookup") || e.contains("No such host") => {
+            "name not found"
+        }
+        HttpError::Connect(e) if e.contains("refused") => "connection refused",
+        HttpError::Connect(_) => "connection failed",
+        HttpError::Tls(_) => "secure connection failed",
+        HttpError::Protocol(_) => "connection broken",
+        HttpError::InvalidUrl(_) => "address or proxy setting not valid",
+    }
+    .to_owned()
+}
+
+const NOT_READABLE: &str = "answer not readable";
+
+/// The JSON object of an HTTP 200 answer, or why there is none.
+async fn get_object(
+    client: &HttpClient,
+    url: &str,
+) -> Result<serde_json::Map<String, Value>, String> {
+    let resp = client
+        .get(url, &[], None, true)
+        .await
+        .map_err(|e| failure_class(&e))?;
+    if resp.status != 200 {
+        return Err(format!("HTTP {}", resp.status));
+    }
+    serde_json::from_slice(&resp.body).map_err(|_| NOT_READABLE.to_owned())
 }
 
 /// CoinGecko and Frankfurter base URLs. Each source reads only its own override key.
@@ -344,15 +402,6 @@ fn py_float_str(raw: &str) -> Option<f64> {
     text.replace('_', "").parse().ok()
 }
 
-/// What one CoinGecko answer does to the crypto cache in 3.x.
-#[derive(Debug, Default)]
-struct CryptoFetch {
-    /// Quotes written in place, in `CRYPTO_IDS` order, before the loop ended.
-    written: Vec<(String, f64)>,
-    /// True when 3.x reaches `_crypto_last_fetch = time.time()`.
-    completed: bool,
-}
-
 /// Port of `app/exchange_rates.py:_fetch_crypto` (`127-149`), coin by coin:
 /// - non-200, transport error, invalid JSON or a non-object body: nothing written,
 ///   clock unchanged (`data.get` raises before any write);
@@ -362,45 +411,34 @@ struct CryptoFetch {
 /// - a truthy non-object entry or a `usd` that `float()` rejects raises in 3.x:
 ///   the coins already written stay, the rest are untouched and the clock does not
 ///   advance (`refresh` logs the exception and carries on).
-async fn fetch_crypto(client: &HttpClient, base: &str) -> CryptoFetch {
+///
+/// `written` gets the quotes in `CRYPTO_IDS` order, also those before such an error.
+async fn fetch_crypto(
+    client: &HttpClient,
+    base: &str,
+    written: &mut Vec<(String, f64)>,
+) -> Result<(), String> {
     let ids: Vec<&str> = CRYPTO_IDS.iter().map(|&(_, id)| id).collect();
     let url = format!(
         "{}/api/v3/simple/price?ids={}&vs_currencies=usd",
         base.trim_end_matches('/'),
         ids.join(","),
     );
-    let mut out = CryptoFetch::default();
-    let Ok(resp) = client.get(&url, &[], None, true).await else {
-        return out;
-    };
-    if resp.status != 200 {
-        return out;
-    }
-    let Ok(data) = serde_json::from_slice::<Value>(&resp.body) else {
-        return out;
-    };
-    let Some(obj) = data.as_object() else {
-        return out;
-    };
+    let obj = get_object(client, &url).await?;
     for &(token, cg_id) in CRYPTO_IDS {
         let entry = obj.get(cg_id).unwrap_or(&Value::Null);
         if !py_truthy(entry) {
             continue;
         }
-        let Some(coin) = entry.as_object() else {
-            return out;
-        };
+        let coin = entry.as_object().ok_or(NOT_READABLE)?;
         let raw_price = coin.get("usd").unwrap_or(&Value::Null);
         if raw_price.is_null() {
             continue;
         }
-        let Some(price) = py_float(raw_price) else {
-            return out;
-        };
-        out.written.push((token.to_owned(), price));
+        let price = py_float(raw_price).ok_or(NOT_READABLE)?;
+        written.push((token.to_owned(), price));
     }
-    out.completed = true;
-    out
+    Ok(())
 }
 
 /// A currency code as the product writes them: letters and digits, with the
@@ -415,32 +453,27 @@ fn is_fiat_code(code: &str) -> bool {
 }
 
 /// Port of `app/exchange_rates.py:_fetch_fiat` (`151-169`).
-/// Returns `Some(new_rates)` (`"USD": 1.0` plus every Frankfurter rate as `float()`
+/// Returns the new rates (`"USD": 1.0` plus every Frankfurter rate as `float()`
 /// gives it, zeros and negatives included; `to_usd` ignores rates that are not
 /// positive) on HTTP 200. 3.x builds the new map locally, so anything that raises
 /// (invalid JSON, a non-object body or `rates`, a rate `float()` rejects) returns
-/// `None` and leaves the cached fiat rates and staleness clock untouched.
-async fn fetch_fiat(client: &HttpClient, base: &str) -> Option<BTreeMap<String, f64>> {
+/// an error and leaves the cached fiat rates and staleness clock untouched.
+async fn fetch_fiat(client: &HttpClient, base: &str) -> Result<BTreeMap<String, f64>, String> {
     let url = format!("{}/v1/latest?from=USD", base.trim_end_matches('/'));
-    let resp = client.get(&url, &[], None, true).await.ok()?;
-    if resp.status != 200 {
-        return None;
-    }
-    let data: Value = serde_json::from_slice(&resp.body).ok()?;
-    let obj = data.as_object()?;
+    let obj = get_object(client, &url).await?;
     let mut new_rates = BTreeMap::new();
     new_rates.insert("USD".to_owned(), 1.0);
     if let Some(raw_rates) = obj.get("rates") {
-        for (code, raw_rate) in raw_rates.as_object()? {
+        for (code, raw_rate) in raw_rates.as_object().ok_or(NOT_READABLE)? {
             // The code becomes a currency key the dashboard shows, so a value
             // from the rate provider that is not a currency code is dropped here.
             if !is_fiat_code(code) {
                 continue;
             }
-            new_rates.insert(code.clone(), py_float(raw_rate)?);
+            new_rates.insert(code.clone(), py_float(raw_rate).ok_or(NOT_READABLE)?);
         }
     }
-    Some(new_rates)
+    Ok(new_rates)
 }
 
 fn day_number(day: NaiveDate) -> i64 {

@@ -16,7 +16,7 @@ use cashpilot_collectors_live::{
     COLLECTOR_SLUGS, collector_args, credential_lifetime, durable_alternative, login_fingerprint,
 };
 use cashpilot_store_server::store::ConfigSnapshot;
-use chrono::{DateTime, FixedOffset, Utc};
+use chrono::{DateTime, Datelike, FixedOffset, Utc};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
 
@@ -161,7 +161,9 @@ fn jwt_times(value: &str) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
         }
         let whole = secs.floor();
         let micros = ((secs - whole) * 1e6).round() as u32;
+        // A date past year 9999 is no expiry, for example one written in milliseconds.
         DateTime::from_timestamp(whole as i64, micros.min(999_999) * 1000)
+            .filter(|at| (1..=9999).contains(&at.year()))
     };
     let exp = stamp("exp");
     if exp.is_none() {
@@ -501,4 +503,56 @@ pub fn build_reward_snapshot(
     scene.usd_per_token = rate_snap.crypto_usd;
     reload_seed(db, &mut scene, &mut accounts, reminders)?;
     Ok((scene, accounts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reminder_reads_only_a_real_expiry_from_a_token() {
+        let token = |claims: &str| {
+            // URL-safe base64 without padding, as in a real token.
+            const ALPHABET: &[u8] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+            let mut text = String::new();
+            for chunk in claims.as_bytes().chunks(3) {
+                let word = chunk
+                    .iter()
+                    .chain(&[0, 0])
+                    .take(3)
+                    .fold(0, |word, b| word << 8 | usize::from(*b));
+                for i in 0..=chunk.len() {
+                    text.push(ALPHABET[word >> (18 - 6 * i) & 63] as char);
+                }
+            }
+            format!("h.{text}.s")
+        };
+        let at = |secs| DateTime::from_timestamp(secs, 0);
+        let day = 1_798_761_600;
+        assert_eq!(
+            jwt_times(&token(r#"{"iat":1798675200,"exp":1798761600}"#)),
+            (at(day - 86_400), at(day))
+        );
+        // A normal expiry, one ten years away, and the last second of year 9999.
+        for exp in [day, 2_114_121_600, 253_402_300_799] {
+            let claims = format!(r#"{{"exp":{exp}}}"#);
+            assert_eq!(jwt_times(&token(&claims)), (None, at(exp)), "{exp}");
+        }
+        for claims in [
+            r#"{"sub":"x"}"#,
+            r#"{"exp":true}"#,
+            r#"{"exp":"2027-01-01"}"#,
+            r#"{"exp":1e20}"#,
+            r#"{"exp":253402300800}"#,
+            // Milliseconds are no expiry 57,000 years away.
+            r#"{"exp":1798761600000}"#,
+            "[1,2,3]",
+        ] {
+            assert_eq!(jwt_times(&token(claims)), (None, None), "{claims}");
+        }
+        for plain in ["", "opaque", "a.b", "a.b.c.d", "a.!.c"] {
+            assert_eq!(jwt_times(plain), (None, None), "{plain}");
+        }
+    }
 }

@@ -40,7 +40,8 @@ const CHOICES: &[&str] = &["runc", "gvisor"];
 const VM_FENCE_STALE: f64 = 600.0;
 
 /// `layers_ui._lock()`: a choice change reads the worker's record and writes it back.
-static CHOICE_LOCK: Mutex<()> = Mutex::new(());
+/// Held across each read and write of a worker's runtime choices.
+pub(crate) static CHOICE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone)]
 struct ActivityLayersState {
@@ -1004,6 +1005,38 @@ pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Rout
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fence_needs_an_applied_filter_or_the_operator_network() {
+        let isolated = json!({"network":"cashpilot-isolated"});
+        for (iso, expected) in [
+            (
+                json!({"mode":"on","fence":{"state":"applied"}}),
+                json!(true),
+            ),
+            (
+                json!({"mode":"on","fence":{"state":"failed"}}),
+                json!(false),
+            ),
+            (
+                json!({"mode":"off","fence":{"state":"applied"}}),
+                json!(false),
+            ),
+            (json!({"mode":"on","fence":{"state":"n/a"}}), Value::Null),
+            (json!({"mode":"on"}), Value::Null),
+            (json!({"fence":{"state":"applied"}}), Value::Null),
+        ] {
+            assert_eq!(
+                fence(&isolated, &json!({"isolation":iso})),
+                expected,
+                "{iso}"
+            );
+        }
+        let operator = json!({"isolation":{"mode":"operator","network":"custom"}});
+        assert_eq!(fence(&json!({"network":"custom"}), &operator), true);
+        assert_eq!(fence(&json!({"network":"bridge"}), &operator), false);
+        assert!(fence(&json!({}), &operator).is_null());
+    }
 
     #[test]
     fn layer_commands_match_3x() {

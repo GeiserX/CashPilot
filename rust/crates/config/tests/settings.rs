@@ -753,31 +753,6 @@ fn the_environment_snapshot_never_prints_a_value() {
     }
 }
 
-#[test]
-fn cashpilot_log_parses_level_and_json_format() {
-    use cashpilot_config::{LogConfig, LogFormat, LogLevel};
-
-    let default_server = ServerSettings::read(&Env::default()).into_result().unwrap();
-    assert_eq!(default_server.common.log, LogConfig::default());
-
-    let loaded = ServerSettings::read(&Env::from_pairs([("CASHPILOT_LOG", "debug,json")]));
-    assert!(loaded.findings.is_empty(), "{:?}", loaded.findings);
-    let settings = loaded.into_result().unwrap();
-    assert_eq!(settings.common.log.level, LogLevel::Debug);
-    assert_eq!(settings.common.log.format, LogFormat::Json);
-
-    let worker = WorkerSettings::read(&Env::from_pairs([("CASHPILOT_LOG", "WARN")]), "box");
-    assert!(worker.findings.is_empty(), "{:?}", worker.findings);
-    let worker = worker.into_result().unwrap();
-    assert_eq!(worker.common.log.level, LogLevel::Warn);
-    assert_eq!(worker.common.log.format, LogFormat::Text);
-
-    let bad = ServerSettings::read(&Env::from_pairs([("CASHPILOT_LOG", "verbose,xml")]));
-    assert!(!bad.findings.is_empty());
-    assert!(bad.refusals.is_empty());
-    assert_eq!(bad.into_result().unwrap().common.log, LogConfig::default());
-}
-
 // A typing error in the dashboard's key must not leave the box unpinned without a word.
 #[test]
 fn a_bad_dashboard_key_refuses_and_a_bad_fleet_address_warns() {

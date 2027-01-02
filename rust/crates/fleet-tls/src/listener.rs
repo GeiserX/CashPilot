@@ -150,7 +150,9 @@ impl FleetListener {
                 port: Some(port),
                 endpoint_id: None,
                 path: None,
-                error: Some(format!("port {port} is already used by the dashboard")),
+                error: Some(format!(
+                    "port {port} is already used by the dashboard; set CASHPILOT_FLEET_PORT to another port"
+                )),
             });
         }
 
@@ -324,7 +326,20 @@ impl FleetListener {
         }
     }
 
+    /// The fleet port of a server whose settings name no usable port: it stays
+    /// closed, and the log and the Fleet page say why.
+    pub fn failed(error: String) -> Self {
+        Self::inactive(Status {
+            state: StatusState::ListenerFailed,
+            port: None,
+            endpoint_id: None,
+            path: None,
+            error: Some(error),
+        })
+    }
+
     fn inactive(status: Status) -> Self {
+        log_fleet_port_closed(&mut io::stderr(), &status);
         Self {
             status: Arc::new(RwLock::new(status)),
             closed: Arc::new(AtomicBool::new(true)),
@@ -435,6 +450,45 @@ fn log_fleet_port_open(writer: &mut impl io::Write, bound_addr: SocketAddr, eid:
     );
 }
 
+/// One line saying why the fleet port is not open, with the remedy. The dashboard keeps running.
+fn log_fleet_port_closed(writer: &mut impl io::Write, status: &Status) {
+    let error = status.error.as_deref().unwrap_or_default();
+    let path = status.path.as_deref().unwrap_or_default();
+    let never = "CashPilotClub never replaces this file by itself.";
+    let _ = match status.state {
+        StatusState::Running => Ok(()),
+        StatusState::Off => writeln!(writer, "The fleet port is off (CASHPILOT_FLEET_PORT=off)."),
+        StatusState::BrokenKey => writeln!(
+            writer,
+            "The fleet port stays closed: {path} is not a valid identity key ({error}). Restore it from your \
+             backup, or delete it and restart to make a new key; with a new key, every box or phone that checks \
+             this UI's key must be given the new one. {never}"
+        ),
+        StatusState::Unreadable => writeln!(
+            writer,
+            "The fleet port stays closed: cannot read the identity key {path} ({error}). Fix the file's owner \
+             or permissions so CashPilotClub can read it, then restart. {never}"
+        ),
+        StatusState::LooseKey => writeln!(
+            writer,
+            "The fleet port stays closed: other users can read the identity key {path} ({error}), and \
+             CashPilotClub cannot make it private. Run chmod 600 on it, or chown it to the user CashPilotClub \
+             runs as, then restart. {never}"
+        ),
+        StatusState::Unwritable => writeln!(
+            writer,
+            "The fleet port stays closed: could not write the fleet identity in {path}: {error}"
+        ),
+        StatusState::ListenerFailed => {
+            let port = status.port.map(|p| format!(" {p}")).unwrap_or_default();
+            writeln!(
+                writer,
+                "The fleet port{port} did not open: {error}. The dashboard keeps working on its own port."
+            )
+        }
+    };
+}
+
 fn status_from_identity_error(port: u16, err: IdentityError) -> Status {
     match err {
         IdentityError::BrokenKey { path, detail } => Status {
@@ -458,12 +512,13 @@ fn status_from_identity_error(port: u16, err: IdentityError) -> Status {
             path: Some(path.display().to_string()),
             error: Some(detail),
         },
-        IdentityError::LockBusy { path, waited } => Status {
+        // Its text names the lock file and the remedy.
+        err @ IdentityError::LockBusy { .. } => Status {
             state: StatusState::ListenerFailed,
             port: Some(port),
             endpoint_id: None,
-            path: Some(path.display().to_string()),
-            error: Some(format!("lock held over {:.1} s", waited.as_secs_f64())),
+            path: None,
+            error: Some(err.to_string()),
         },
         IdentityError::Io { path, source } => Status {
             state: StatusState::Unwritable,
@@ -545,5 +600,82 @@ mod tests {
         let line = String::from_utf8(buf).unwrap();
         assert!(line.contains("https://127.0.0.1:8443 (TLS 1.3)"));
         assert!(line.contains(&eid));
+    }
+
+    #[test]
+    fn a_closed_fleet_port_logs_the_reason_and_the_remedy() {
+        let line = |status: &Status| {
+            let mut buf = Vec::new();
+            log_fleet_port_closed(&mut buf, status);
+            String::from_utf8(buf).unwrap()
+        };
+        let path = std::path::PathBuf::from("/data/.identity_key");
+        let detail = || "why".to_owned();
+        for (err, remedy) in [
+            (
+                IdentityError::BrokenKey {
+                    path: path.clone(),
+                    detail: detail(),
+                },
+                "Restore it from your backup",
+            ),
+            (
+                IdentityError::Unreadable {
+                    path: path.clone(),
+                    detail: detail(),
+                },
+                "Fix the file's owner or permissions",
+            ),
+            (
+                IdentityError::LooseKey {
+                    path: path.clone(),
+                    detail: detail(),
+                },
+                "Run chmod 600",
+            ),
+            (
+                IdentityError::Io {
+                    path: path.clone(),
+                    source: io::Error::other("why"),
+                },
+                "could not write the fleet identity",
+            ),
+        ] {
+            let text = line(&status_from_identity_error(8443, err));
+            assert!(text.contains(remedy), "{text}");
+            assert!(
+                text.contains("/data/.identity_key") && text.contains("why"),
+                "{text}"
+            );
+            assert_eq!(text.lines().count(), 1, "{text}");
+        }
+
+        let busy = status_from_identity_error(
+            8443,
+            IdentityError::LockBusy {
+                path: "/data/.fleet_tls.lock".into(),
+                waited: Duration::from_secs(5),
+            },
+        );
+        assert_eq!(busy.state, StatusState::ListenerFailed);
+        // The Fleet page shows this text, so it must carry the remedy too.
+        let shown = busy.error.as_deref().unwrap();
+        for text in [shown, &line(&busy)] {
+            assert!(
+                text.contains("/data/.fleet_tls.lock")
+                    && text.contains("Stop any other CashPilotClub"),
+                "{text}"
+            );
+        }
+
+        let refused = FleetListener::failed("the setting is wrong".into()).status();
+        assert_eq!(refused.state, StatusState::ListenerFailed);
+        assert_eq!(
+            line(&refused),
+            "The fleet port did not open: the setting is wrong. The dashboard keeps working on its own port.\n"
+        );
+        assert!(line(&Status::off()).contains("CASHPILOT_FLEET_PORT=off"));
+
+        log_fleet_port_closed(&mut BrokenPipeWriter, &refused);
     }
 }

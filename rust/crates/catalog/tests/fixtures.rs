@@ -599,3 +599,52 @@ fn a_link_that_is_not_a_web_address_goes_and_its_service_stays() {
         assert_eq!(catalog.diagnostics().len(), usize::from(!stays), "{url}");
     }
 }
+
+#[test]
+fn a_device_limit_is_a_whole_number_from_zero_or_the_entry_is_rejected() {
+    let dir = tempdir().unwrap();
+    for key in ["devices_per_account", "devices_per_ip"] {
+        for (value, valid) in [
+            ("0", true),
+            ("5", true),
+            ("null", true),
+            ("-1", false),
+            ("true", false),
+            ("'5'", false),
+            ("1.5", false),
+        ] {
+            let extra = format!("requirements: {{{key}: {value}}}");
+            write(
+                dir.path(),
+                "example.yml",
+                &service("example", "active", &extra),
+            );
+            let catalog = Catalog::load(dir.path()).unwrap();
+            assert_eq!(
+                catalog.get("example").is_some(),
+                valid,
+                "{key}: {value} {:?}",
+                catalog.diagnostics()
+            );
+        }
+    }
+}
+
+/// What the providers themselves say about devices on one account. `0` is a stated "no limit",
+/// and a missing value means that the provider gives no number.
+#[test]
+fn the_shipped_account_limits_follow_the_providers() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../services");
+    let catalog = Catalog::load(root).unwrap();
+    for (slug, limit) in [
+        ("honeygain", Some(10)),
+        ("earnapp", Some(0)),
+        ("iproyal", Some(0)),
+        ("mysterium", Some(0)),
+        ("repocket", None),
+    ] {
+        let service = catalog.get(slug).unwrap();
+        let found = &service.data()["requirements"]["devices_per_account"];
+        assert_eq!(found.as_i64(), limit, "{slug}: {found}");
+    }
+}

@@ -227,20 +227,9 @@ pub(crate) async fn restore_deploy(
     }
 
     // Image resolution for worker architecture (`_image_for_worker`).
-    let mut effective_image = if let Some(arch) = worker.as_ref().and_then(|w| w.arch())
-        && let Some(by_arch) = docker_conf.get("image_by_arch").and_then(Value::as_object)
-        && let Some(img) = by_arch
-            .get(arch)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-    {
-        img.to_owned()
-    } else {
-        default_image.to_owned()
-    };
-    if effective_image.is_empty() {
-        effective_image = default_image.to_owned();
-    }
+    let effective_image =
+        cashpilot_catalog::image_override(&docker_conf, worker.as_ref().and_then(|w| w.arch()))
+            .unwrap_or(default_image);
 
     let command = docker_conf
         .get("command")

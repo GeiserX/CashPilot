@@ -290,6 +290,48 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
     );
 }
 
+/// A folder permission must not cost the owner the dashboard, as in 3.x.
+#[cfg(unix)]
+#[test]
+fn serve_starts_without_a_usable_fleet_folder_and_says_why_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    // A file in place of the folder refuses every user, root included.
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::write(&fleet_dir, b"").unwrap();
+
+    let mut server = spawn_serve(&data_dir, &fleet_dir, &[]);
+    let addr = wait_for_ready(&mut server, Duration::from_secs(30));
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .write_all(
+            b"POST /api/workers/heartbeat HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer \r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .unwrap();
+    let mut answer = String::new();
+    BufReader::new(stream).read_line(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+
+    sigterm(&server);
+    let exit = server.wait_exit(Duration::from_secs(30), "serve did not stop");
+    assert!(exit.success(), "{exit:?}");
+    let log = server.drain(Duration::from_secs(2));
+    let lines: Vec<_> = log
+        .lines()
+        .filter(|l| l.contains("No shared fleet key"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(
+        lines[0].contains("set CASHPILOT_API_KEY") && lines[0].contains("restart"),
+        "{}",
+        lines[0]
+    );
+}
+
 /// Finding 5 (earlier): if a startup step fails, `cashpilot-server serve` must exit non-zero
 /// promptly instead of idling forever waiting for a shutdown signal.
 #[test]
@@ -570,6 +612,30 @@ fn serve_ready_after_bind_single_setup_token_and_clean_sigterm() {
     );
 }
 
+/// The dashboard starts without its fleet port, and the log says why the port is closed.
+#[cfg(unix)]
+#[test]
+fn serve_logs_why_the_fleet_port_did_not_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("CASHPILOT_FLEET_PORT", "hunter2");
+    let mut server = Server::start(cmd);
+    wait_for_ready(&mut server, Duration::from_secs(30));
+    let said = server
+        .seen
+        .lines()
+        .find(|l| l.contains("The fleet port did not open"))
+        .unwrap_or_else(|| panic!("no reason in the log:\n{}", server.seen));
+    assert!(
+        said.contains("CASHPILOT_FLEET_PORT") && !said.contains("hunter2"),
+        "{said}"
+    );
+}
+
 /// Finding 6: a second SIGTERM during an active in-flight request drain forces immediate exit
 /// (well before the 10 s drain deadline) while still releasing the MigrateLock.
 #[cfg(unix)]
@@ -791,4 +857,69 @@ fn release_serve_never_reads_the_test_quotes_base() {
     );
     assert_eq!(mock.crypto_hits.load(Ordering::SeqCst), 0);
     assert_eq!(mock.fiat_hits.load(Ordering::SeqCst), 0);
+}
+
+/// Without this line nobody can tell a clean start from one that rewrote the database.
+#[test]
+fn serve_says_from_which_version_the_database_was_upgraded() {
+    let schema_lines = |data_dir: &Path| {
+        let fleet_dir = data_dir.join("fleet");
+        let mut server = spawn_serve(data_dir, &fleet_dir, &[]);
+        let ready = server.wait_for_line(Duration::from_secs(30), |l| {
+            l.contains("cashpilot-server ready on ")
+        });
+        assert!(ready.is_some(), "{}", server.seen);
+        server
+            .seen
+            .lines()
+            .filter(|l| l.starts_with("Schema "))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let now = cashpilot_store_server::SCHEMA_VERSION;
+    let unchanged = [format!(
+        "Schema at version {now}; no migration needed this boot."
+    )];
+
+    let fresh = tempfile::tempdir().unwrap();
+    assert_eq!(schema_lines(fresh.path()), unchanged);
+
+    // A real 3.x database, without its logins and services, so that no job calls a provider.
+    let old = tempfile::tempdir().unwrap();
+    let db_path = old.path().join("cashpilot.db");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/store-server/tests/fixtures/server_v22_main.db"),
+        &db_path,
+    )
+    .unwrap();
+    let removed = cashpilot_store_server::INERT_CONFIG_KEYS;
+    let values: Vec<String> = {
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch("DELETE FROM config; DELETE FROM deployments; DELETE FROM workers;")
+            .unwrap();
+        removed
+            .iter()
+            .map(|key| {
+                let value = format!("fixture-value-of-{}", key.len());
+                db.execute(
+                    "INSERT INTO config (key, value) VALUES (?1, ?2)",
+                    [*key, value.as_str()],
+                )
+                .unwrap();
+                value
+            })
+            .collect()
+    };
+    let lines = schema_lines(old.path());
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let start = format!("Schema now at version {now} (was 22). Migrations applied this boot: ");
+    assert!(lines[0].starts_with(&start), "{}", lines[0]);
+    for name in removed.iter().chain(&["v4.migrations_table"]) {
+        assert!(lines[0].contains(name), "{name}: {}", lines[0]);
+    }
+    for value in &values {
+        assert!(!lines[0].contains(value), "{}", lines[0]);
+    }
+    assert_eq!(schema_lines(old.path()), unchanged);
 }
