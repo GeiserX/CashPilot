@@ -10,9 +10,7 @@ pretending otherwise:
 
 * A recorded fixture is frozen at the moment it was written. It cannot detect
   that a provider changed its API *today* — only that OUR code no longer reads
-  what we said it reads. The nightly ``-m live`` job
-  (.github/workflows/collector-live-check.yml) is the only thing here that
-  checks reality, which is why it exists.
+  what we said it reads.
 * The fixtures pin FIELD NAMES the collector depends on. That is the thing that
   actually breaks, and it is checkable without credentials or a network.
 
