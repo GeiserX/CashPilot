@@ -847,8 +847,14 @@ async fn s3_worker_command_route_proxies_actions_and_guards_deploy() {
     assert_eq!(owner_deploy.status(), StatusCode::OK);
 }
 
+#[path = "server_actions_live/identity_in_use.rs"]
+mod identity_in_use;
+
 #[path = "server_actions_live/live_helpers.rs"]
 mod live_helpers;
+
+#[path = "server_actions_live/layers.rs"]
+mod layers;
 
 #[path = "server_actions_live/worker_api.rs"]
 mod worker_api;
@@ -1415,8 +1421,20 @@ async fn worker_proxy_does_not_follow_redirects() {
 #[path = "server_actions_live/deploy_parity.rs"]
 mod deploy_parity;
 
+#[path = "server_actions_live/custom_delete.rs"]
+mod custom_delete;
+
 #[path = "server_actions_live/disconnect_and_proxy_flows.rs"]
 mod disconnect_and_proxy_flows;
 
 #[path = "server_actions_live/status_after_action.rs"]
 mod status_after_action;
+
+#[path = "server_actions_live/secure_vm_commands.rs"]
+mod secure_vm_commands;
+
+#[path = "server_actions_live/proxy_exits.rs"]
+mod proxy_exits;
+
+#[path = "server_actions_live/route_refusals.rs"]
+mod route_refusals;

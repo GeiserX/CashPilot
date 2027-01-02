@@ -825,6 +825,30 @@ mod tests {
         }
     }
 
+    /// Such ids are older than the rule that refuses them, and a tunnel of that name would read as
+    /// one that waits or moves.
+    #[test]
+    fn an_id_that_ends_like_a_staged_tunnel_gets_no_route() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let body = DeployRequest {
+            route: Some(3),
+            ..Default::default()
+        };
+        for slug in ["custom-foo-next", "custom-moving"] {
+            let svc = json!({"slug": slug, "name": "Foo"});
+            let Err(refused) = check(&store, None, &svc, &body, None, 1, "en") else {
+                panic!("{slug} got a route");
+            };
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+            assert!(
+                text(&refused.detail).contains("'-next' or '-moving'"),
+                "{}",
+                refused.detail
+            );
+        }
+    }
+
     #[test]
     fn heartbeat_retry_log_lines() {
         let ok = format_retry_log(1, "honeygain", 7, None, false);

@@ -294,8 +294,8 @@ async fn fleet_tls_8443_mounts_authenticated_routes_v4_and_moves_android_client_
         assert_eq!(reply["client_id"], "legacy-phone");
         assert_eq!(reply["earnings_account_ids"], true);
 
-        // 4. SharedFleetKey MUST be refused (403) when attempting a new_client_id merge.
-        let (status, _) = tls_post(
+        // 4. The shared key moves no worker: the report counts, and the old id stays.
+        let (status, kept) = tls_post(
             addr,
             Method::POST,
             "/api/workers/heartbeat",
@@ -310,7 +310,9 @@ async fn fleet_tls_8443_mounts_authenticated_routes_v4_and_moves_android_client_
             .to_string(),
         )
         .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(status, StatusCode::OK, "shared key reply: {kept}");
+        assert_eq!(kept["client_id"], "legacy-phone");
+        assert_eq!(worker_ids(&store), [(worker_id, "legacy-phone".to_owned())]);
 
         // 5. OwnKey performing new_client_id merge succeeds and preserves worker_id in SQLite.
         let merge_payload = json!({
@@ -794,4 +796,274 @@ async fn heartbeat_sanitizes_malformed_entries_and_import_trims_dates() {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+fn worker_ids(store: &ServerStore) -> Vec<(i64, String)> {
+    store.with_connection(|conn| {
+        conn.prepare("SELECT id, client_id FROM workers ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    })
+}
+
+const FLEET_KEY: &str = "fleet-key-for-moves";
+const OLD_PHONE: &str = "Google Pixel 7 (a1b2c3d4)";
+const INSTALL_ID: &str = "770e8400e29b41d4a716446655440002";
+
+fn fleet_server() -> (tempfile::TempDir, Arc<ServerStore>, axum::Router) {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("sign-key-for-moves"),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: Some(Secret::new("admin-key-for-moves")),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: None,
+        fixed_now: None,
+    })
+    .unwrap();
+    (dir, store, routers.fleet)
+}
+
+async fn beat(router: &axum::Router, bearer: &str, body: Value) -> (StatusCode, Value) {
+    post_fleet_json(router, "/api/workers/heartbeat", bearer, body).await
+}
+
+fn phone_report() -> Value {
+    json!({
+        "name": OLD_PHONE,
+        "containers": [],
+        "system_info": {"device_type": "android", "os": "Android"}
+    })
+}
+
+fn moving(mut report: Value) -> Value {
+    report["new_client_id"] = json!(INSTALL_ID);
+    report
+}
+
+#[tokio::test]
+async fn a_removed_phone_comes_back_under_its_install_id() {
+    let (_dir, store, fleet) = fleet_server();
+    let (status, first) = beat(&fleet, FLEET_KEY, phone_report()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let key = first["worker_key"].as_str().unwrap().to_owned();
+    assert_eq!(beat(&fleet, &key, phone_report()).await.0, StatusCode::OK);
+    store
+        .delete_worker_tx(first["worker_id"].as_i64().unwrap())
+        .unwrap();
+
+    // Its own key went with the row, so it signs in with the shared key again.
+    let (status, _) = beat(&fleet, &key, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, back) = beat(&fleet, FLEET_KEY, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!(back["client_id"], INSTALL_ID);
+    let row = back["worker_id"].as_i64().unwrap();
+    assert_eq!(worker_ids(&store), [(row, INSTALL_ID.to_owned())]);
+
+    // A lost reply, and then the new key: one worker all the time.
+    let (status, again) = beat(&fleet, FLEET_KEY, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["worker_key"], back["worker_key"]);
+    let key = back["worker_key"].as_str().unwrap();
+    let (status, settled) = beat(&fleet, key, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::OK, "{settled}");
+    assert_eq!(settled["client_id"], INSTALL_ID);
+    assert_eq!(worker_ids(&store), [(row, INSTALL_ID.to_owned())]);
+
+    // From here on the shared key does not speak for it.
+    let (status, _) = beat(&fleet, FLEET_KEY, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_shared_key_moves_no_worker() {
+    let desktop = json!({
+        "name": "desk",
+        "client_id": "legacy-desk",
+        "containers": [],
+        "system_info": {"device_type": "desktop", "os": "macos"}
+    });
+    let server = json!({"name": "nas", "containers": [], "system_info": {"os": "Linux"}});
+    for (report, old) in [
+        (phone_report(), OLD_PHONE),
+        (desktop, "legacy-desk"),
+        (server, "nas"),
+    ] {
+        let (_dir, store, fleet) = fleet_server();
+        let (status, first) = beat(&fleet, FLEET_KEY, report.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let (status, kept) = beat(&fleet, FLEET_KEY, moving(report)).await;
+        assert_eq!(status, StatusCode::OK, "{old}: {kept}");
+        assert_eq!(kept["client_id"], old);
+        assert_eq!(kept["worker_key"], first["worker_key"]);
+        let row = first["worker_id"].as_i64().unwrap();
+        assert_eq!(worker_ids(&store), [(row, old.to_owned())]);
+    }
+}
+
+#[tokio::test]
+async fn after_the_move_a_phone_reports_under_its_install_id_with_a_new_name() {
+    let (_dir, store, fleet) = fleet_server();
+    let (_, first) = beat(&fleet, FLEET_KEY, phone_report()).await;
+    let key = first["worker_key"].as_str().unwrap();
+    let (status, moved) = beat(&fleet, key, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["client_id"], INSTALL_ID);
+
+    let mut report = phone_report();
+    report["client_id"] = json!(INSTALL_ID);
+    report["name"] = json!("Google Pixel 7 (770e8400)");
+    let (status, next) = beat(&fleet, key, report).await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    assert_eq!(next["worker_id"], first["worker_id"]);
+    let row = first["worker_id"].as_i64().unwrap();
+    assert_eq!(worker_ids(&store), [(row, INSTALL_ID.to_owned())]);
+    let name: String = store.with_connection(|conn| {
+        conn.query_row("SELECT name FROM workers", [], |r| r.get(0))
+            .unwrap()
+    });
+    assert_eq!(name, "Google Pixel 7 (770e8400)");
+}
+
+/// The worker's own key, and still a report that cannot move it: it goes on under its old id.
+#[tokio::test]
+async fn a_move_that_cannot_happen_leaves_the_worker_as_it_was() {
+    let with_id = |mut report: Value, field: &str, id: &str| {
+        report[field] = json!(id);
+        report
+    };
+    let bad_shape = |id: &str| with_id(phone_report(), "new_client_id", id);
+    let server = json!({"name": "nas", "containers": [], "system_info": {"os": "Linux"}});
+    let named_server = with_id(server.clone(), "client_id", "nas");
+    let named_phone = with_id(phone_report(), "client_id", "phone-1");
+    for (report, asking, old) in [
+        (phone_report(), bad_shape("short"), OLD_PHONE),
+        (phone_report(), bad_shape(&"A".repeat(32)), OLD_PHONE),
+        (phone_report(), bad_shape(&"g".repeat(32)), OLD_PHONE),
+        (
+            phone_report(),
+            bad_shape(&format!("{}-", "0".repeat(31))),
+            OLD_PHONE,
+        ),
+        // Only a phone without an id, or a desktop, moves.
+        (server.clone(), moving(server), "nas"),
+        (named_server.clone(), moving(named_server), "nas"),
+        (named_phone.clone(), moving(named_phone), "phone-1"),
+    ] {
+        let (_dir, store, fleet) = fleet_server();
+        let (status, first) = beat(&fleet, FLEET_KEY, report).await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let key = first["worker_key"].as_str().unwrap();
+        let (status, kept) = beat(&fleet, key, asking.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{asking}: {kept}");
+        assert_eq!(kept["client_id"], old, "{asking}");
+        let row = first["worker_id"].as_i64().unwrap();
+        assert_eq!(worker_ids(&store), [(row, old.to_owned())], "{asking}");
+    }
+
+    // The id belongs to another phone.
+    let (_dir, store, fleet) = fleet_server();
+    let (_, first) = beat(&fleet, FLEET_KEY, phone_report()).await;
+    let other = with_id(phone_report(), "client_id", INSTALL_ID);
+    let (status, taken) = beat(&fleet, FLEET_KEY, other).await;
+    assert_eq!(status, StatusCode::OK, "{taken}");
+    let key = first["worker_key"].as_str().unwrap();
+    let (status, kept) = beat(&fleet, key, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["client_id"], OLD_PHONE);
+    assert_eq!(
+        worker_ids(&store),
+        [
+            (first["worker_id"].as_i64().unwrap(), OLD_PHONE.to_owned()),
+            (taken["worker_id"].as_i64().unwrap(), INSTALL_ID.to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_removed_desktop_pairs_again_with_a_token_under_its_new_id() {
+    let (_dir, store, fleet) = fleet_server();
+    // A token takes only an id of this shape.
+    let old_id = "880e8400e29b41d4a716446655440003";
+    let report = moving(json!({
+        "name": "desk",
+        "client_id": old_id,
+        "containers": [],
+        "system_info": {"device_type": "desktop", "os": "macos"}
+    }));
+    let tokens = ["cpe_move_one", "cpe_move_two"];
+    for token in tokens {
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+                 VALUES (?1, ?2, 'announce', datetime('now', '+1 hour'))",
+                [token, &cashpilot_enrollment_api::command::token_hash(token)],
+            )
+            .unwrap();
+        });
+    }
+    let bound = |token: &str| -> Option<String> {
+        store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT client_id FROM enrollment_tokens WHERE name = ?1",
+                [token],
+                |r| r.get(0),
+            )
+            .unwrap()
+        })
+    };
+
+    // While its old worker is there, a token neither moves it nor is used up.
+    let old = store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id) VALUES ('desk', '', ?1)",
+            [old_id],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    });
+    let (status, _) = beat(&fleet, tokens[0], report.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(worker_ids(&store), [(old, old_id.to_owned())]);
+    assert_eq!(bound(tokens[0]), None);
+
+    store.delete_worker_tx(old).unwrap();
+    let (status, back) = beat(&fleet, tokens[0], report.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!(back["client_id"], INSTALL_ID);
+    let row = back["worker_id"].as_i64().unwrap();
+    assert_eq!(worker_ids(&store), [(row, INSTALL_ID.to_owned())]);
+    assert_eq!(bound(tokens[0]).as_deref(), Some(INSTALL_ID));
+
+    // A lost reply gets the same key. Another token gets none.
+    let (status, again) = beat(&fleet, tokens[0], report.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["worker_key"], back["worker_key"]);
+    let (status, _) = beat(&fleet, tokens[1], report.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Its own key then goes on under the new id.
+    let key = back["worker_key"].as_str().unwrap();
+    let (status, settled) = beat(&fleet, key, report).await;
+    assert_eq!(status, StatusCode::OK, "{settled}");
+    assert_eq!(settled["client_id"], INSTALL_ID);
+    assert_eq!(worker_ids(&store), [(row, INSTALL_ID.to_owned())]);
 }

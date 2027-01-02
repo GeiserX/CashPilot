@@ -242,18 +242,29 @@ fn write_atomic(
     replace: bool,
     locked: bool,
 ) -> Result<bool, IdentityError> {
-    write_atomic_with_dir_sync(path, data, mode, replace, locked, fsync_dir)
+    write_atomic_with(
+        path,
+        data,
+        mode,
+        replace,
+        locked,
+        |from, to| fs::hard_link(from, to),
+        fsync_dir,
+    )
 }
 
-fn write_atomic_with_dir_sync<F>(
+/// `link` publishes a new file without replacing one; `dir_sync` flushes the folder.
+fn write_atomic_with<L, F>(
     path: &Path,
     data: &[u8],
     mode: u32,
     replace: bool,
     locked: bool,
+    link: L,
     dir_sync: F,
 ) -> Result<bool, IdentityError>
 where
+    L: FnOnce(&Path, &Path) -> io::Result<()>,
     F: FnOnce(&Path) -> io::Result<()>,
 {
     let folder = path.parent().unwrap_or_else(|| Path::new("."));
@@ -311,7 +322,7 @@ where
         })?;
         true
     } else {
-        match fs::hard_link(&tmp_path, path) {
+        match link(&tmp_path, path) {
             Ok(()) => {
                 let _ = fs::remove_file(&tmp_path);
                 true
@@ -685,11 +696,16 @@ mod tests {
         for code in codes {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join(TLS_KEY_FILE);
-            let won =
-                write_atomic_with_dir_sync(&path, b"synthetic-leaf", 0o600, true, true, |_| {
-                    Err(io::Error::from_raw_os_error(code))
-                })
-                .unwrap_or_else(|e| panic!("errno {code} must count as unsupported, got {e:?}"));
+            let won = write_atomic_with(
+                &path,
+                b"synthetic-leaf",
+                0o600,
+                true,
+                true,
+                |from, to| fs::hard_link(from, to),
+                |_| Err(io::Error::from_raw_os_error(code)),
+            )
+            .unwrap_or_else(|e| panic!("errno {code} must count as unsupported, got {e:?}"));
             assert!(won);
             assert_eq!(fs::read(&path).unwrap(), b"synthetic-leaf");
         }
@@ -699,9 +715,15 @@ mod tests {
     fn write_atomic_refuses_when_dir_sync_fails_and_preserves_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(IDENTITY_KEY_FILE);
-        let err = write_atomic_with_dir_sync(&path, b"synthetic-key", 0o600, false, true, |_| {
-            Err(io::Error::other("injected dir sync failure"))
-        })
+        let err = write_atomic_with(
+            &path,
+            b"synthetic-key",
+            0o600,
+            false,
+            true,
+            |from, to| fs::hard_link(from, to),
+            |_| Err(io::Error::other("injected dir sync failure")),
+        )
         .unwrap_err();
         assert!(
             matches!(err, IdentityError::Io { .. }),
@@ -712,5 +734,68 @@ mod tests {
             b"synthetic-key",
             "published file must be preserved when parent directory sync fails"
         );
+    }
+
+    #[test]
+    fn a_folder_without_hard_links_still_gets_one_private_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(IDENTITY_KEY_FILE);
+        let write = |data: &[u8], locked| {
+            let no_link = |_: &Path, _: &Path| Err(io::Error::from(io::ErrorKind::Unsupported));
+            write_atomic_with(&path, data, 0o600, false, locked, no_link, fsync_dir)
+        };
+
+        // Without the folder lock nothing says that no other start is writing it.
+        assert!(matches!(
+            write(b"first", false),
+            Err(IdentityError::Io { .. })
+        ));
+        assert!(!path.exists());
+
+        assert!(write(b"first", true).unwrap());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        // A second start takes the key that is there.
+        assert!(!write(b"second", true).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"first");
+        let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "no temporary file stays: {left:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn many_starts_at_once_end_with_one_identity_and_one_pair() {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let go = std::sync::Barrier::new(5);
+            let made: Vec<Identity> = std::thread::scope(|s| {
+                let start = || {
+                    go.wait();
+                    load_identity(dir.path()).unwrap()
+                };
+                let starts: Vec<_> = (0..5).map(|_| s.spawn(start)).collect();
+                starts.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            for one in &made {
+                assert_eq!(one.endpoint_id(), made[0].endpoint_id(), "round {round}");
+                assert_eq!(one.tls_key_pem(), made[0].tls_key_pem(), "round {round}");
+                assert_eq!(
+                    one.tls_chain_pem(),
+                    made[0].tls_chain_pem(),
+                    "round {round}"
+                );
+            }
+            let kept = read_matching_leaf(
+                made[0].raw_public_key(),
+                &made[0].tls_key_path,
+                &made[0].tls_chain_path,
+            )
+            .expect("the pair on disk matches the identity");
+            assert_eq!(kept.0, made[0].tls_key_pem(), "round {round}");
+        }
     }
 }

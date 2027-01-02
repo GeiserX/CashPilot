@@ -2949,3 +2949,26 @@ fn decrypt_mismatch_logs_the_3x_error_and_recovery_guidance() {
     });
     assert_eq!(store.get_config(&cfg_col).unwrap().as_deref(), Some(""));
 }
+
+/// A restored or hand-edited file can name the current version and still lack a column.
+#[test]
+fn a_missing_column_is_added_when_the_version_is_already_current() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &path).unwrap();
+    upgrade_to_v4(&path).unwrap();
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("ALTER TABLE earnings DROP COLUMN fx_rate_usd;")
+        .unwrap();
+
+    let report = upgrade_to_v4(&path).unwrap();
+    assert_eq!(report.previous_version, SCHEMA_VERSION);
+    assert_eq!(report.applied, ["earnings.fx_rate_usd"]);
+    let conn = Connection::open(&path).unwrap();
+    let rows: i64 = read(
+        &conn,
+        "SELECT count(*) FROM earnings WHERE fx_rate_usd IS NULL",
+    );
+    assert_eq!(rows, 1, "the column is back and the reading is kept");
+}

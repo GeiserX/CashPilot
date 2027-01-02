@@ -664,6 +664,9 @@ pub fn run_cli(mode: &str) -> ExitCode {
 }
 
 #[cfg(test)]
+mod discovery_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -2508,10 +2508,9 @@ fn signal_hit(logs: &str, signal: &Value) -> bool {
         .get("unless")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        && let Ok(ure) = Regex::new(&format!("(?i){unless}"))
-        && ure.is_match(logs)
     {
-        return false;
+        // An excuse nobody can read: the signal cannot tell, so it does not fire.
+        return Regex::new(&format!("(?i){unless}")).is_ok_and(|re| !re.is_match(logs));
     }
     true
 }

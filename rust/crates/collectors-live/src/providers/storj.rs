@@ -29,7 +29,15 @@ fn safe_storj_url(raw: &str) -> String {
         }
         _ if raw.contains("://") => "an address that cannot be read".to_owned(),
         // No scheme, such as `192.168.1.5:14002`.
-        _ => raw.rsplit('@').next().unwrap_or_default().to_owned(),
+        _ => {
+            let (name, rest) = raw.split_at(raw.find(['?', '#']).unwrap_or(raw.len()));
+            if rest.contains('@') {
+                // A password with such a sign looks the same as a query.
+                return "an address that cannot be read".to_owned();
+            }
+            let host = name.rsplit('@').next().unwrap_or_default();
+            host.trim_end_matches('/').to_owned()
+        }
     }
 }
 
@@ -159,6 +167,16 @@ mod tests {
             ),
             ("192.168.1.5:14002".to_owned(), "192.168.1.5:14002"),
             (format!("{login}@node:14002"), "node:14002"),
+            ("node:14002?key=s3cr3t-pw".to_owned(), "node:14002"),
+            ("node:14002/#s3cr3t-pw".to_owned(), "node:14002"),
+            (
+                format!("{login}@node:14002/a?key=s3cr3t-pw"),
+                "node:14002/a",
+            ),
+            (
+                "alice:s3cr?3t-pw@node:14002".to_owned(),
+                "an address that cannot be read",
+            ),
             // A comma splits the list, also inside a password.
             (format!("http://{login}"), "an address that cannot be read"),
         ] {

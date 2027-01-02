@@ -470,8 +470,8 @@ fn mismatch(out: &Output) -> bool {
         || (out.error.starts_with("request ") && out.error.contains(" expected "))
 }
 
-/// The cases that still go wrong in the readers of Anyone, EarnApp, Mysterium, ProxyRack and
-/// Storj, one per line: `slug: rules: modes`. A failed side request costs the balance there,
+/// The cases that still go wrong in the readers of EarnApp, Mysterium and ProxyRack, one per
+/// line: `slug: rules: modes`. A failed side request costs the balance there,
 /// or the user reads an internal mismatch.
 const KNOWN: &str = include_str!("fixtures/reader_faults_known.txt");
 
@@ -638,6 +638,46 @@ async fn a_failure_after_an_expired_session_keeps_its_kind() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Of three Storj nodes the first one fails. The user is told which node it is and what went
+/// wrong, without the login in its address.
+#[tokio::test]
+async fn a_failed_storj_node_is_named_when_other_nodes_follow() {
+    let storj = readers().into_iter().find(|r| r.slug == "storj").unwrap();
+    // Built from parts, so that secret scanners skip the made-up login.
+    let login = ["alice", "s3cr3t-pw"].join(":");
+    for (fault, kind) in [
+        (Fault::Status(503), ErrorKind::Transient),
+        (Fault::Empty, ErrorKind::Shape),
+    ] {
+        let rules = vec![Rule {
+            to: 0,
+            ..always("/api/sno/estimated-payout", fault)
+        }];
+        let (base, _server) = serve(storj.replies.clone(), rules).await;
+        // The same server under three spellings of its address.
+        let urls = [
+            base.replace("http://", &format!("http://{login}@")),
+            base.replace("127.0.0.1", "127.1"),
+            base.replace("127.0.0.1", "127.0.1"),
+        ];
+        let out = providers::collect(
+            "storj",
+            &BTreeMap::from([("api_url".to_owned(), urls.join(","))]),
+            Context::default(),
+            None,
+            &HttpClient::default().with_proxy_env(cashpilot_collectors_live::ProxyEnv::default()),
+            &EndpointOverrides::new(),
+        )
+        .await;
+        let node = format!("Storagenode at {base}: ");
+        assert!(out.error.starts_with(&node), "{fault:?}: {out:?}");
+        assert!(!out.error.contains("alice"), "{fault:?}: {out:?}");
+        assert!(!out.error.contains("s3cr3t-pw"), "{fault:?}: {out:?}");
+        assert_eq!(out.error_kind, Some(kind), "{fault:?}: {out:?}");
+        assert_eq!(out.balance, None, "{fault:?}: {out:?}");
+    }
 }
 
 /// The state of a Storj node is a hint. Without it, both balances still count and the log says
