@@ -1185,7 +1185,7 @@ static KEYS: &[Key] = &[
     Key {
         invalid: Invalid::Refuse,
         platforms: platform::COMPOSE | platform::UNRAID,
-        doc: "The dashboard's public key, 64 hex characters, from Add a box on the Fleet page. Set, this worker asks that dashboard to pair and then talks to it over pinned TLS only. Unset, it reports to `CASHPILOT_UI_URL` as before.",
+        doc: "The dashboard's public key, 64 hex characters, from Add a box on the Fleet page. Set, this worker asks that dashboard to pair and then talks to it over pinned TLS only. Unset on a worker that was never paired, it reports to `CASHPILOT_UI_URL` as before. To take a paired worker back to plain HTTP, press Back to Legacy on the Fleet page and run `cashpilot unpair` in its container.",
         example: "5a2fe1db0c4e7304ea22ec6fa22b1b4b9ed2c1f0a3b4c5d6e7f8091a2b3cb223",
         ..key_("CASHPILOT_UI_KEY", "Dashboard identity", Worker, Type::Text)
     },
