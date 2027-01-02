@@ -14,11 +14,13 @@ use super::*;
 use axum::body::Bytes;
 
 type BoxCalls = Arc<Mutex<Vec<(String, String, Value)>>>;
+type ReplyFn = Box<dyn Fn(&str, &str, &Value) -> (StatusCode, Value) + Send + Sync>;
+type SharedReply = Arc<Mutex<ReplyFn>>;
 
 struct RoutedBox {
     env: TestEnv,
     calls: BoxCalls,
-    reply: Arc<Mutex<Box<dyn Fn(&str, &str, &Value) -> (StatusCode, Value) + Send + Sync>>>,
+    reply: SharedReply,
     _server: tokio::task::JoinHandle<()>,
 }
 
@@ -26,25 +28,24 @@ async fn routed_box(proxy_def: Value) -> RoutedBox {
     let env = setup_server();
     let calls = BoxCalls::default();
     let calls_cb = calls.clone();
-    let reply: Arc<Mutex<Box<dyn Fn(&str, &str, &Value) -> (StatusCode, Value) + Send + Sync>>> =
-        Arc::new(Mutex::new(Box::new(|method, path, _| {
-            if method == "GET" && path == "/api/status" {
-                return (StatusCode::OK, json!({"proxied_only": false}));
-            }
-            if method == "GET" && path.contains("deploy") {
-                return (StatusCode::OK, json!({"expected_container": "none"}));
-            }
-            if path.starts_with("/api/containers/") && !path.contains("deploy") {
-                return (
-                    StatusCode::NOT_FOUND,
-                    json!({"detail": "Container not found"}),
-                );
-            }
-            (
-                StatusCode::OK,
-                json!({"container_id": "c1", "status": "ok", "exit": {"ip": "203.0.113.9"}}),
-            )
-        })));
+    let reply: SharedReply = Arc::new(Mutex::new(Box::new(|method, path, _| {
+        if method == "GET" && path == "/api/status" {
+            return (StatusCode::OK, json!({"proxied_only": false}));
+        }
+        if method == "GET" && path.contains("deploy") {
+            return (StatusCode::OK, json!({"expected_container": "none"}));
+        }
+        if path.starts_with("/api/containers/") && !path.contains("deploy") {
+            return (
+                StatusCode::NOT_FOUND,
+                json!({"detail": "Container not found"}),
+            );
+        }
+        (
+            StatusCode::OK,
+            json!({"container_id": "c1", "status": "ok", "exit": {"ip": "203.0.113.9"}}),
+        )
+    })));
     let reply_cb = reply.clone();
     let app = Router::new().fallback(move |m: Method, uri: axum::http::Uri, body: Bytes| {
         let calls_cb = calls_cb.clone();
