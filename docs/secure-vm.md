@@ -262,7 +262,7 @@ the guest with `systemctl stop`, run `sudo cashpilot-vm stop` once after the
 upgrade. It deletes the old marker, so the guard does not start the guest
 again.
 
-On x86_64 Linux, the Security page of CashPilot Desktop can show the command that
+On x86_64 Linux, the Security page of CashPilot Club Desktop can show the command that
 installs the VM. It then shows the state of the fence and its last proof, and it
 can start, stop and remove the VM.
 
