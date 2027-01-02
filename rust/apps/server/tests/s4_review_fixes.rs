@@ -977,6 +977,75 @@ async fn f08_enrollment_modes_texts_and_limit() {
     assert_eq!(tokens(&e), 0);
 }
 
+/// Without a shared key nothing may pass for it, and a server with its own key stays connected.
+#[tokio::test]
+async fn without_a_fleet_key_only_a_worker_with_its_own_key_is_let_in() {
+    const OWN_CID: &str = "0123456789abcdef0123456789abcdef";
+    const OWN_KEY: &str = "fixture-own-worker-key";
+    let e = setup(None, None, false);
+    worker(&e.store, "box", "online", "2026-12-15 11:59:00", "[]", "{}");
+    let encrypted = e.store.fernet().encrypt_value(OWN_KEY).unwrap();
+    e.store.with_connection(|c| {
+        c.execute(
+            "UPDATE workers SET client_id = ?1, api_key_enc = ?2",
+            [OWN_CID, encrypted.as_str()],
+        )
+        .unwrap()
+    });
+    let beat = |cid: &str| {
+        json!({"name": "box", "client_id": cid, "containers": [], "system_info": {}}).to_string()
+    };
+    let url = "/api/workers/heartbeat";
+    let json_type = Some("application/json");
+
+    let shared = format!("Bearer {FLEET_KEY}");
+    for sent in [
+        None,
+        Some(""),
+        Some("Bearer"),
+        Some("Bearer "),
+        Some("Bearer None"),
+        Some("Bearer changeme"),
+        Some(shared.as_str()),
+    ] {
+        let extra: Vec<_> = sent.map(|v| ("authorization", v)).into_iter().collect();
+        for app in [&e.app, &e.fleet] {
+            for cid in [OWN_CID, "fedcba9876543210fedcba9876543210"] {
+                let body = beat(cid);
+                let body = Some(body.as_bytes());
+                let r = send_full(app, "POST", url, Who::Anon, body, json_type, &extra).await;
+                assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{sent:?}");
+                assert_eq!(
+                    r.json(),
+                    detail(
+                        "Fleet key not configured — set CASHPILOT_API_KEY or mount shared /fleet volume"
+                    )
+                );
+            }
+        }
+        let r = send_full(&e.app, "GET", "/api/workers", Who::Anon, None, None, &extra).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{sent:?}");
+    }
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM workers"), 1);
+
+    for app in [&e.app, &e.fleet] {
+        let body = serde_json::from_str(&beat(OWN_CID)).unwrap();
+        let r = send(app, "POST", url, Who::Bearer(OWN_KEY), Some(body)).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    }
+
+    // The Fleet page tells the owner that no key is set.
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/api-key",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.json(), json!({"is_set": false, "source": "none"}));
+}
+
 // ---------------------------------------------------------------- finding 9
 
 #[tokio::test]

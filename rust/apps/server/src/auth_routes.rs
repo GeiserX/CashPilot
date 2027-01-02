@@ -640,7 +640,16 @@ fn require_private_network(headers: &HeaderMap, ip_str: Option<&str>) -> Result<
 
 fn redirect(location: &str) -> Response {
     let mut resp = StatusCode::SEE_OTHER.into_response();
-    if let Ok(val) = HeaderValue::from_str(location) {
+    // A header value holds ASCII only, and a return path can have other letters.
+    let mut ascii = String::with_capacity(location.len());
+    for byte in location.bytes() {
+        if byte.is_ascii() {
+            ascii.push(char::from(byte));
+        } else {
+            ascii.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    if let Ok(val) = HeaderValue::from_str(&ascii) {
         resp.headers_mut().insert(header::LOCATION, val);
     }
     resp

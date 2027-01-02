@@ -1,5 +1,5 @@
 //! Constant-time Bearer token matching and key overlap validation.
-use cashpilot_config::secrets::Secret;
+use cashpilot_config::secrets::{Secret, same_keys};
 use ring::digest::{SHA256, digest};
 use subtle::ConstantTimeEq;
 
@@ -66,24 +66,15 @@ pub fn parse_bearer(header_value: &str) -> Option<&str> {
 impl BearerKeys {
     /// Reject overlapping key values across readonly, admin, and fleet roles.
     pub fn validate(&self) -> Result<(), AmbiguousKeysError> {
-        let pairs: [(&'static str, Option<&Secret>); 3] = [
+        let same = same_keys(&[
             ("CASHPILOT_READONLY_API_KEY", self.readonly.as_ref()),
             ("CASHPILOT_ADMIN_API_KEY", self.admin.as_ref()),
             ("CASHPILOT_API_KEY", self.fleet.as_ref()),
-        ];
-        for i in 0..pairs.len() {
-            for j in (i + 1)..pairs.len() {
-                if let (Some(a), Some(b)) = (pairs[i].1, pairs[j].1)
-                    && ct_eq_secret(a.expose(), b.expose())
-                {
-                    return Err(AmbiguousKeysError {
-                        first: pairs[i].0,
-                        second: pairs[j].0,
-                    });
-                }
-            }
+        ]);
+        match same.first() {
+            Some(&(first, second)) => Err(AmbiguousKeysError { first, second }),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// Authenticate the `Authorization` header like 3.x `auth.get_current_user`

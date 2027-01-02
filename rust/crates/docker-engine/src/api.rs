@@ -5352,7 +5352,8 @@ async fn remove_gate(
     if confirmed.is_some_and(|plan| !plan.names(&gate.id)) {
         return;
     }
-    let _ = stop_container_by_name(session, &gate.id, 2).await;
+    // Time for a tunnel's logout from the tailnet, as `TUNNEL_STOP` in desktop-proxies.
+    let _ = stop_container_by_name(session, &gate.id, 10).await;
     let _ = remove_container_by_name(session, &gate.id, true, true).await;
 }
 

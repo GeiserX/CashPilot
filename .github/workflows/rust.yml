@@ -12,6 +12,8 @@ on:
       - "app/templates/**"
       - "services/**"
       - "tests/desktop_links.json"
+      # The worker's tests read how long a tunnel takes to log out.
+      - "tunnel/**"
       - "app/database.py"
       - "docker-compose*.yml"
       - "unraid/**"
@@ -697,6 +699,9 @@ jobs:
           docker build --pull=false --network=none --load -t "cashpilot-rust-socket-proxy:disposable" "$stage/socket-proxy"
           timeout --kill-after=30s 130s bash packaging/docker/smoke.sh
           timeout --kill-after=30s 130s bash packaging/docker/e2e-provider-proof.sh
+      - name: Check what the socket proxy refuses on a real Docker
+        timeout-minutes: 3
+        run: bash packaging/docker/proxy-refusals.sh
       - name: Check that a default compose install of both images is ready
         timeout-minutes: 3
         run: |

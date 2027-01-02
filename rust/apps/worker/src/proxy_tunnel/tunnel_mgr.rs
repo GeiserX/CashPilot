@@ -456,7 +456,7 @@ pub async fn prove(
         false,
     )
     .await?;
-    sidecar::remove_quietly(state, &sidecar_c, SIDECAR_STOP_SECONDS, true, false).await?;
+    sidecar::remove_quietly(state, &sidecar_c, SIDECAR_STOP_SECONDS, true, true).await?;
     Ok(())
 }
 
