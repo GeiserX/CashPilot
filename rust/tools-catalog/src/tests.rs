@@ -199,17 +199,25 @@ fn minimum_in_evidence_matches_both_displays() {
 #[test]
 fn every_live_image_is_pinned() {
     let digest = Regex::new("@sha256:[0-9a-f]{64}$").unwrap();
-    for s in CATALOG.visible() {
-        let d = &s.data()["docker"];
-        if present(&d["image"]) || s.slug() == "speedshare" {
-            assert!(digest.is_match(text(&d["image"])))
-        }
-        if let Some(m) = d["image_by_arch"].as_object() {
-            for v in m.values() {
-                assert!(digest.is_match(text(v)))
-            }
-        }
+    let pinned = |docker: &Value, required: bool| {
+        (!required && !present(&docker["image"]) || digest.is_match(text(&docker["image"])))
+            && docker["image_by_arch"]
+                .as_object()
+                .is_none_or(|m| m.values().all(|image| digest.is_match(text(image))))
+    };
+    let speedshare = CATALOG.get("speedshare").expect("missing SpeedShare entry");
+    for s in CATALOG.visible().chain([speedshare]) {
+        assert!(
+            pinned(&s.data()["docker"], s.slug() == "speedshare"),
+            "{}",
+            s.slug()
+        );
     }
+    let mut bad = service("traffmonetizer")["docker"].clone();
+    bad["image_by_arch"]["arm"] = json!("traffmonetizer/cli_v2:arm32v7");
+    assert!(!pinned(&bad, false));
+    assert!(!pinned(&json!({"image":"example/client:1.0"}), false));
+    assert!(!pinned(&json!({}), true));
 }
 #[test]
 fn trees_is_an_app_with_a_vm_warning() {
