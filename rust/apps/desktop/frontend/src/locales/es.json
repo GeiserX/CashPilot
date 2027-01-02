@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "No pudimos saber si este servicio está en marcha, así que aquí no se evalúa nada.",
   "go.health.notRunning": "No está en marcha, así que no hay nada que evaluar.",
   "go.health.restarting": "Se reinicia una y otra vez, así que nunca funciona el tiempo suficiente para ganar.",
-  "go.health.exit.login": "Su última ejecución se detuvo porque el proveedor rechazó el inicio de sesión. Revisa el correo y la contraseña guardados.",
+  "go.health.exit.login": "El registro de la última ejecución indica que el proveedor rechazó el inicio de sesión. Revisa el correo y la contraseña guardados.",
   "go.health.exit.rateLimited": "El proveedor rechaza sus inicios de sesión por ahora porque hubo demasiados intentos. Revisa el inicio de sesión guardado antes de que lo intente de nuevo.",
-  "go.health.exit.network": "Su última ejecución se detuvo porque no pudo llegar a los servidores del proveedor.",
+  "go.health.exit.network": "El registro de la última ejecución indica que no se pudo conectar con los servidores del proveedor.",
   "go.health.exit.other": "Su última ejecución se detuvo con un error. Sus registros muestran cuál.",
   "go.health.running.login": "Mientras se ejecutaba, indicó que el proveedor rechazó el inicio de sesión. Revisa el correo y la contraseña guardados.",
   "go.health.running.rateLimited": "Mientras se ejecutaba, indicó que el proveedor rechaza sus inicios de sesión por ahora porque hubo demasiados intentos. Revisa el inicio de sesión guardado antes de que lo intente de nuevo.",
@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Descontinuado",
   "app.row.discontinued_title": "Este servicio ha sido descontinuado y ya no genera ingresos. Elimínalo cuando quieras; el historial de ganancias se conserva.",
   "services.lastKnown": "último conocido, {date}",
-  "services.noneKnown": "No se conoce ningún saldo."
+  "services.noneKnown": "No se conoce ningún saldo.",
+  "deploy_consent.mystnodes.title": "¿Usar la identidad restaurada de MystNodes en Docker?",
+  "deploy_consent.mystnodes.stop": "Se encontró mysterium-data. Detén primero el nodo anterior, aunque esté en otro equipo. Dos nodos nunca deben usar la misma identidad.",
+  "deploy_consent.mystnodes.go": "El nodo anterior está detenido. Usar Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club no pudo comprobar si hay una identidad de MystNodes restaurada en Docker. Cancela e inicia Docker para volver a intentarlo. Un nodo nuevo recibe una identidad nueva. Continúa solo si ningún otro nodo usa esta identidad.",
+  "deploy_consent.mystnodes.start": "Iniciar un nodo nuevo"
 }

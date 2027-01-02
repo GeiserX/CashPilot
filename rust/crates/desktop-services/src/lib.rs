@@ -935,6 +935,19 @@ impl ServiceManager {
         // the fence is applied first and a fence that cannot be applied refuses the deploy
         // (Go runtime.go:456-474, networkForDeploy lanfence.go:1045-1072). A fence-gated
         // service holds the fence lock from this check through its start.
+        if opts.restored_volume.is_some()
+            && (slug != "mysterium"
+                || existing.is_some()
+                || instances != 1
+                || !svc.docker.fence_gated
+                || svc.custom
+                || !custom_image.is_empty()
+                || opts.follow_tag
+                || effective_image != svc.docker.image
+                || !effective_image.contains("@sha256:"))
+        {
+            return Err(say("go.runtime.mystnodes.conflict", &[]).into());
+        }
         let gated = svc.docker.fence_gated;
         let _fence_guard = if gated {
             Some(self.fence_lock.lock().await)
@@ -965,6 +978,7 @@ impl ServiceManager {
             &fence_mode,
             &daemon_facts.os_type,
         )?;
+        spec.restored_volume.clone_from(&opts.restored_volume);
         spec.keys_in_file.clone_from(&keys_in_file);
         secretenv::values_for_file(slug, &keys_in_file, &spec.env)?;
         if let Some(hint) = &seed_hint {

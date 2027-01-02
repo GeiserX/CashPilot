@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "Wir konnten nicht erkennen, ob dieser Dienst läuft, daher wird hier nichts bewertet.",
   "go.health.notRunning": "Er läuft nicht, daher gibt es nichts zu bewerten.",
   "go.health.restarting": "Er startet ständig neu und läuft daher nie lange genug, um zu verdienen.",
-  "go.health.exit.login": "Der letzte Lauf endete, weil der Anbieter die Anmeldung abgelehnt hat. Prüfe die gespeicherte E-Mail und das Passwort.",
+  "go.health.exit.login": "Laut Protokoll des letzten Laufs hat der Anbieter die Anmeldung abgelehnt. Prüfe die gespeicherte E-Mail und das Passwort.",
   "go.health.exit.rateLimited": "Der Anbieter weist die Anmeldungen vorerst ab, weil es zu viele Versuche gab. Prüfe die gespeicherten Zugangsdaten, bevor es erneut versucht wird.",
-  "go.health.exit.network": "Der letzte Lauf endete, weil die Server des Anbieters nicht erreichbar waren.",
+  "go.health.exit.network": "Laut Protokoll des letzten Laufs waren die Server des Anbieters nicht erreichbar.",
   "go.health.exit.other": "Der letzte Lauf endete mit einem Fehler. Die Logs zeigen, mit welchem.",
   "go.health.running.login": "Während des Laufs meldete es, dass der Anbieter die Anmeldung abgelehnt hat. Prüfe die gespeicherte E-Mail und das Passwort.",
   "go.health.running.rateLimited": "Während des Laufs meldete es, dass der Anbieter die Anmeldungen vorerst abweist, weil es zu viele Versuche gab. Prüfe die gespeicherten Zugangsdaten, bevor es erneut versucht wird.",
@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Eingestellt",
   "app.row.discontinued_title": "Dieser Dienst wurde eingestellt und verdient nichts mehr. Entferne ihn, wenn du bereit bist; der Einnahmenverlauf bleibt erhalten.",
   "services.lastKnown": "zuletzt bekannt, {date}",
-  "services.noneKnown": "Es ist kein Kontostand bekannt."
+  "services.noneKnown": "Es ist kein Kontostand bekannt.",
+  "deploy_consent.mystnodes.title": "Wiederhergestellte MystNodes-Identität in Docker verwenden?",
+  "deploy_consent.mystnodes.stop": "mysterium-data gefunden. Stoppe zuerst den alten Knoten, auch auf einem anderen Computer. Zwei Knoten dürfen niemals dieselbe Identität verwenden.",
+  "deploy_consent.mystnodes.go": "Der alte Knoten ist gestoppt. Docker verwenden",
+  "deploy_consent.mystnodes.offline": "CashPilot Club konnte in Docker nicht nach einer wiederhergestellten MystNodes-Identität suchen. Brich ab und starte Docker, um es erneut zu versuchen. Ein neuer Knoten bekommt eine neue Identität. Fahre nur fort, wenn kein anderer Knoten diese Identität verwendet.",
+  "deploy_consent.mystnodes.start": "Neuen Knoten starten"
 }

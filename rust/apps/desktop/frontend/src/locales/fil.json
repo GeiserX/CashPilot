@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "Hindi namin matukoy kung tumatakbo ang serbisyong ito, kaya walang hinuhusgahan dito.",
   "go.health.notRunning": "Hindi ito tumatakbo, kaya walang dapat husgahan.",
   "go.health.restarting": "Paulit-ulit itong nagre-restart, kaya hindi ito tumatakbo nang sapat na tagal para kumita.",
-  "go.health.exit.login": "Huminto ang huling takbo nito dahil tinanggihan ng provider ang pag-sign in. Suriin ang naka-save na email at password.",
+  "go.health.exit.login": "Naitala sa huling takbo nito na tinanggihan ng provider ang pag-sign in. Suriin ang naka-save na email at password.",
   "go.health.exit.rateLimited": "Tinatanggihan muna ng provider ang mga pag-sign in nito dahil napakaraming pagsubok. Suriin ang naka-save na login bago ito sumubok muli.",
-  "go.health.exit.network": "Huminto ang huling takbo nito dahil hindi nito maabot ang mga server ng provider.",
+  "go.health.exit.network": "Naitala sa huling takbo nito na hindi nito maabot ang mga server ng provider.",
   "go.health.exit.other": "Huminto ang huling takbo nito dahil sa isang error. Makikita sa logs nito kung alin.",
   "go.health.running.login": "Habang tumatakbo, nag-print ito na tinanggihan ng provider ang pag-sign in. Suriin ang naka-save na email at password.",
   "go.health.running.rateLimited": "Habang tumatakbo, nag-print ito na tinatanggihan muna ng provider ang mga pag-sign in nito dahil napakaraming pagsubok. Suriin ang naka-save na login bago ito sumubok muli.",
@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Itinigil na",
   "app.row.discontinued_title": "Itinigil na ang serbisyong ito at hindi na kumikita. Alisin ito kapag handa ka na; pananatilihin ang nakaraang kasaysayan ng kita.",
   "services.lastKnown": "huling alam, {date}",
-  "services.noneKnown": "Walang alam na balanse."
+  "services.noneKnown": "Walang alam na balanse.",
+  "deploy_consent.mystnodes.title": "Gamitin ang naibalik na pagkakakilanlan ng MystNodes sa Docker?",
+  "deploy_consent.mystnodes.stop": "Nakita ang mysterium-data. Ihinto muna ang lumang node kahit nasa ibang computer ito. Hindi puwedeng gamitin ng dalawang node ang iisang pagkakakilanlan.",
+  "deploy_consent.mystnodes.go": "Nakahinto na ang lumang node. Gamitin ang Docker",
+  "deploy_consent.mystnodes.offline": "Hindi masuri ng CashPilot Club kung may naibalik na pagkakakilanlan ng MystNodes sa Docker. Kanselahin at simulan ang Docker para subukang muli. May bagong pagkakakilanlan ang bagong node. Magpatuloy lang kung walang ibang node na gumagamit ng pagkakakilanlang ito.",
+  "deploy_consent.mystnodes.start": "Magsimula ng bagong node"
 }

@@ -961,7 +961,7 @@ async function wizardDeploy(slug: string, workerId: number | null, invalidField?
     setWizardDeployFeedback(slug, { kind: "missing", missing: outcome.missing, retrySecret: restoreSecretEdits() });
     return () => form?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
   }
-  if (outcome?.kind === "cancelled") say("cancelled", cancelledText());
+  if (outcome?.kind === "cancelled") say("cancelled", cancelledText(outcome.stepKind));
   if (outcome?.kind === "blocked") say("failed", outcome.message);
   return async () => {
     if (outcome?.kind !== "done" || !followUp) return;

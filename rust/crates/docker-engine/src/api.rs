@@ -3,6 +3,8 @@
 //! Ownership labels, hardening, device allowlist, pull-stream checking, set-aside rollback,
 //! and copy-volume checks mirror Go `internal/runtime/` (`9aeb83bc`).
 
+pub mod mystnodes;
+
 use crate::drift::normalize_arch_family;
 use crate::drift::{ContainerShape, LABEL_DEPLOYED_BY, cap_names};
 use crate::gpu::{
@@ -2769,6 +2771,14 @@ async fn deploy_over(
         }
     }
     let gated = runs_behind_fence(&labels, ctx.gate);
+    if spec.restored_volume.is_some()
+        && (!gated
+            || spec.slug != "mysterium"
+            || !matches!(spec.mounts.as_slice(), [m] if m.source == mystnodes::VOLUME
+            && m.target == mystnodes::TARGET && !m.read_only))
+    {
+        return Err(mystnodes::conflict());
+    }
     let fence_id = if gated {
         let net = ctx.gate.fence_network;
         let id = net.map(|net| net.id()).filter(|id| !id.is_empty());
@@ -2906,7 +2916,7 @@ async fn deploy_over(
             &[("name", &name)],
         )));
     }
-    if spec.create_only && existing.is_some() {
+    if (spec.create_only || spec.restored_volume.is_some()) && existing.is_some() {
         return Err(ContainerError::Conflict(say(
             "go.runtime.deploy.restoreExists",
             &[("name", &name)],
@@ -3257,9 +3267,13 @@ async fn replace_container(
         })
         .collect();
 
-    let mut host_config = json!({
-        "Binds": binds,
-    });
+    let mut host_config = if spec.restored_volume.is_some() {
+        // A normal bind can copy defaults from the image into an empty volume.
+        json!({"Mounts": [{"Type": "volume", "Source": mystnodes::VOLUME,
+            "Target": mystnodes::TARGET, "VolumeOptions": {"NoCopy": true}}]})
+    } else {
+        json!({"Binds": binds})
+    };
     if linux_daemon {
         host_config["CapDrop"] = json!(["ALL"]);
         host_config["SecurityOpt"] = json!(["no-new-privileges:true"]);
@@ -3476,6 +3490,12 @@ async fn replace_container(
         }
     }
 
+    if let Some(expected) = &spec.restored_volume
+        && let Err(err) = mystnodes::check(session, spec, expected, None).await
+    {
+        return Err(this.undo(err).await.0);
+    }
+
     // 11. Create the replacement.
     progress(&format!("Creating {name}"));
     let create_path = format!("/containers/create?name={}", encode_seg(name));
@@ -3566,6 +3586,11 @@ async fn replace_container(
             check_filtered(ctx.gate, &made)
         };
         if let Err(err) = fits {
+            return Err(this.undo(err).await.0);
+        }
+        if let Some(expected) = &spec.restored_volume
+            && let Err(err) = mystnodes::check(session, spec, expected, Some(&made)).await
+        {
             return Err(this.undo(err).await.0);
         }
     }

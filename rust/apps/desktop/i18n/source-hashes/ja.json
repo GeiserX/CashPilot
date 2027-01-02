@@ -905,8 +905,8 @@
   "go.compose.retired": "d19dd882e1e0",
   "go.compose.settingsPorts": "0c5860ea8351",
   "go.compose.unknownService": "20230a13a097",
-  "go.health.exit.login": "776da2d7e305",
-  "go.health.exit.network": "9a0222457143",
+  "go.health.exit.login": "827bd3cae436",
+  "go.health.exit.network": "5ca351ccda01",
   "go.health.exit.other": "767eabc64e48",
   "go.health.exit.rateLimited": "9f7756f9f95d",
   "go.health.lanAddress.remoteDocker": "b91520051bfa",
@@ -2924,5 +2924,10 @@
   "services.lastKnown": "04cc0c070cbf",
   "services.noneKnown": "8d99e135829d",
   "catalog.here.otherSystem": "cffc6df6b1a2",
-  "catalog.here.otherSystemWhy": "baf33cb7887a"
+  "catalog.here.otherSystemWhy": "baf33cb7887a",
+  "deploy_consent.mystnodes.go": "4609f21cac75",
+  "deploy_consent.mystnodes.stop": "61af08797bd8",
+  "deploy_consent.mystnodes.title": "a2db536c96c9",
+  "deploy_consent.mystnodes.offline": "39dece7beebe",
+  "deploy_consent.mystnodes.start": "2bd1f6188492"
 }
