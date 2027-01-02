@@ -79,7 +79,10 @@ where
                 Ok(near)
             }
             // It may be pinned, so plain HTTP is not an answer.
-            Err(_) => unavailable("api.browser_pairing_unread"),
+            Err(err) => {
+                eprintln!("WARNING: The pairing of worker {worker_id} could not be read: {err}");
+                unavailable("api.browser_pairing_unread")
+            }
         }
     }
 
