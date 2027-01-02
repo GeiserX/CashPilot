@@ -7143,6 +7143,262 @@
     "text": "เงินที่รออยู่",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "เพิ่มเบราว์เซอร์",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "การลงชื่อเข้าใช้หมดอายุ",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "ลงชื่อเข้าใช้แล้ว",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "ยังไม่ได้ลงชื่อเข้าใช้",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "ยังไม่ได้ติดตั้ง",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "ไม่ทราบสถานะการลงชื่อเข้าใช้",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "ถึง {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "ขีดจำกัดของคอนเทนเนอร์",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "ทางออกสู่อินเทอร์เน็ต",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "รายการส่วนขยาย",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "การควบคุมระยะไกล",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "แซนด์บ็อกซ์ของ Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "การเข้าถึง Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "การตรวจสอบอื่น",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "ตรวจสอบเมื่อ {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "คัดลอกหลักฐาน",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "ลบ",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "ลบเบราว์เซอร์ เก็บการลงชื่อเข้าใช้ไว้",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "ลบเบราว์เซอร์และการลงชื่อเข้าใช้ทั้งหมด",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "การลบการลงชื่อเข้าใช้จะทำให้คุณออกจากระบบทุกเว็บไซต์ในเบราว์เซอร์นี้ และย้อนกลับไม่ได้",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "ยังไม่มีเบราว์เซอร์ บริการสร้างรายได้บางอย่างมีเฉพาะในรูปแบบส่วนขยายของเบราว์เซอร์ เพิ่มเบราว์เซอร์เพื่อเรียกใช้บริการเหล่านั้นที่นี่ แยกจากเบราว์เซอร์ที่คุณใช้เอง",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "ยังไม่มีส่วนขยาย",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "เบราว์เซอร์",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "อ่อนลง",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "ปกติ",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "ไม่ผ่าน",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "ไม่ได้ตรวจสอบ",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "อยู่หลังรั้วกั้น แต่ขาดไปหนึ่งชั้น",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "อยู่หลังรั้วกั้น แต่ยังตรวจสอบไม่ครบ",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "พิสูจน์แล้วว่าปลอดภัย",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "ไม่ปลอดภัย",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "ยังไม่ได้ตรวจสอบ",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "การเชื่อมต่อของเครื่องนี้เอง",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "พร็อกซี {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "ไม่ทราบการเชื่อมต่อ",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "เริ่ม",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "ข้อผิดพลาด",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "ถูกระงับไว้",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "กำลังทำงาน",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "กำลังเริ่ม",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "หยุดแล้ว",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "ไม่ทราบ",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "หยุด",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "เบราว์เซอร์",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "เบราว์เซอร์ใหม่บน {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} บน {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "อย่าใช้ VPN หรือการเชื่อมต่อจากศูนย์ข้อมูลกับ {name}",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "ไม่ทราบที่อยู่สาธารณะของทั้งสองหรือเปรียบเทียบกันไม่ได้ จึงนับเวิร์กเกอร์ทั้งสองเป็นครัวเรือนเดียว หากอยู่คนละบ้าน ให้ตั้งค่า CASHPILOT_EGRESS_IP บน {worker} เป็นที่อยู่ IPv4 สาธารณะของเวิร์กเกอร์นั้น",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "ไม่ทราบที่อยู่สาธารณะของทั้งสองหรือเปรียบเทียบกันไม่ได้ จึงนับเวิร์กเกอร์ทั้งสองเป็นครัวเรือนเดียว หากอยู่คนละบ้าน ให้ตั้งค่า CASHPILOT_EGRESS_IP บน {worker} และบน {other} เป็นที่อยู่ IPv4 สาธารณะของแต่ละเวิร์กเกอร์",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "เบราว์เซอร์ \"{browser}\" บน {worker} ใช้อยู่แล้ว",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} เรียกใช้เป็นคอนเทนเนอร์อยู่แล้ว",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "แต่ละครัวเรือน (ที่อยู่อินเทอร์เน็ตสาธารณะเดียวกัน) เรียกใช้ {name} ได้เพียงหนึ่งรายการ",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "เวิร์กเกอร์ทั้งสองใช้ที่อยู่สาธารณะเดียวกัน",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} ไม่ตอบ จึงอาจมีอยู่แล้ว เริ่ม {worker} อีกครั้ง หรือนำออกจาก CashPilot Club หากไม่มีแล้ว",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "ข้อกำหนดของ {name} ไม่ได้ระบุว่าอนุญาตให้ใช้เซิร์ฟเวอร์หรือคอนเทนเนอร์หรือไม่ {name} อาจจำกัดหรือปิดบัญชีของคุณ",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "เรียกใช้ {name} เพียงหนึ่งรายการต่อครัวเรือน (ที่อยู่อินเทอร์เน็ตสาธารณะเดียวกัน)",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} ต้องใช้การเชื่อมต่อที่บ้านของคุณ เบราว์เซอร์ที่มี {name} จึงใช้พร็อกซีไม่ได้",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "ข้อกำหนดของ {name} อ่านเมื่อ {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} ไม่ตอบ จึงไม่แสดงเบราว์เซอร์ของเครื่องนั้น",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "อัปเดต Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "ตรวจสอบตอนนี้",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "เปิด",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "กลับไปที่เบราว์เซอร์",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "หน้าจอของ {name}",
+    "source": "0e8ee420764e"
+  },
   "disclosure.field.account_rules": {
     "text": "กฎเรื่องบัญชีและหลายบัญชีคืออะไร",
     "source": "049f940c4357"

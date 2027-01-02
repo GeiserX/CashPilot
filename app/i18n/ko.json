@@ -7143,6 +7143,262 @@
     "text": "대기 중인 돈",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "브라우저 추가",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "로그인 만료됨",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "로그인됨",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "로그인 안 됨",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "아직 설치되지 않음",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "로그인 상태 알 수 없음",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "{date}까지",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "컨테이너 제한",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "인터넷으로 나가는 경로",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "확장 프로그램 목록",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "원격 제어",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Chrome 샌드박스",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Docker 접근",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "다른 검사",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "{date}에 확인함",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "증명 복사",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "삭제",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "브라우저 삭제, 로그인은 유지",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "브라우저와 로그인 삭제",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "로그인을 삭제하면 이 브라우저의 모든 사이트에서 로그아웃됩니다. 되돌릴 수 없습니다.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "아직 브라우저가 없습니다. 일부 수익 서비스는 브라우저 확장 프로그램으로만 제공됩니다. 브라우저를 추가하면 직접 사용하는 브라우저와 분리해 여기에서 실행할 수 있습니다.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "아직 확장 프로그램이 없습니다",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "브라우저",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "약해짐",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "정상",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "실패",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "확인 안 됨",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "차단벽 뒤에 있음, 보호 계층 하나 없음",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "차단벽 뒤에 있음, 확인이 완전하지 않음",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "안전함이 입증됨",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "안전하지 않음",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "아직 확인되지 않음",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "이 머신의 자체 연결",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "프록시 {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "연결 알 수 없음",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "시작",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "오류",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "보류됨",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "실행 중",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "시작 중",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "중지됨",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "알 수 없음",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "중지",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "브라우저",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "{worker}의 새 브라우저",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{worker}의 {name}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "{name}에는 VPN이나 데이터 센터 연결을 사용하지 마세요.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "두 워커의 공용 주소를 알 수 없거나 비교할 수 없어 한 가구로 계산합니다. 서로 다른 집에 있다면 {worker}의 CASHPILOT_EGRESS_IP를 해당 워커의 공용 IPv4 주소로 설정하세요.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "두 워커의 공용 주소를 알 수 없거나 비교할 수 없어 한 가구로 계산합니다. 서로 다른 집에 있다면 {worker}와(과) {other}의 CASHPILOT_EGRESS_IP를 각각 자신의 공용 IPv4 주소로 설정하세요.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "{worker}의 브라우저 \"{browser}\"이(가) 이미 사용하고 있습니다.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker}이(가) 이미 컨테이너로 실행하고 있습니다.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "가구(같은 공용 인터넷 주소)마다 {name}을(를) 하나만 실행할 수 있습니다.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "두 워커가 공용 주소 하나를 함께 사용합니다.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker}이(가) 응답하지 않으므로 이미 하나가 있을 수 있습니다. {worker}을(를) 다시 시작하거나, 더 이상 없다면 CashPilot Club에서 제거하세요.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "{name} 약관에는 서버나 컨테이너가 허용되는지 나와 있지 않습니다. {name} 측에서 계정을 제한하거나 폐쇄할 수 있습니다.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "가구(같은 공용 인터넷 주소)마다 {name}을(를) 하나만 실행하세요.",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name}에는 집의 인터넷 연결이 필요하므로 {name}이(가) 있는 브라우저는 프록시를 사용할 수 없습니다.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "{name} 약관, {date}에 확인함",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker}이(가) 응답하지 않아 해당 브라우저가 목록에 없습니다.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Chrome 업데이트",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "지금 확인",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "열기",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "브라우저 목록으로 돌아가기",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "{name} 화면",
+    "source": "0e8ee420764e"
+  },
   "disclosure.field.account_rules": {
     "text": "계정 및 다중 계정 규칙은 무엇인가요?",
     "source": "049f940c4357"

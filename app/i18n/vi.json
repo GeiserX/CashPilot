@@ -7143,6 +7143,262 @@
     "text": "Tiền đang chờ",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "Thêm trình duyệt",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Phiên đăng nhập đã hết hạn",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Đã đăng nhập",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Chưa đăng nhập",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Chưa cài đặt",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Không rõ trạng thái đăng nhập",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "đến {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Giới hạn của container",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Đường ra internet",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Danh sách tiện ích mở rộng",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Điều khiển từ xa",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Sandbox của Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Quyền truy cập Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Kiểm tra khác",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Đã kiểm tra {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Sao chép bằng chứng",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Xóa",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Xóa trình duyệt, giữ các phiên đăng nhập",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Xóa trình duyệt và các phiên đăng nhập",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Xóa các phiên đăng nhập sẽ đăng xuất bạn khỏi mọi trang web trong trình duyệt này. Không thể hoàn tác.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Chưa có trình duyệt nào. Một số dịch vụ kiếm tiền chỉ có dưới dạng tiện ích mở rộng của trình duyệt. Hãy thêm một trình duyệt để chạy chúng ở đây, tách biệt với trình duyệt bạn tự dùng.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Chưa có tiện ích mở rộng nào",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Trình duyệt",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Yếu hơn",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Ổn",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Không đạt",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Chưa kiểm tra",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Sau hàng rào, thiếu một lớp bảo vệ",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Sau hàng rào, chưa kiểm tra hết",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Đã chứng minh an toàn",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Không an toàn",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Chưa được kiểm tra",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "Kết nối riêng của máy này",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Không rõ kết nối",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Khởi động",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Lỗi",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Đang bị giữ lại",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Đang chạy",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Đang khởi động",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Đã dừng",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Không xác định",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Dừng",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Trình duyệt",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Trình duyệt mới trên {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} trên {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "Không dùng VPN hoặc kết nối trung tâm dữ liệu với {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Không biết hoặc không thể so sánh địa chỉ công cộng của chúng, nên cả hai worker được tính là một hộ gia đình. Nếu chúng ở hai nhà khác nhau, hãy đặt CASHPILOT_EGRESS_IP trên {worker} thành địa chỉ IPv4 công cộng của nó.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Không biết hoặc không thể so sánh địa chỉ công cộng của chúng, nên cả hai worker được tính là một hộ gia đình. Nếu chúng ở hai nhà khác nhau, hãy đặt CASHPILOT_EGRESS_IP trên {worker} và trên {other}, mỗi worker dùng địa chỉ IPv4 công cộng của chính nó.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Trình duyệt \"{browser}\" trên {worker} đã dùng nó.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} đã chạy nó dưới dạng container.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "Mỗi hộ gia đình (cùng một địa chỉ internet công cộng) chỉ có thể chạy một {name}.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Cả hai worker dùng chung một địa chỉ công cộng.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} không trả lời, nên có thể đã có một bản. Hãy khởi động lại {worker}, hoặc xóa nó khỏi CashPilot Club nếu nó không còn nữa.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Điều khoản của {name} không nói máy chủ hoặc container có được phép hay không. {name} có thể hạn chế hoặc đóng tài khoản của bạn.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Chỉ chạy một {name} cho mỗi hộ gia đình (cùng một địa chỉ internet công cộng).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} cần kết nối tại nhà của bạn, nên trình duyệt có {name} không thể dùng proxy.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "Điều khoản của {name}, đọc ngày {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} không trả lời, nên các trình duyệt của nó không có trong danh sách.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Cập nhật Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Kiểm tra ngay",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Mở",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Quay lại các trình duyệt",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Màn hình của {name}",
+    "source": "0e8ee420764e"
+  },
   "disclosure.field.account_rules": {
     "text": "Các quy tắc về tài khoản và đa tài khoản là gì?",
     "source": "049f940c4357"

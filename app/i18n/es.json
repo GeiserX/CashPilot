@@ -7143,6 +7143,262 @@
     "text": "Dinero pendiente",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "Añadir un navegador",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "La sesión ha caducado",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Sesión iniciada",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Sesión no iniciada",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Aún no instalada",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Estado de la sesión desconocido",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "hasta {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Límites del contenedor",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Salida a internet",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Lista de extensiones",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Control remoto",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Sandbox de Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Acceso a Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Otra comprobación",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Comprobado el {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Copiar la prueba",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Eliminar",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Eliminar el navegador y conservar sus sesiones",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Eliminar el navegador y sus sesiones",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Al eliminar las sesiones se cierra tu sesión en todos los sitios de este navegador. No se puede deshacer.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Aún no hay navegadores. Algunos servicios de ingresos existen solo como extensión de navegador. Añade un navegador para ejecutarlos aquí, separados del navegador que usas tú.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Aún no hay extensiones",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Navegadores",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Más débil",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Correcto",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Ha fallado",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Sin comprobar",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Detrás de la barrera, falta una capa",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Detrás de la barrera, sin comprobar del todo",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Seguridad comprobada",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "No seguro",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Aún sin comprobar",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "La conexión propia de este equipo",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Conexión desconocida",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Iniciar",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Error",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Retenido",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "En ejecución",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Iniciando",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Detenido",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Desconocido",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Detener",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Navegador",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Navegador nuevo en {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} en {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "No uses una VPN ni una conexión de centro de datos con {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Sus direcciones públicas no se conocen o no se pueden comparar, así que ambos workers cuentan como un solo hogar. Si están en casas distintas, define CASHPILOT_EGRESS_IP en {worker} con su dirección IPv4 pública.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Sus direcciones públicas no se conocen o no se pueden comparar, así que ambos workers cuentan como un solo hogar. Si están en casas distintas, define CASHPILOT_EGRESS_IP en {worker} y en {other}, cada uno con su propia dirección IPv4 pública.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "El navegador \"{browser}\" en {worker} ya lo usa.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} ya lo ejecuta como contenedor.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "Solo puede ejecutarse un {name} en cada hogar (la misma dirección pública de internet).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Ambos workers comparten una misma dirección pública.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} no responde, así que puede que ya tenga uno. Vuelve a iniciar {worker}, o quítalo de CashPilot Club si ya no existe.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Los términos de {name} no dicen si se permiten servidores o contenedores. {name} podría limitar o cerrar tu cuenta.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Ejecuta un solo {name} por hogar (la misma dirección pública de internet).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} necesita la conexión de tu casa, así que un navegador que lo tenga no puede usar un proxy.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "Términos de {name}, leídos el {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} no responde, así que sus navegadores no aparecen en la lista.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Actualizar Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Comprobar ahora",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Abrir",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Volver a los navegadores",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Pantalla de {name}",
+    "source": "0e8ee420764e"
+  },
   "disclosure.field.account_rules": {
     "text": "¿Cuáles son las reglas de cuentas y multicuenta?",
     "source": "049f940c4357"
