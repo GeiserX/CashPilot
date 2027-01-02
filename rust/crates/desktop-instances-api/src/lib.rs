@@ -12,8 +12,20 @@ use axum::{
 };
 use cashpilot_desktop_instances::{DesktopInstance, InstanceId, Route, SecurityScorecard};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::Arc;
+
+/// The longest name of a browser, in letters.
+pub const MAX_NAME: usize = 64;
+/// The browsers of one worker.
+pub const MAX_BROWSERS: usize = 20;
+
+/// A name as the worker keeps it. `None` when it may not be used.
+pub fn browser_name(raw: &str) -> Option<&str> {
+    let name = raw.trim();
+    let ok = (1..=MAX_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control);
+    ok.then_some(name)
+}
 
 /// The server's answers when a provider's limits refuse a request, as keys of `app/i18n`. Each
 /// takes `name`, the provider's name.
@@ -32,22 +44,61 @@ pub const HOUSEHOLD_ADDRESS_UNKNOWN: &str = "desktops.terms.household_address_un
 /// With `worker` and `other`, both without an IPv4 address.
 pub const HOUSEHOLD_ADDRESSES_UNKNOWN: &str = "desktops.terms.household_addresses_unknown";
 
+/// What an error says to the owner. A worker also gives the `{"code", "params"}` of its words, and
+/// the server puts them into the language of the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Words {
+    pub text: String,
+    pub reason: Option<Value>,
+}
+
+impl std::fmt::Display for Words {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl<T: Into<String>> From<T> for Words {
+    fn from(text: T) -> Self {
+        Self {
+            text: text.into(),
+            reason: None,
+        }
+    }
+}
+
+/// The `error` of a worker's refusal that has a reason.
+pub const REFUSAL: &str = "browser";
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RuntimeError {
     #[error("{0}")]
-    InvalidInput(String),
-    #[error("{0} was not found")]
-    NotFound(String),
+    InvalidInput(Words),
     #[error("{0}")]
-    Conflict(String),
+    NotFound(Words),
+    #[error("{0}")]
+    Conflict(Words),
     /// There is no proven fence and no tunnel, so the browser was not started.
     #[error("{0}")]
-    NotFenced(String),
+    NotFenced(Words),
     /// The worker or its Docker does not answer.
     #[error("{0}")]
-    Unavailable(String),
+    Unavailable(Words),
     #[error("{0}")]
-    Internal(String),
+    Internal(Words),
+}
+
+impl RuntimeError {
+    pub fn words(&self) -> &Words {
+        match self {
+            Self::InvalidInput(words)
+            | Self::NotFound(words)
+            | Self::Conflict(words)
+            | Self::NotFenced(words)
+            | Self::Unavailable(words)
+            | Self::Internal(words) => words,
+        }
+    }
 }
 
 impl IntoResponse for RuntimeError {
@@ -59,7 +110,17 @@ impl IntoResponse for RuntimeError {
             Self::Unavailable(_) => StatusCode::BAD_GATEWAY,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        (status, Json(json!({ "detail": self.to_string() }))).into_response()
+        let words = self.words();
+        let detail = match &words.reason {
+            Some(reason) => json!({
+                "error": REFUSAL,
+                "message": words.text,
+                "code": reason["code"],
+                "params": reason["params"],
+            }),
+            None => json!(words.text),
+        };
+        (status, Json(json!({ "detail": detail }))).into_response()
     }
 }
 
@@ -239,7 +300,7 @@ impl FromRequestParts<Backend> for Id {
         let raw = param(parts, "id").await.unwrap_or_default();
         InstanceId::new(raw)
             .map(Self)
-            .map_err(|err| RuntimeError::InvalidInput(err.to_string()))
+            .map_err(|err| RuntimeError::InvalidInput(err.to_string().into()))
     }
 }
 
@@ -253,7 +314,7 @@ async fn param(parts: &mut Parts, name: &str) -> Option<String> {
 
 fn body<T>(json: Result<Json<T>, JsonRejection>) -> Result<T, RuntimeError> {
     json.map(|Json(value)| value)
-        .map_err(|err| RuntimeError::InvalidInput(err.body_text()))
+        .map_err(|err| RuntimeError::InvalidInput(err.body_text().into()))
 }
 
 type One = Result<Json<DesktopInstance>, RuntimeError>;
@@ -322,7 +383,7 @@ async fn delete(
     Id(id): Id,
     query: Result<Query<DeleteQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Result<StatusCode, RuntimeError> {
-    let Query(query) = query.map_err(|err| RuntimeError::InvalidInput(err.body_text()))?;
+    let Query(query) = query.map_err(|err| RuntimeError::InvalidInput(err.body_text().into()))?;
     let profile = if query.delete_profile {
         Profile::Delete
     } else {

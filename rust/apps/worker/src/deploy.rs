@@ -3658,6 +3658,7 @@ async fn deploy_raw_inner(
         all_labels.insert(LABEL_PROXY.into(), o.proxy_id.to_string());
     }
     all_labels.remove(LABEL_ROLE);
+    all_labels.remove(cashpilot_browser_runtime::LABEL_BROWSER);
     if spec.instance > 1 {
         all_labels.insert(LABEL_INSTANCE.into(), spec.instance.to_string());
     }

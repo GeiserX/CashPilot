@@ -13443,6 +13443,118 @@
     "text": "WireGuard 文件",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "浏览器的容器在创建后发生了更改（{fields}）。",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "此工作节点无法读取浏览器的容器（{error}）。",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "此工作节点上的 CASHPILOT_CONTAINER_DNS 不是地址列表。",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "此工作节点上的 Docker 无法执行此操作（{error}）。",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "此工作节点上的 Docker 没有响应（{error}）。",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "浏览器“{browser}”已存在。",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "浏览器启动后立即退出了。",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "此工作节点无法设置其隔离墙（{error}）。",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "此工作节点的隔离墙不完整，因此在工作节点将其恢复之前，浏览器会保持停止状态。",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "此工作节点未开启网络隔离（其模式为 {mode}），而浏览器只能在网络隔离之后运行。",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "此工作节点无法读取其隔离墙（{error}），因此浏览器会保持停止状态。",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "此工作节点无法读取其浏览器列表 {file}（{error}）。",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "此工作节点无法保存其浏览器列表（{error}）。",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "名称长度为 1 到 {max} 个字符。",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "已存在名为 {name} 的容器，但它不是由此工作节点创建的。",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "浏览器启动后没有网络地址。",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "此工作节点是开发版本，因此没有适用于它的浏览器镜像。",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "在此版本中，浏览器无法通过代理运行。请添加不使用代理的浏览器。",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "此工作节点没有此浏览器的记录。",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "在此工作节点的目录中，{service} 不是浏览器扩展程序。",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "此工作节点没有浏览器“{browser}”。",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "浏览器现在不应运行，但此工作节点无法将其停止（{error}）。",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "此工作节点设置了 CASHPILOT_PROXIED_ONLY，因此不会在其上运行任何浏览器。在此版本中，浏览器无法使用代理。",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "这台机器上的 Docker 套接字代理拒绝了此操作，很可能是因为它的版本比此工作节点旧。请拉取新的 cashpilot-socket-proxy 镜像并重新创建其容器，然后重试。它的回复：{error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "无法下载 {image}（{error}）。",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "此工作节点不知道此浏览器应如何连接互联网，因此浏览器会保持停止状态。请重新选择其连接，或更新工作节点。",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "一个工作节点最多运行 {max} 个浏览器。",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "已存在名为 {name} 的卷，但它不是由此工作节点创建的。请先将其重命名或删除。",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "此主机上的局域网隔离墙不完整，因此在工作节点将其重新建立之前，该节点保持停止",
     "source": "c1feb875836a"

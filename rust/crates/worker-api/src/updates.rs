@@ -418,12 +418,7 @@ fn proxy_reasons(service: &Value, roots: &BTreeSet<&str>) -> Vec<String> {
     {
         reasons.push("running without no-new-privileges".into());
     }
-    reasons.extend(opts.into_iter().filter(|o| {
-        matches!(
-            o.as_str(),
-            "seccomp:unconfined" | "apparmor:unconfined" | "systempaths:unconfined"
-        )
-    }));
+    reasons.extend(opts.iter().filter_map(|o| refused_option(o)));
     let runtime = string(&service["runtime"]);
     if !matches!(
         runtime,
@@ -432,6 +427,23 @@ fn proxy_reasons(service: &Value, roots: &BTreeSet<&str>) -> Vec<String> {
         reasons.push(format!("the {runtime} runtime"));
     }
     reasons
+}
+
+/// What a service of the project may not ask for in `security_opt`, as the reason to show.
+/// `option` has `:` for `=` and no spaces.
+///
+/// `docker compose` makes these containers, so the worker never sees their create bodies. The
+/// socket proxy allows the browser's system call filter, which only a browser may have.
+pub fn refused_option(option: &str) -> Option<String> {
+    match option.split_once(':') {
+        Some(("seccomp", "default" | "builtin")) => None,
+        Some(("seccomp", "unconfined")) | Some(("apparmor" | "systempaths", "unconfined")) => {
+            Some(option.to_owned())
+        }
+        // The whole profile is no reading matter.
+        Some(("seccomp", _)) => Some("seccomp:custom".to_owned()),
+        _ => None,
+    }
 }
 
 fn preflight(f: &Value, services: &[(&str, &Value)]) -> Result<(), Failure> {

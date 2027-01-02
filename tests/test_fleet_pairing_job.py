@@ -1,0 +1,78 @@
+"""The CI jobs with a real fleet run when its code changes, and not for docs."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+JOBS = yaml.safe_load((ROOT / ".github/workflows/rust.yml").read_text(encoding="utf-8"))["jobs"]
+
+
+def _decide(repo: Path, event: str, *changed: str) -> str:
+    """Run the step on a merge of a pull request that changes these files."""
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+
+    def commit(text: str, files: tuple[str, ...]) -> None:
+        for name in files:
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text)
+        subprocess.run([*git, "add", "--all"], check=True)
+        subprocess.run([*git, "commit", "--quiet", "--no-verify", "--message", text], check=True)
+
+    subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+    commit("base", ("README.md", *changed))
+    commit("change", changed)
+    script = next(step["run"] for step in JOBS["images"]["steps"] if step.get("id") == "fleet")
+    env = {**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(repo.parent / "output")}
+    subprocess.run(["bash", "-e", "-c", script], cwd=repo, env=env, check=True, capture_output=True)
+    return (repo.parent / "output").read_text().strip()
+
+
+@pytest.mark.parametrize(
+    ("changed", "runs"),
+    [
+        ("rust/apps/worker/src/main.rs", True),
+        ("rust/apps/server/src/listener.rs", True),
+        ("rust/apps/socket-proxy/src/main.rs", True),
+        ("rust/crates/fleet-tls/src/lib.rs", True),
+        ("rust/packaging/docker/Dockerfile.worker", True),
+        ("docker-compose.yml", True),
+        ("tests/e2e/fleet_pairing.py", True),
+        ("rust/crates/viewer-frames/src/bin/cashpilot-vnc-stdio.rs", True),
+        ("docs/fleet-transport.md", False),
+        ("rust/apps/server/README.md", False),
+        ("rust/apps/desktop/src/main.rs", False),
+        ("rust/crates/desktop-core/src/lib.rs", False),
+        ("services/depin/grass.yml", False),
+    ],
+)
+def test_a_pull_request_runs_it_only_for_fleet_code(tmp_path, changed, runs):
+    assert _decide(tmp_path / "repo", "pull_request", changed) == f"changed={str(runs).lower()}"
+
+
+def test_one_fleet_file_among_docs_is_enough(tmp_path):
+    files = ("docs/fleet-transport.md", "rust/apps/worker/src/main.rs")
+    assert _decide(tmp_path / "repo", "pull_request", *files) == "changed=true"
+
+
+def test_a_push_always_runs_it(tmp_path):
+    assert _decide(tmp_path / "repo", "push", "docs/fleet-transport.md") == "changed=true"
+
+
+@pytest.mark.parametrize("name", ["pairing"])
+def test_the_job_gets_the_programs_of_this_run_and_no_secret(name):
+    job = JOBS[f"fleet-{name}"]
+    assert f"tests/e2e/fleet_{name.replace('-', '_')}.py" in job["steps"][-1]["run"]
+    assert "needs.images.outputs.fleet == 'true'" in job["if"]
+    assert JOBS["images"]["outputs"]["fleet"] == "${{ steps.fleet.outputs.changed }}"
+    kept = next(s["with"] for s in JOBS["images"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact"))
+    got = next(s["with"] for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact"))
+    assert kept["name"] == got["name"]
+    for role in ("server", "worker", "socket-proxy", "vnc-stdio"):
+        assert f"rust/target/release/cashpilot-{role}\n" in kept["path"] + "\n"
+    assert "secrets." not in str(job)
