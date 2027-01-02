@@ -299,6 +299,7 @@ pub struct WorkerState {
     pub health: Mutex<HealthTracker>,
     pub isolation: Mutex<IsolationState>,
     pub fence: crate::lan_fence::FenceRuntime,
+    pub desktops: crate::desktops::Desktops,
     pub layers: LayersCache,
     /// Cached full status rows (`orchestrator._status_cache`, 600 s max age).
     pub status_cache: Mutex<Option<(Instant, Vec<Value>)>>,
@@ -564,6 +565,7 @@ impl WorkerState {
             health: Mutex::new(HealthTracker::default()),
             isolation: Mutex::new(IsolationState::default()),
             fence: crate::lan_fence::FenceRuntime::default(),
+            desktops: crate::desktops::Desktops::default(),
             layers: LayersCache::default(),
             status_cache: Mutex::new(None),
             identity_values: Mutex::new(HashMap::new()),
@@ -1215,9 +1217,10 @@ impl WorkerState {
             .list_containers_with_filters(true, Some(&filters))
             .await;
         self.record_docker_result(&res);
-        let Ok(containers) = res else {
+        let Ok(mut containers) = res else {
             return;
         };
+        containers.retain(|c| !crate::desktops::is_browser(c));
         let outside: Vec<Value> = match target {
             Some(net) => containers
                 .into_iter()

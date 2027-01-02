@@ -13443,6 +13443,118 @@
     "text": "WireGuard ファイル",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "ブラウザーのコンテナが作成後に変更されました ({fields})。",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "このワーカーはブラウザーのコンテナを読み取れませんでした ({error})。",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "このワーカーの CASHPILOT_CONTAINER_DNS はアドレスの一覧ではありません。",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "このワーカーの Docker はこの操作を実行できませんでした ({error})。",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "このワーカーの Docker が応答しません ({error})。",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "ブラウザー「{browser}」は既に存在します。",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "ブラウザーは起動直後に終了しました。",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "このワーカーはフェンスを設置できませんでした ({error})。",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "このワーカーのフェンスが不完全なため、ワーカーが復元するまでブラウザーは停止したままです。",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "このワーカーではネットワーク分離が有効になっていません (モード: {mode})。ブラウザーはネットワーク分離の内側でのみ動作します。",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "このワーカーはフェンスを読み取れませんでした ({error})。そのため、ブラウザーは停止したままです。",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "このワーカーはブラウザーの一覧 {file} を読み取れませんでした ({error})。",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "このワーカーはブラウザーの一覧を保存できませんでした ({error})。",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "名前は 1～{max} 文字です。",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "{name} という名前のコンテナが存在しますが、このワーカーが作成したものではありません。",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "ブラウザーがネットワークアドレスなしで起動しました。",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "このワーカーは開発ビルドのため、対応するブラウザーイメージがありません。",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "このバージョンでは、ブラウザーをプロキシ経由で実行できません。プロキシなしでブラウザーを追加してください。",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "このワーカーにはこのブラウザーの記録がありません。",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} は、このワーカーのカタログではブラウザー拡張機能ではありません。",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "このワーカーにはブラウザー「{browser}」がありません。",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "ブラウザーは現在実行が許可されていませんが、このワーカーは停止できませんでした ({error})。",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "このワーカーには CASHPILOT_PROXIED_ONLY が設定されているため、ここではブラウザーは実行されません。このバージョンでは、ブラウザーはプロキシを使用できません。",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "このマシンの Docker ソケットプロキシがこれを拒否しました。このワーカーより古いことが原因である可能性が高いです。新しい cashpilot-socket-proxy イメージを取得してコンテナを作り直し、もう一度お試しください。プロキシの応答: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} をダウンロードできませんでした ({error})。",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "このワーカーは、このブラウザーがどの経路でインターネットに接続すべきかを認識できないため、ブラウザーは停止したままです。接続を選び直すか、ワーカーを更新してください。",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "1 つのワーカーで実行できるブラウザーは最大 {max} 個です。",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "{name} という名前のボリュームが存在しますが、このワーカーが作成したものではありません。先に名前を変更するか、削除してください。",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "このホストでは LAN フェンスが完全ではないため、ワーカーがフェンスを元に戻すまでノードは停止したままです",
     "source": "c1feb875836a"

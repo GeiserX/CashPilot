@@ -12,6 +12,7 @@ fn desktop(id: &str, status: InstanceStatus) -> DesktopInstance {
         name: format!("Browser {id}"),
         status,
         status_detail: None,
+        status_reason: None,
         warnings: vec![],
         route: Route::Fenced,
         extensions: vec![],

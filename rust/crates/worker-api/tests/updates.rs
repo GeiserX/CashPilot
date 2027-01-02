@@ -403,6 +403,24 @@ async fn proxy_checks_paths_before_resolved_services() {
     refused(f,"privileged mode, the capabilities SYS_ADMIN, the PID namespace of the host, running without no-new-privileges").await;
 }
 
+/// The socket proxy allows the browser's own filter to any container, and `docker compose` makes
+/// these, so this check alone keeps it from them.
+#[tokio::test(flavor = "current_thread")]
+async fn no_service_of_the_project_gets_a_system_call_filter_of_its_own() {
+    let mut f = project();
+    f["ui"] = Value::Null;
+    f["proxy"] = json!({"compose_dir": "/sample/"});
+    for filter in [
+        "seccomp={\"defaultAction\":\"SCMP_ACT_ERRNO\"}",
+        "seccomp:/a/file.json",
+    ] {
+        f["resolved"]["w"] = json!({"security_opt": ["no-new-privileges=true", filter]});
+        refused(f.clone(), "w, which asks for seccomp:custom").await;
+    }
+    f["resolved"]["w"]["security_opt"][1] = json!("seccomp=builtin");
+    assert_eq!(call("POST", UPDATE, f, "").await.0, 200);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn pending_changes_only_refuse_a_potentially_incompatible_worker() {
     let mut f = project();

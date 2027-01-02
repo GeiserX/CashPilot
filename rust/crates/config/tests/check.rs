@@ -507,13 +507,8 @@ fn row_5_a_customised_install_keeps_every_value() {
                 assert_eq!(entry.source, expected, "{name}");
             } else {
                 // The examples turn egress detection off, so the start reads
-                // neither egress setting, and the Docker worker never reads
-                // the dashboard identity. The report says so.
-                let unread = [
-                    "CASHPILOT_EGRESS_IP",
-                    "CASHPILOT_EGRESS_IP_URL",
-                    "CASHPILOT_UI_KEY",
-                ];
+                // neither egress setting. The report says so.
+                let unread = ["CASHPILOT_EGRESS_IP", "CASHPILOT_EGRESS_IP_URL"];
                 let expected = if unread.contains(&key.name) {
                     Source::Unused
                 } else {

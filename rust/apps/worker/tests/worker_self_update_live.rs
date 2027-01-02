@@ -1771,6 +1771,10 @@ async fn proxied_compose_dir_and_env_file_bind_checks() {
 
 #[tokio::test]
 async fn proxied_compose_refusals_and_helper_proxy_403() {
+    let browser_filter = format!(
+        "seccomp={}",
+        cashpilot_socket_policy::BROWSER_SECCOMP_PROFILE
+    );
     let cases: &[(Value, &str)] = &[
         (
             json!({"devices": [{"source": "/dev/dri", "target": "/dev/dri", "permissions": "rwm"}]}),
@@ -1795,6 +1799,11 @@ async fn proxied_compose_refusals_and_helper_proxy_403() {
         (
             json!({"security_opt": ["no-new-privileges:true", "seccomp:unconfined"]}),
             "seccomp:unconfined",
+        ),
+        // The proxy allows this one for browsers, so this check alone keeps it from the rest.
+        (
+            json!({"security_opt": ["no-new-privileges:true", browser_filter]}),
+            "seccomp:custom",
         ),
     ];
 

@@ -5,7 +5,7 @@
 //! `{"client_id": <worker_id>}`. Exits 0 when the UI forgot the worker, 1 otherwise,
 //! printing the reason on stdout (matching `app/worker_retire.py:19-52`).
 
-use crate::heartbeat::{build_http_client, load_or_create_client_id, ui_url_refusal};
+use crate::heartbeat::{build_http_client, link, load_or_create_client_id, ui_url_refusal};
 use crate::load_worker_key;
 use cashpilot_config::{Env, WorkerSettings};
 use serde_json::Value;
@@ -23,17 +23,15 @@ pub async fn retire(env: &Env, hostname: &str) -> (bool, String) {
 /// Perform the retire request with a caller-supplied timeout (used by tests to avoid a 15 s wait).
 pub async fn retire_with_timeout(env: &Env, hostname: &str, timeout: Duration) -> (bool, String) {
     let loaded = WorkerSettings::read(env, hostname);
-    let ui_url = env
+    let plain_url = env
         .raw("CASHPILOT_UI_URL")
         .map(str::trim)
         .unwrap_or("")
         .to_owned();
-    if ui_url.is_empty() {
-        return (false, "CASHPILOT_UI_URL is not set".to_owned());
-    }
-    if let Some(refusal) = ui_url_refusal(&ui_url, true) {
-        return (false, refusal);
-    }
+    let fleet_url = loaded
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.ui_fleet_url.clone());
     let (data_dir, worker_name) = match loaded.settings {
         Some(s) => (s.common.data_dir, s.name),
         None => (
@@ -49,6 +47,26 @@ pub async fn retire_with_timeout(env: &Env, hostname: &str, timeout: Duration) -
                 .to_owned(),
         ),
     };
+    // A paired worker's key opens nothing over plain HTTP, and must not travel there.
+    let (ui_url, client) = match link::client_if_paired(&data_dir, timeout) {
+        Err(why) => return (false, why),
+        Ok(Some(client)) => match fleet_url {
+            Some(url) => (url, client),
+            None => return (false, "CASHPILOT_UI_FLEET_URL is not set".to_owned()),
+        },
+        Ok(None) if plain_url.is_empty() => {
+            return (false, "CASHPILOT_UI_URL is not set".to_owned());
+        }
+        Ok(None) => {
+            if let Some(refusal) = ui_url_refusal(&plain_url, true) {
+                return (false, refusal);
+            }
+            match build_http_client() {
+                Ok(client) => (plain_url, client),
+                Err(e) => return (false, format!("the UI did not answer: {e}")),
+            }
+        }
+    };
     let Some(key) = load_worker_key(&data_dir) else {
         return (
             false,
@@ -58,10 +76,6 @@ pub async fn retire_with_timeout(env: &Env, hostname: &str, timeout: Duration) -
     let in_docker = Path::new("/.dockerenv").exists();
     let client_id = load_or_create_client_id(&data_dir, &worker_name, true, in_docker);
 
-    let client = match build_http_client() {
-        Ok(c) => c,
-        Err(e) => return (false, format!("the UI did not answer: {e}")),
-    };
     let endpoint = format!("{}/api/workers/retire", ui_url.trim_end_matches('/'));
     let resp = match client
         .post(&endpoint)
