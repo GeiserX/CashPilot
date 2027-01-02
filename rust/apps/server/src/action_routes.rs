@@ -2306,6 +2306,16 @@ pub(super) fn deploy_in_use(state: &ActionState, slug: &str) -> Value {
     }
 }
 
+fn only_if_running_unsupported() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        json!({
+            "error": "only_if_running_unsupported",
+            "message": "This deploy target cannot check whether the earner is still running before replacing it. Update the worker or deploy directly."
+        }),
+    )
+}
+
 /// Port of `app/main.py:_say_route_left` (`main.py:6861-6895`).
 fn say_route_left(
     store: &ServerStore,
@@ -2351,16 +2361,6 @@ fn say_route_left(
     } else {
         err.detail = Value::String(message);
     }
-}
-
-fn only_if_running_unsupported() -> ApiError {
-    ApiError::new(
-        StatusCode::CONFLICT,
-        json!({
-            "error": "only_if_running_unsupported",
-            "message": "This deploy target cannot check whether the earner is still running before replacing it. Update the worker or deploy directly."
-        }),
-    )
 }
 
 #[allow(clippy::too_many_arguments)]
