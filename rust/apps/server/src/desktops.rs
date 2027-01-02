@@ -38,7 +38,8 @@ use crate::worker_proxy::{
     worker_failure_text,
 };
 use answers::Answer;
-use limits::{Change, Reserved, Rules, Writes};
+pub use limits::Writes;
+use limits::{Change, Reserved, Rules};
 
 /// A worker answers these at once: pulls and starts go on in the background there. A stop or a
 /// delete waits for Chrome to end.
@@ -47,6 +48,8 @@ const ANSWER_WAIT: Duration = Duration::from_secs(60);
 const LOOK_WAIT: Duration = Duration::from_secs(5);
 /// For the page of the browsers, which is sent only when every worker answered or this has passed.
 const PAGE_WAIT: Duration = Duration::from_secs(3);
+/// How often a worker is asked for its list when other changes come in between.
+const LOOKS: u32 = 3;
 
 tokio::task_local! {
     /// The language of whoever sent the request.
@@ -69,17 +72,23 @@ async fn in_their_language(request: Request, next: Next) -> Response {
 }
 
 /// What the pages show. They draw the list for every role, also for one that the routes refuse.
-pub fn pages(store: Arc<ServerStore>, viewers: Viewers) -> pages::Source {
+/// They write the same copy of the lists as [`routes`], so both get the same `writes`.
+pub fn pages(store: Arc<ServerStore>, viewers: Viewers, writes: Arc<Writes>) -> pages::Source {
     pages::Source(Arc::new(Fleet {
         store,
         viewers,
-        writes: Arc::default(),
+        writes,
         rules: provider,
     }))
 }
 
 /// Every browser route of the dashboard. Both crates check the role again for themselves.
-pub fn routes(store: Arc<ServerStore>, auth: Arc<AuthState>, viewers: Viewers) -> Router {
+pub fn routes(
+    store: Arc<ServerStore>,
+    auth: Arc<AuthState>,
+    viewers: Viewers,
+    writes: Arc<Writes>,
+) -> Router {
     let ways = ways::Ways {
         store: store.clone(),
         beside_us: cashpilot_docker_peer::is_container_on_our_network,
@@ -91,7 +100,7 @@ pub fn routes(store: Arc<ServerStore>, auth: Arc<AuthState>, viewers: Viewers) -
     instances::server_routes(Arc::new(Fleet {
         store,
         viewers: viewers.clone(),
-        writes: Arc::default(),
+        writes,
         rules: provider,
     }))
     .merge(display::server_routes(
@@ -329,29 +338,39 @@ impl Remote {
 
     /// Asks the worker for its browsers and keeps the answer. `None`: a worker from before 4.1,
     /// which has none.
+    ///
+    /// Another change in between makes the answer too old to keep. Then it asks again, at most
+    /// `looks` times in all. False: no answer could be kept.
     async fn refresh(
         &self,
         failed: Option<&Reserved>,
-    ) -> Result<Option<Vec<DesktopInstance>>, RuntimeError> {
-        let (asked, asked_at) = (self.writes.now(), now());
-        let all: Vec<DesktopInstance> = match self.call(Method::GET, "", None).await {
-            Err(RuntimeError::NotFound(_)) => return Ok(None),
-            answer => answer?,
-        };
-        limits::store_all(
-            &self.store,
-            &self.writes,
-            self.worker_id,
-            &all,
-            asked,
-            asked_at,
-            failed,
-        )?;
-        Ok(Some(all))
+        looks: u32,
+    ) -> Result<(Option<Vec<DesktopInstance>>, bool), RuntimeError> {
+        let mut look = 1;
+        loop {
+            let (asked, asked_at) = (self.writes.now(), now());
+            let all: Vec<DesktopInstance> = match self.call(Method::GET, "", None).await {
+                Err(RuntimeError::NotFound(_)) => return Ok((None, true)),
+                answer => answer?,
+            };
+            let kept = limits::store_all(
+                &self.store,
+                &self.writes,
+                self.worker_id,
+                &all,
+                asked,
+                asked_at,
+                failed,
+            )?;
+            if kept || look >= looks {
+                return Ok((Some(all), kept));
+            }
+            look += 1;
+        }
     }
 
     /// Reads the browsers of every other worker, also of those that count as offline, and says
-    /// which ones answered.
+    /// which ones gave an answer that could be kept.
     async fn refresh_others(&self) -> Result<BTreeSet<i64>, RuntimeError> {
         let workers = try_workers(&self.store).map_err(limits::database)?;
         let mut asks = tokio::task::JoinSet::new();
@@ -362,7 +381,10 @@ impl Remote {
                     wait: LOOK_WAIT,
                     ..self.clone()
                 };
-                asks.spawn(async move { (other.worker_id, other.refresh(None).await.is_ok()) });
+                asks.spawn(async move {
+                    let look = other.refresh(None, LOOKS).await;
+                    (other.worker_id, look.is_ok_and(|(_, kept)| kept))
+                });
             }
         }
         let mut answered = BTreeSet::new();
@@ -382,7 +404,8 @@ impl Remote {
         path: &str,
         body: impl FnOnce(&InstanceId) -> Option<Value>,
     ) -> Result<DesktopInstance, RuntimeError> {
-        if self.refresh(None).await?.is_none() {
+        let (known, kept) = self.refresh(None, LOOKS).await?;
+        if known.is_none() {
             return Err(too_old());
         }
         let adds: &[String] = match &change {
@@ -394,7 +417,9 @@ impl Remote {
         if adds.iter().any(limited) {
             answered = self.refresh_others().await?;
         }
-        answered.insert(self.worker_id);
+        if kept {
+            answered.insert(self.worker_id);
+        }
         let reserved = limits::reserve(
             &self.store,
             &self.writes,
@@ -421,7 +446,7 @@ impl Remote {
             Err(err @ RuntimeError::Unavailable(_)) => Err(err),
             // It answered, but some of the change may be in place. Ask what is.
             Err(err) => {
-                let _ = self.refresh(Some(&reserved)).await;
+                let _ = self.refresh(Some(&reserved), LOOKS).await;
                 Err(err)
             }
         }
@@ -439,7 +464,7 @@ impl Remote {
 
     /// `None`: a worker from before 4.1.
     async fn look(&self) -> Result<Option<Vec<DesktopInstance>>, RuntimeError> {
-        let all = match self.refresh(None).await {
+        let all = match self.refresh(None, 1).await.map(|(all, _)| all) {
             Err(RuntimeError::Unavailable(why)) => {
                 let known = self.remembered(&why.text)?;
                 if known.is_empty() {

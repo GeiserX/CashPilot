@@ -507,11 +507,12 @@ fn build_routers_inner(
         let uploads = Arc::clone(&restore_uploads);
         Arc::new(move || uploads.sweep())
     };
+    let browser_writes = Arc::<crate::desktops::Writes>::default();
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
         .merge(
             ui_routes::routes(cfg.store.clone(), cfg.trusted_proxy, health).layer(axum::Extension(
-                crate::desktops::pages(cfg.store.clone(), viewers.clone()),
+                crate::desktops::pages(cfg.store.clone(), viewers.clone(), browser_writes.clone()),
             )),
         )
         .merge(
@@ -584,6 +585,7 @@ fn build_routers_inner(
             cfg.store.clone(),
             auth.clone(),
             viewers.clone(),
+            browser_writes,
         ))
         .merge(status_routes::routes(cfg.store.clone()))
         .merge(proxy_routes::routes_with_locks(

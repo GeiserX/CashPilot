@@ -114,7 +114,7 @@ impl Fleet {
 
     fn list(&self, worker_id: i64, all: &[DesktopInstance], at: i64) {
         let asked = self.writes.now();
-        store_all(&self.store, &self.writes, worker_id, all, asked, at, None).unwrap();
+        assert!(store_all(&self.store, &self.writes, worker_id, all, asked, at, None).unwrap());
     }
 
     fn ids(&self, worker_id: i64) -> Vec<String> {
@@ -362,6 +362,11 @@ fn while_a_change_is_under_way_the_old_and_the_new_state_count() {
         fleet.ask(1, &Change::Start(&first.id)),
         "Another change to this browser",
     );
+    // The worker's list is ahead of Chrome, which still runs the old extension.
+    fleet.list(1, &[desktop(&first.id, &[], Route::Fenced)], NOW + 30);
+    refused(fleet.create(2, &["solo"], Route::Fenced), "already uses it");
+    fleet.list(1, &[desktop(&first.id, &[], Route::Fenced)], NOW + 121);
+    assert!(fleet.create(2, &["solo"], Route::Fenced).is_ok());
 }
 
 #[test]
@@ -369,7 +374,7 @@ fn a_list_from_before_a_change_does_not_undo_it() {
     let fleet = Fleet::new(&[Some(HOME), Some(HOME)]);
     let asked = fleet.writes.now();
     fleet.has(1, &["solo"], Route::Fenced);
-    store_all(&fleet.store, &fleet.writes, 1, &[], asked, NOW, None).unwrap();
+    assert!(!store_all(&fleet.store, &fleet.writes, 1, &[], asked, NOW, None).unwrap());
     assert_eq!(fleet.ids(1), ["default"]);
     refused(fleet.create(2, &["solo"], Route::Fenced), "already uses it");
 }

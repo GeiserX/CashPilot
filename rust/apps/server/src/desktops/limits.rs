@@ -35,10 +35,10 @@ pub(super) type Rules = fn(&str) -> Option<Provider>;
 /// Counts the writes to the copy. A list from a worker that was asked for before the last write
 /// may be older than it, and is not stored.
 #[derive(Default)]
-pub(super) struct Writes(AtomicU64);
+pub struct Writes(AtomicU64);
 
 impl Writes {
-    pub fn now(&self) -> u64 {
+    pub(super) fn now(&self) -> u64 {
         self.0.load(Ordering::Acquire)
     }
 
@@ -53,6 +53,7 @@ struct Pending {
     /// Unix seconds. After this the worker cannot still be working on it, and its next list
     /// says what became of it.
     until: i64,
+    /// The old and the new ones.
     extensions: Vec<String>,
     proxy_id: Option<i64>,
 }
@@ -385,12 +386,16 @@ pub(super) fn reserve(
                 }
             }
         }
+        // Chrome runs a removed one until the change is done, also when the worker's list no
+        // longer shows it.
+        let mut both = wanted;
+        both.extend(old.into_iter().filter(|slug| !extensions.contains(slug)));
         let token = format!("{now}-{}", writes.now());
         let pending = Pending {
             token: token.clone(),
             // Twice the wait, for a worker that got the request late.
             until: now + 2 * answer_wait.as_secs() as i64,
-            extensions: wanted,
+            extensions: both,
             proxy_id,
         };
         if let Change::Create { name, .. } = change {
@@ -514,7 +519,8 @@ pub(super) fn store_one(
 }
 
 /// The worker answered with all of its browsers. `asked` is [`Writes::now`] and `asked_at` the
-/// time from before the question. `failed` is a change the worker refused before it.
+/// time from before the question. `failed` is a change the worker refused before it. False when
+/// another write came in between, and the answer was not stored.
 pub(super) fn store_all(
     store: &ServerStore,
     writes: &Writes,
@@ -523,11 +529,11 @@ pub(super) fn store_all(
     asked: u64,
     asked_at: i64,
     failed: Option<&Reserved>,
-) -> Result<(), RuntimeError> {
+) -> Result<bool, RuntimeError> {
     store
         .with_connection_mut(|db| {
             if writes.now() != asked {
-                return Ok(());
+                return Ok(false);
             }
             let tx = Transaction::new(db, TransactionBehavior::Immediate)?;
             if let Some(failed) = failed {
@@ -547,7 +553,8 @@ pub(super) fn store_all(
                  AND instance_id NOT IN (SELECT value FROM json_each(?2))",
                 params![worker_id, json!(ids).to_string()],
             )?;
-            tx.commit()
+            tx.commit()?;
+            Ok(true)
         })
         .map_err(database)
 }

@@ -188,8 +188,17 @@ fn lan_ip() -> IpAddr {
     socket.local_addr().unwrap().ip()
 }
 
+/// Keeps back the first list that a worker sends, after the worker made it.
+#[derive(Default)]
+struct Hold {
+    made: tokio::sync::Notify,
+    go: tokio::sync::Notify,
+    done: std::sync::atomic::AtomicBool,
+}
+
 enum Kind {
     Ours(Arc<Worker>),
+    Held(Arc<Worker>, Arc<Hold>),
     /// From before 4.1: it answers 404.
     Old,
     Silent,
@@ -231,6 +240,23 @@ impl Server {
             match kind {
                 Kind::Ours(worker) => {
                     tokio::spawn(async move { axum::serve(listener, worker_routes(worker)).await });
+                }
+                Kind::Held(worker, hold) => {
+                    let keep = move |request: Request<Body>, next: axum::middleware::Next| {
+                        let hold = hold.clone();
+                        async move {
+                            let list = request.uri().path() == "/api/desktops"
+                                && request.method() == Method::GET;
+                            let answer = next.run(request).await;
+                            if list && !hold.done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                                hold.made.notify_one();
+                                hold.go.notified().await;
+                            }
+                            answer
+                        }
+                    };
+                    let app = worker_routes(worker).layer(axum::middleware::from_fn(keep));
+                    tokio::spawn(async move { axum::serve(listener, app).await });
                 }
                 Kind::Old => {
                     tokio::spawn(async move { axum::serve(listener, Router::new()).await });
@@ -435,6 +461,60 @@ async fn a_browser_the_server_has_no_record_of_still_counts() {
     let (status, why) = server.create(1, "grass").await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(why["detail"].as_str().unwrap().contains("Old one"), "{why}");
+}
+
+/// The same, when another change makes the first answer of that worker too old to keep.
+#[tokio::test]
+async fn an_answer_that_could_not_be_kept_is_asked_for_again() {
+    let (theirs, _) = ours();
+    let hold = Arc::<Hold>::default();
+    let held = Kind::Held(theirs.clone(), hold.clone());
+    let server = Server::new(vec![
+        (ours().1, Some(HOME)),
+        (held, Some(HOME)),
+        (ours().1, Some(AWAY)),
+    ])
+    .await;
+    let body = json!({ "id": "default", "name": "Old one", "extensions": ["grass"] });
+    theirs
+        .create(serde_json::from_value(body).unwrap())
+        .await
+        .unwrap();
+    let between = async {
+        hold.made.notified().await;
+        assert_eq!(server.create(3, "titan").await.0, StatusCode::CREATED);
+        hold.go.notify_one();
+    };
+    let ((status, why), ()) = tokio::join!(server.create(1, "grass"), between);
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
+    assert!(why["detail"].as_str().unwrap().contains("Old one"), "{why}");
+}
+
+/// The page asks the worker too, and its list can be from before a change through the API.
+#[tokio::test]
+async fn an_old_list_of_the_page_does_not_undo_a_change() {
+    let hold = Arc::<Hold>::default();
+    let held = Kind::Held(ours().0, hold.clone());
+    let server = Server::new(vec![(held, Some(HOME))]).await;
+    let page = Request::get("/browsers")
+        .header("host", "cashpilot.test")
+        .header("cookie", format!("cashpilot_session={}", server.writer))
+        .body(Body::empty())
+        .unwrap();
+    let between = async {
+        hold.made.notified().await;
+        assert_eq!(server.create(1, "grass").await.0, StatusCode::CREATED);
+        hold.go.notify_one();
+    };
+    let (page, ()) = tokio::join!(server.ui.clone().oneshot(page), between);
+    assert_eq!(page.unwrap().status(), StatusCode::OK);
+    let known: i64 = server.store.with_connection(|db| {
+        db.query_row("SELECT count(*) FROM desktop_instances", [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    });
+    assert_eq!(known, 1);
 }
 
 #[tokio::test]
