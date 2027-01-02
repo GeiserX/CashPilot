@@ -1,4 +1,4 @@
-# Site strings for the ar docs build (.github/scripts/docs-i18n.py).
+# Site strings for the ar docs build (.github/scripts/docs-i18n.ts).
 
 [notices]
 # On an English page shown in this locale because it has no translation yet.
@@ -20,7 +20,7 @@ stale = "النسخة الإنجليزية من هذه الصفحة أحدث. [�
 "On-chain payout balances" = "أرصدة الدفع على السلسلة"
 "Income export for taxes" = "تصدير الدخل للضرائب"
 "FAQ" = "الأسئلة الشائعة"
-"How CashPilotClub compares" = "مقارنة CashPilotClub بغيره"
+"How CashPilot Club compares" = "مقارنة CashPilot Club بغيره"
 "Moving from another tool" = "الانتقال من أداة أخرى"
 "Service guides" = "أدلة الخدمات"
 "Overview" = "نظرة عامة"
@@ -51,7 +51,7 @@ stale = "النسخة الإنجليزية من هذه الصفحة أحدث. [�
 "Backing up node identities" = "النسخ الاحتياطي لهويات العُقد"
 "Prometheus metrics" = "مقاييس Prometheus"
 "Upgrading" = "الترقية"
-"Removing CashPilotClub completely" = "إزالة CashPilotClub بالكامل"
+"Removing CashPilot Club completely" = "إزالة CashPilot Club بالكامل"
 "Reference" = "المرجع"
 "Provider ratings" = "تقييمات المزوّدين"
 "Discontinued services" = "الخدمات المتوقفة"

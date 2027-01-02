@@ -434,3 +434,92 @@ fn compose_ref_matches_the_reference_release_check() {
     }
     assert_eq!(compose_ref(None), "main");
 }
+
+/// Runs the pasted block in a real shell with stub `docker` and `curl`, and returns its `.env`.
+/// `earners` is what `docker ps` lists: the containers a worker manages on that server.
+#[cfg(unix)]
+fn env_file_the_command_writes(case: &str, managed: bool, earners: &str) -> String {
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+    let root = std::env::temp_dir().join(format!("cp-enroll-{}-{case}", std::process::id()));
+    let bin = root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    for (name, body) in [
+        (
+            "docker",
+            "#!/bin/sh\nif [ \"$1 $2\" = 'container inspect' ]; then exit 1; fi\n\
+             if [ \"$*\" = 'ps -aq --filter label=cashpilot.managed=true' ]; then printf '%s' \"$EARNERS\"; fi\n",
+        ),
+        (
+            "curl",
+            "#!/bin/sh\nwhile [ $# -gt 0 ]; do case \"$1\" in -o) out=$2; shift;; esac; shift; done\n\
+             echo 'services: {}' > \"$out\"\n",
+        ),
+    ] {
+        fs::write(bin.join(name), body).unwrap();
+        fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let command = build_command(&CommandSpec {
+        token: &new_token().unwrap(),
+        name: "box-1",
+        ui_url: "http://192.168.1.10:8080",
+        bind_ip: "192.168.1.20",
+        worker_host: "192.168.1.20",
+        managed,
+        git_ref: "v4.0.0",
+    })
+    .unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let out = Command::new("sh")
+        .args(["-c", &command])
+        .current_dir(&root)
+        .env("PATH", path)
+        .env("EARNERS", earners)
+        .output()
+        .unwrap();
+    let written = fs::read_to_string(root.join("cashpilot-worker/.env"));
+    fs::remove_dir_all(&root).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    written.unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_server_keeps_earner_passwords_out_of_docker() {
+    for (case, managed) in [("new-managed", true), ("new-announce", false)] {
+        let env = env_file_the_command_writes(case, managed, "");
+        let lines: Vec<&str> = env.lines().collect();
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|line| **line == "CASHPILOT_EARNER_SECRETS=file")
+                .count(),
+            1,
+            "{case}: {lines:?}"
+        );
+        assert_eq!(
+            lines
+                .iter()
+                .any(|line| line.starts_with("CASHPILOT_COMPOSE_DIR=/")),
+            managed,
+            "{case}: {lines:?}"
+        );
+    }
+}
+
+/// Its worker was removed and is added again: nothing changes for its earners silently.
+#[cfg(unix)]
+#[test]
+fn a_server_that_already_has_earners_keeps_its_mode() {
+    let env = env_file_the_command_writes("has-earners", false, "0123456789ab\n");
+    assert!(env.contains("CASHPILOT_WORKER_NAME=box-1\n"));
+    assert!(!env.contains("CASHPILOT_EARNER_SECRETS"));
+}

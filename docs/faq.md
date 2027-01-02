@@ -36,7 +36,7 @@ Keep the value in `.env`, or move it to a key file ([guide](encryption-key.md)).
 
 To keep the key out of the data folder for good, see [Encryption key outside the data folder](encryption-key.md).
 
-If CashPilotClub cannot write the key to disk at all, because `/data` is unwritable or unmounted, it refuses to start rather than encrypting your credentials under a key that disappears on the next restart. Set `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` if that is genuinely what you want.
+If CashPilotClub cannot write the key to disk at all, because `/data` is unwritable or unmounted, it refuses to start rather than encrypting your credentials under a key that disappears on the next restart. Make `/data` writable. For a throwaway instance, mount an empty folder or volume there and delete it afterwards.
 
 <a id="forgot-password"></a>
 

@@ -129,7 +129,7 @@ def test_unraid_templates_and_xml_to_docker_run_translation() -> None:
     assert "-p 127.0.0.1:8081:8081" in worker.findtext("ExtraParams", "")
     w_configs = {c.attrib["Target"]: c.attrib for c in worker.findall("Config")}
     assert w_configs["TZ"]["Default"] == "UTC"
-    assert w_configs["CASHPILOT_EARNER_SECRETS"]["Default"] == "env"
+    assert w_configs["CASHPILOT_EARNER_SECRETS"]["Default"] == ""
     assert "192.168.1.100" not in w_configs["CASHPILOT_UI_URL"]["Default"]
     assert "CASHPILOT_PROXY_POLICY" not in w_configs
     assert "CASHPILOT_COMPOSE_DIR" not in w_configs
@@ -146,7 +146,7 @@ def test_casaos_and_runtipi_contrib_templates() -> None:
     casaos = yaml.safe_load(casaos_text)
     assert "cashpilot-migrate" not in casaos["services"]
     assert casaos["services"]["cashpilot-socket-proxy"]["image"].startswith("drumsergio/cashpilot-socket-proxy:")
-    assert "CASHPILOT_EARNER_SECRETS=env" in casaos["services"]["cashpilot-worker"]["environment"]
+    assert "CASHPILOT_EARNER_SECRETS=" in casaos["services"]["cashpilot-worker"]["environment"]
 
     tipi_cfg = json.loads((ROOT / "contrib/app-stores/runtipi/cashpilot/config.json").read_text(encoding="utf-8"))
     assert tipi_cfg["port"] == 8514
@@ -160,8 +160,7 @@ def test_casaos_and_runtipi_contrib_templates() -> None:
     assert "cashpilot-migrate" not in tipi["services"]
     assert tipi["services"]["cashpilot-socket-proxy"]["image"].startswith("drumsergio/cashpilot-socket-proxy:")
     assert (
-        "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-env}"
-        in tipi["services"]["cashpilot-worker"]["environment"]
+        "CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-}" in tipi["services"]["cashpilot-worker"]["environment"]
     )
 
 

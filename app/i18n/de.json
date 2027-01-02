@@ -3607,6 +3607,62 @@
     "text": "Verdienst-Apps auf {box} schützen",
     "source": "650912368ca5"
   },
+  "app.es.switch.confirm": {
+    "text": "{box} in den Dateimodus umschalten? CashPilot Club stellt dann jede laufende Verdienst-App darauf neu bereit, die ein Passwort in der Docker-Konfiguration speichert, sodass jede einmal neu startet. Gestoppte Verdienst-Apps, Dienste mit einer gestoppten Kopie und Kopien über Proxy bleiben unverändert und wechseln bei der nächsten Bereitstellung. Um zurückzukehren, setze CASHPILOT_EARNER_SECRETS=env auf dem Worker.",
+    "source": "b08fe1dc7ff6"
+  },
+  "app.es.switch.failed_item": {
+    "text": "{slug}: {error}",
+    "source": "5425364d98cc"
+  },
+  "app.es.switch.later": {
+    "text": "Diese wechseln bei der nächsten Bereitstellung: {names}.",
+    "source": "3451257a1def"
+  },
+  "app.es.switch.move": {
+    "text": "Jetzt neu bereitstellen",
+    "source": "599832d255c9"
+  },
+  "app.es.switch.moving": {
+    "text": "{slug} wird neu bereitgestellt ({i} von {n})…",
+    "source": "7aec055783a5"
+  },
+  "app.es.switch.not_confirmed": {
+    "text": "{slug} wurde neu bereitgestellt, aber der Worker hat es nicht bestätigt: {error}",
+    "source": "0426024ec4a1"
+  },
+  "app.es.switch.offer": {
+    "text": "Dieser Rechner wurde aktualisiert, daher blieben die Passwörter in der Docker-Konfiguration. Neuinstallationen speichern sie in einer Datei.",
+    "source": "56ec671ea872"
+  },
+  "app.es.switch.on": {
+    "text": "Dateimodus ist aktiv.",
+    "source": "48175ccdd19f"
+  },
+  "app.es.switch.on_failed": {
+    "text": "Wechsel in den Dateimodus fehlgeschlagen: {error}",
+    "source": "9135004dae5d"
+  },
+  "app.es.switch.on_moved": {
+    "text": "Dateimodus ist aktiv. Neu bereitgestellt: {names}.",
+    "source": "b462dab8c68b"
+  },
+  "app.es.switch.on_partial": {
+    "text": "{done} Nicht erledigt: {failed}",
+    "source": "743477e07a79"
+  },
+  "app.es.switch.still_in_config": {
+    "text": "{slug} speichert sein Passwort weiterhin in der Docker-Konfiguration, weil es nicht aus einer Datei starten kann. Das Worker-Protokoll zeigt den Grund",
+    "source": "74a4122a6c23"
+  },
+  "app.es.switch.turn_on": {
+    "text": "In Dateimodus wechseln",
+    "source": "18affbbb2153"
+  },
+  "app.es.switch.turning_on": {
+    "text": "Wechsel in den Dateimodus…",
+    "source": "54e51d423946"
+  },
   "app.es.to_redeploy": {
     "text": "{n, plural, one {# Verdienst-App nach Schritt 2 neu bereitzustellen} other {# Verdienst-Apps nach Schritt 2 neu bereitzustellen}}",
     "source": "987f0a6aa92a"

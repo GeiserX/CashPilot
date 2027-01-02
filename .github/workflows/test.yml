@@ -16,12 +16,11 @@ concurrency:
   cancel-in-progress: true
 
 # `checks` runs the browser-free harnesses and the real-browser checks.
+# `docs-checks` holds the documentation against what ships.
 # `install-files` reads the release's compose files with Docker Compose.
-# `pytest` runs the whole suite, split into shards that run at once:
-# in one job it took about 17 minutes under coverage, and a PR waited about
-# 23. `test` is the check branch protection requires: it passes only when
-# every other job passed, every collected test ran in exactly one shard, and
-# the combined coverage reaches 90%.
+# `pytest` runs the whole suite, split into shards that run at once.
+# `test` is the check branch protection requires: it passes only when
+# every other job passed and every collected test ran in exactly one shard.
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -45,6 +44,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+
+      - name: What a pull request may leave out
+        run: .github/scripts/ci-scope.test.sh
 
       # Nothing here parsed the JavaScript, and pytest cannot: appending a
       # syntax error to app.js leaves the whole suite green. What ships in that
@@ -277,7 +279,8 @@ jobs:
       fail-fast: false
       matrix:
         # Change the count here and in the two "of 4" / "/4" below together;
-        # tests/test_ci_shards.py fails when they disagree.
+        # parse_shard in tests/shards.py and .github/scripts/test-shards-check.py
+        # fail when they disagree.
         shard: [1, 2, 3, 4]
     env:
       CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/4
@@ -321,8 +324,22 @@ jobs:
       # test failures, so the plain pass proved nothing extra. Each shard
       # collects the whole suite and keeps its own modules (tests/shards.py);
       # -rs lists every skipped test with its reason.
+      # A pull request that changes only rust/ or the documentation runs the tests that
+      # read such files. Anything else, and every push, runs them all.
+      - name: Which tests this change needs
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/ci-scope.sh tests >> "$GITHUB_OUTPUT"
+
       - name: Run this shard of the tests
-        run: uv run pytest tests/ --tb=short -rs
+        env:
+          TESTS: ${{ steps.scope.outputs.tests }}
+        run: |
+          read -ra tests <<< "${TESTS:-tests/}"
+          uv run pytest "${tests[@]}" --tb=short -rs
 
       - name: Keep the shard's report
         if: always()
@@ -349,6 +366,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the source build against the release Dockerfiles
+        run: |
+          set -o pipefail
+          docker compose -f docker-compose.build.yml config --no-path-resolution --format json |
+            bash .github/scripts/check-compose-build.sh
+
       - name: Install Docker Compose 2.20.1 beside the runner's own
         run: |
           curl -fsSL --retry 3 -o "$COMPOSE_2_20_1" \
@@ -366,8 +389,28 @@ jobs:
         working-directory: rust
         run: cargo test --locked -p cashpilot-tools -- --include-ignored --nocapture
 
+  # Checks of the documentation, the install guides and the files they describe. No path
+  # filter: a pull request that changes only a page can break them.
+  docs-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The checks read every commit title and every release tag.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check the docs against what ships
+        working-directory: rust
+        env:
+          # A check that this machine cannot run fails here. Elsewhere it is skipped.
+          CASHPILOT_DOCS_CHECKS: all
+        run: cargo test --locked -p cashpilot-tools-docs
+
   test:
-    needs: [checks, pytest, install-files]
+    needs: [checks, pytest, install-files, docs-checks]
     # Runs when a shard failed too, so the required check is red, never
     # skipped: a skipped required check can read as passed.
     if: always()
@@ -379,9 +422,13 @@ jobs:
           CHECKS: ${{ needs.checks.result }}
           SHARDS: ${{ needs.pytest.result }}
           INSTALL_FILES: ${{ needs.install-files.result }}
+          DOCS: ${{ needs.docs-checks.result }}
         run: |
-          echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES"
-          [ "$CHECKS" = success ] && [ "$SHARDS" = success ] && [ "$INSTALL_FILES" = success ]
+          echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES, docs: $DOCS"
+          [ "$CHECKS" = success ]
+          [ "$SHARDS" = success ]
+          [ "$INSTALL_FILES" = success ]
+          [ "$DOCS" = success ]
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

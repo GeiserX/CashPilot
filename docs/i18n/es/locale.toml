@@ -1,4 +1,4 @@
-# Site strings for the es docs build (.github/scripts/docs-i18n.py).
+# Site strings for the es docs build (.github/scripts/docs-i18n.ts).
 
 [notices]
 # On an English page shown in this locale because it has no translation yet.
@@ -20,7 +20,7 @@ stale = "La versión en inglés de esta página es más reciente. [Lee la versi�
 "On-chain payout balances" = "Saldos de pago on-chain"
 "Income export for taxes" = "Exportación de ingresos para impuestos"
 "FAQ" = "Preguntas frecuentes"
-"How CashPilotClub compares" = "Cómo se compara CashPilotClub"
+"How CashPilot Club compares" = "Cómo se compara CashPilot Club"
 "Moving from another tool" = "Migrar desde otra herramienta"
 "Service guides" = "Guías de servicios"
 "Overview" = "Resumen"
@@ -51,7 +51,7 @@ stale = "La versión en inglés de esta página es más reciente. [Lee la versi�
 "Backing up node identities" = "Copia de seguridad de las identidades de los nodos"
 "Prometheus metrics" = "Métricas de Prometheus"
 "Upgrading" = "Actualizar"
-"Removing CashPilotClub completely" = "Eliminar CashPilotClub por completo"
+"Removing CashPilot Club completely" = "Eliminar CashPilot Club por completo"
 "Reference" = "Referencia"
 "Provider ratings" = "Calificaciones de los proveedores"
 "Discontinued services" = "Servicios descontinuados"

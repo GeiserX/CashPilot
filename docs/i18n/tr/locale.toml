@@ -1,4 +1,4 @@
-# Site strings for the tr docs build (.github/scripts/docs-i18n.py).
+# Site strings for the tr docs build (.github/scripts/docs-i18n.ts).
 
 [notices]
 # On an English page shown in this locale because it has no translation yet.
@@ -20,7 +20,7 @@ stale = "Bu sayfanın İngilizce sürümü daha yeni. [İngilizce sürümü okuy
 "On-chain payout balances" = "Zincir üstü ödeme bakiyeleri"
 "Income export for taxes" = "Vergi için gelir dışa aktarımı"
 "FAQ" = "SSS"
-"How CashPilotClub compares" = "CashPilotClub'un karşılaştırması"
+"How CashPilot Club compares" = "CashPilot Club'un karşılaştırması"
 "Moving from another tool" = "Başka bir araçtan geçiş"
 "Service guides" = "Hizmet rehberleri"
 "Overview" = "Genel bakış"
@@ -51,7 +51,7 @@ stale = "Bu sayfanın İngilizce sürümü daha yeni. [İngilizce sürümü okuy
 "Backing up node identities" = "Düğüm kimliklerini yedekleme"
 "Prometheus metrics" = "Prometheus metrikleri"
 "Upgrading" = "Yükseltme"
-"Removing CashPilotClub completely" = "CashPilotClub'u tamamen kaldırma"
+"Removing CashPilot Club completely" = "CashPilot Club'u tamamen kaldırma"
 "Reference" = "Başvuru"
 "Provider ratings" = "Sağlayıcı derecelendirmeleri"
 "Discontinued services" = "Sonlandırılmış hizmetler"

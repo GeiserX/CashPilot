@@ -1,4 +1,4 @@
-# Site strings for the id docs build (.github/scripts/docs-i18n.py).
+# Site strings for the id docs build (.github/scripts/docs-i18n.ts).
 
 [notices]
 # On an English page shown in this locale because it has no translation yet.
@@ -20,7 +20,7 @@ stale = "Versi bahasa Inggris halaman ini lebih baru. [Baca versi bahasa Inggris
 "On-chain payout balances" = "Saldo pembayaran on-chain"
 "Income export for taxes" = "Ekspor penghasilan untuk pajak"
 "FAQ" = "Tanya jawab"
-"How CashPilotClub compares" = "Perbandingan CashPilotClub"
+"How CashPilot Club compares" = "Perbandingan CashPilot Club"
 "Moving from another tool" = "Pindah dari alat lain"
 "Service guides" = "Panduan layanan"
 "Overview" = "Ikhtisar"
@@ -51,7 +51,7 @@ stale = "Versi bahasa Inggris halaman ini lebih baru. [Baca versi bahasa Inggris
 "Backing up node identities" = "Mencadangkan identitas node"
 "Prometheus metrics" = "Metrik Prometheus"
 "Upgrading" = "Memperbarui versi"
-"Removing CashPilotClub completely" = "Menghapus CashPilotClub sepenuhnya"
+"Removing CashPilot Club completely" = "Menghapus CashPilot Club sepenuhnya"
 "Reference" = "Referensi"
 "Provider ratings" = "Peringkat penyedia"
 "Discontinued services" = "Layanan yang dihentikan"

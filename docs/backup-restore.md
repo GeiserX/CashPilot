@@ -844,9 +844,11 @@ credentials, which is a real choice you are allowed to make.
 **It will not start if the key cannot be persisted.** A read-only or
 unwritable `/data` means every credential entered during that run becomes
 undecryptable the moment the container restarts. Failing at startup is kinder
-than failing silently, hours later. If you really want a throwaway instance, set
-`CASHPILOT_ALLOW_EPHEMERAL_KEY=true` and it starts with a key that dies with the
-process.
+than failing silently, hours later. For a throwaway instance, mount an empty
+writable folder or volume at `/data` and delete it afterwards.
+`CASHPILOT_ALLOW_EPHEMERAL_KEY=true` is no replacement for that: without a
+writable database, or before the first account exists, the server does not start
+with it either.
 
 **A failed decrypt is logged as an ERROR, not a warning.** This is unattended
 software. The downstream symptom is a provider authentication failure that
