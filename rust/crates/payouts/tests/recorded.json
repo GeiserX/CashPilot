@@ -1,0 +1,944 @@
+[
+  [
+    {
+      "cashout": {
+        "min_amount": 20.0,
+        "currency": "USD"
+      },
+      "currency": "USD",
+      "previous": 25.0,
+      "balance": 0.0,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ],
+      "reported": 30.0
+    },
+    {
+      "eligibility": [
+        false,
+        20.0
+      ],
+      "rate": 1.0,
+      "state": "projected",
+      "days": 20.0,
+      "remaining": 20.0,
+      "rate_per_day": 1.0,
+      "summary": [
+        "payouts.days_to_minimum",
+        {
+          "days": 20,
+          "threshold": "20",
+          "rate": "1.0000"
+        }
+      ],
+      "change": -25.0,
+      "drop": null,
+      "amount": "0.00",
+      "lifetime": 0.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 20.0,
+        "currency": "USD"
+      },
+      "currency": "USD",
+      "previous": 25.0,
+      "balance": 10.0,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        20.0
+      ],
+      "rate": 1.0,
+      "state": "projected",
+      "days": 10.0,
+      "remaining": 10.0,
+      "rate_per_day": 1.0,
+      "summary": [
+        "payouts.days_to_minimum",
+        {
+          "days": 10,
+          "threshold": "20",
+          "rate": "1.0000"
+        }
+      ],
+      "change": -15.0,
+      "drop": null,
+      "amount": "10.00",
+      "lifetime": 10.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 20.0,
+        "currency": "USD"
+      },
+      "currency": "USD",
+      "previous": 25.0,
+      "balance": 20.0,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        true,
+        20.0
+      ],
+      "rate": 1.0,
+      "state": "reached",
+      "days": 0.0,
+      "remaining": 0.0,
+      "rate_per_day": null,
+      "summary": [
+        "payouts.you_have_reached_minimum_can",
+        {
+          "threshold": "20"
+        }
+      ],
+      "change": -5.0,
+      "drop": null,
+      "amount": "20.00",
+      "lifetime": 20.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 20.0,
+        "currency": "USD"
+      },
+      "currency": "USD",
+      "previous": 25.0,
+      "balance": 1.0,
+      "history": []
+    },
+    {
+      "eligibility": [
+        false,
+        20.0
+      ],
+      "rate": null,
+      "state": "not_enough_data",
+      "days": null,
+      "remaining": 19.0,
+      "rate_per_day": null,
+      "summary": [
+        "payouts.go_there_not_enough_history",
+        {
+          "remaining": "19.00"
+        }
+      ],
+      "change": -24.0,
+      "drop": [
+        24.0,
+        false,
+        {
+          "amount": "24.00",
+          "threshold": "20.00"
+        }
+      ],
+      "amount": "1.00",
+      "lifetime": 1.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 20.0,
+        "currency": "USD"
+      },
+      "currency": "USD",
+      "previous": 0.0,
+      "balance": 1.0,
+      "history": [
+        [
+          null,
+          1,
+          null
+        ],
+        [
+          null,
+          1,
+          null
+        ],
+        [
+          null,
+          1,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        20.0
+      ],
+      "rate": 0.0,
+      "state": "not_earning",
+      "days": null,
+      "remaining": 19.0,
+      "rate_per_day": null,
+      "summary": [
+        "payouts.go_but_has_earned_nothing",
+        {
+          "remaining": "19.00"
+        }
+      ],
+      "change": 1.0,
+      "drop": null,
+      "amount": "1.00",
+      "lifetime": 1.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 20.0,
+        "currency": "USD"
+      },
+      "currency": "USD",
+      "previous": 2.0,
+      "balance": 1.0,
+      "history": [
+        [
+          1,
+          0,
+          null
+        ],
+        [
+          2,
+          0.01,
+          null
+        ],
+        [
+          3,
+          0.02,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        20.0
+      ],
+      "rate": 0.01,
+      "state": "too_far",
+      "days": null,
+      "remaining": 19.0,
+      "rate_per_day": 0.01,
+      "summary": [
+        "payouts.day_would_take_over_year",
+        {
+          "rate": "0.0100",
+          "threshold": "20"
+        }
+      ],
+      "change": -1.0,
+      "drop": null,
+      "amount": "1.00",
+      "lifetime": 1.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 20.0,
+        "currency": "USD"
+      },
+      "currency": "USD",
+      "previous": 25.0,
+      "balance": 1.0,
+      "history": [
+        [
+          1,
+          10,
+          12
+        ],
+        [
+          3,
+          null,
+          null
+        ],
+        [
+          4,
+          0,
+          14
+        ],
+        [
+          11,
+          1,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        20.0
+      ],
+      "rate": 0.3,
+      "state": "projected",
+      "days": 63.3,
+      "remaining": 19.0,
+      "rate_per_day": 0.3,
+      "summary": [
+        "payouts.days_to_minimum",
+        {
+          "days": 63,
+          "threshold": "20",
+          "rate": "0.3000"
+        }
+      ],
+      "change": -24.0,
+      "drop": [
+        24.0,
+        false,
+        {
+          "amount": "24.00",
+          "threshold": "20.00"
+        }
+      ],
+      "amount": "1.00",
+      "lifetime": 1.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 20.0,
+        "currency": "USD"
+      },
+      "currency": "EUR",
+      "previous": 20.0,
+      "balance": 12.3456,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        16.0
+      ],
+      "rate": 1.0,
+      "state": "projected",
+      "days": 3.7,
+      "remaining": 3.6544,
+      "rate_per_day": 1.0,
+      "summary": [
+        "payouts.days_to_minimum",
+        {
+          "days": 4,
+          "threshold": "16",
+          "rate": "1.0000"
+        }
+      ],
+      "change": -7.6544,
+      "drop": null,
+      "amount": "12.35",
+      "lifetime": 12.34572345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": null,
+        "currency": "STORJ"
+      },
+      "currency": "USD",
+      "previous": 25.0,
+      "balance": 0.5,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        null,
+        null
+      ],
+      "rate": 1.0,
+      "state": "no_threshold",
+      "days": null,
+      "remaining": null,
+      "rate_per_day": null,
+      "summary": [
+        "payouts.service_does_not_publish_minimum",
+        {}
+      ],
+      "change": -24.5,
+      "drop": null,
+      "amount": "0.50",
+      "lifetime": 0.50012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 0.0,
+        "currency": "STORJ"
+      },
+      "currency": "USD",
+      "previous": 25.0,
+      "balance": 0.5,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        true,
+        0.0
+      ],
+      "rate": 1.0,
+      "state": "no_minimum_required",
+      "days": 0.0,
+      "remaining": 0.0,
+      "rate_per_day": null,
+      "summary": [
+        "payouts.service_has_no_minimum_whatever",
+        {}
+      ],
+      "change": -24.5,
+      "drop": null,
+      "amount": "0.50",
+      "lifetime": 0.50012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 4.0,
+        "currency": "STORJ"
+      },
+      "currency": "USD",
+      "previous": 25.0,
+      "balance": 0.5,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        1.0
+      ],
+      "rate": 1.0,
+      "state": "projected",
+      "days": 0.5,
+      "remaining": 0.5,
+      "rate_per_day": 1.0,
+      "summary": [
+        "payouts.days_to_minimum",
+        {
+          "days": 0,
+          "threshold": "1",
+          "rate": "1.0000"
+        }
+      ],
+      "change": -24.5,
+      "drop": [
+        24.5,
+        false,
+        {
+          "amount": "24.50",
+          "threshold": "4.00"
+        }
+      ],
+      "amount": "0.50",
+      "lifetime": 0.50012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 4.0,
+        "currency": "UNKNOWN"
+      },
+      "currency": "USD",
+      "previous": 15.0,
+      "balance": 2.0,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        null,
+        null
+      ],
+      "rate": 1.0,
+      "state": "no_threshold",
+      "days": null,
+      "remaining": null,
+      "rate_per_day": null,
+      "summary": [
+        "payouts.service_does_not_publish_minimum",
+        {}
+      ],
+      "change": -13.0,
+      "drop": [
+        13.0,
+        false,
+        {
+          "amount": "13.00",
+          "threshold": "4.00"
+        }
+      ],
+      "amount": "2.00",
+      "lifetime": 2.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 0.01
+      },
+      "currency": "XMR",
+      "previous": 0.011,
+      "balance": 0.001,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        0.01
+      ],
+      "rate": 1.0,
+      "state": "projected",
+      "days": 0.0,
+      "remaining": 0.009,
+      "rate_per_day": 1.0,
+      "summary": [
+        "payouts.days_to_minimum",
+        {
+          "days": 0,
+          "threshold": "0.01",
+          "rate": "1.00"
+        }
+      ],
+      "change": -0.01,
+      "drop": [
+        0.01,
+        false,
+        {
+          "amount": "0.01",
+          "threshold": "0.01"
+        }
+      ],
+      "amount": "0.001",
+      "lifetime": 0.00112345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 0.01
+      },
+      "currency": "XMR",
+      "previous": 0.010999999999,
+      "balance": 0.001,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        0.01
+      ],
+      "rate": 1.0,
+      "state": "projected",
+      "days": 0.0,
+      "remaining": 0.009,
+      "rate_per_day": 1.0,
+      "summary": [
+        "payouts.days_to_minimum",
+        {
+          "days": 0,
+          "threshold": "0.01",
+          "rate": "1.00"
+        }
+      ],
+      "change": -0.009999999999,
+      "drop": null,
+      "amount": "0.001",
+      "lifetime": 0.00112345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 0.01048576
+      },
+      "currency": "BTC",
+      "previous": 0.01619128,
+      "balance": 0.0002,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        0.01048576
+      ],
+      "rate": 1.0,
+      "state": "projected",
+      "days": 0.0,
+      "remaining": 0.01028576,
+      "rate_per_day": 1.0,
+      "summary": [
+        "payouts.days_to_minimum",
+        {
+          "days": 0,
+          "threshold": "0.01048576",
+          "rate": "1.00"
+        }
+      ],
+      "change": -0.01599128,
+      "drop": [
+        0.01599128,
+        false,
+        {
+          "amount": "0.01599128",
+          "threshold": "0.01048576"
+        }
+      ],
+      "amount": "0.0002",
+      "lifetime": 0.00032345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 0.05,
+        "min_exclusive": true
+      },
+      "currency": "USD",
+      "previous": 0.1,
+      "balance": 0.05,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        false,
+        0.05
+      ],
+      "rate": 1.0,
+      "state": "not_enough_data",
+      "days": null,
+      "remaining": null,
+      "rate_per_day": null,
+      "summary": [
+        "payouts.balance_must_exceed",
+        {
+          "threshold": "0.05"
+        }
+      ],
+      "change": -0.05,
+      "drop": [
+        0.05,
+        false,
+        {
+          "amount": "0.05",
+          "threshold": "0.05"
+        }
+      ],
+      "amount": "0.05",
+      "lifetime": 0.05012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 4.0,
+        "min_after_first": 2.0
+      },
+      "currency": "USD",
+      "previous": 5.0,
+      "balance": 3.0,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ]
+    },
+    {
+      "eligibility": [
+        null,
+        4.0
+      ],
+      "rate": 1.0,
+      "state": "not_enough_data",
+      "days": null,
+      "remaining": null,
+      "rate_per_day": null,
+      "summary": [
+        "app.claim.cannot_tell",
+        {}
+      ],
+      "change": -2.0,
+      "drop": [
+        2.0,
+        false,
+        {
+          "amount": "2.00",
+          "threshold": "2.00"
+        }
+      ],
+      "amount": "3.00",
+      "lifetime": 3.00012345
+    }
+  ],
+  [
+    {
+      "cashout": {
+        "min_amount": 4.0,
+        "min_after_first": 2.0
+      },
+      "currency": "USD",
+      "previous": 5.0,
+      "balance": 3.0,
+      "history": [
+        [
+          1,
+          0.0,
+          null
+        ],
+        [
+          2,
+          1.0,
+          null
+        ],
+        [
+          3,
+          2.0,
+          null
+        ]
+      ],
+      "after_first": true
+    },
+    {
+      "eligibility": [
+        true,
+        2.0
+      ],
+      "rate": 1.0,
+      "state": "reached",
+      "days": 0.0,
+      "remaining": 0.0,
+      "rate_per_day": null,
+      "summary": [
+        "payouts.you_have_reached_minimum_can",
+        {
+          "threshold": "2"
+        }
+      ],
+      "change": -2.0,
+      "drop": [
+        2.0,
+        false,
+        {
+          "amount": "2.00",
+          "threshold": "2.00"
+        }
+      ],
+      "amount": "3.00",
+      "lifetime": 3.00012345
+    }
+  ]
+]

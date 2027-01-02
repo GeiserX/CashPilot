@@ -22,6 +22,6 @@ compatibility checks. Use the Rust tests to check the current implementation.
 
 ## Cross-product checks
 
-- [Desktop collector replay](collectors-desktop/README.md) compares 28 provider responses against Go. Keep the four documented differences visible when changing a parser.
+- [Desktop collector replay](desktop/README.md) compares 28 provider responses with the recorded Go results. Keep the four documented differences visible when changing a parser.
 - [Server upgrades](storage/README.md) compare Rust migrations and restores with recorded databases. The old server readers ran when the fixtures were recorded.
-- [Desktop upgrades](upgrade-desktop/README.md) exercise the released Desktop reader before and after migration. Neither upgrade test runs an installer.
+- [Desktop upgrades](desktop/README.md) replay the released Desktop database through two migrations and a restore. Neither upgrade test runs an installer.

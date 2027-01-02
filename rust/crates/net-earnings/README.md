@@ -72,23 +72,10 @@ sums across workers and capped shares can differ in the last bits because
 Rust traverses sorted keys and Python uses insertion order and compensated
 summation.
 
-## Linux CI
+## Verification
 
-Run from the integrated Rust workspace with an updated lockfile, cached
-dependencies, Python 3.13 as `python3`, Ruff and a separate clean server
-checkout at `../../server` pinned to `c3c833f4`.
+Thirteen successful Tower responses cover known and missing rates, workers, power settings and device measurements.
+The offline fixture was recorded with the 4.0.7 functions at `93dda27bb` and
+checked against the earlier `c3c833f4` reference.
 
-```sh
-cargo fmt --check -p cashpilot-net-earnings
-ruff format --check --no-cache crates/net-earnings/tests/reference.py
-ruff check --no-cache crates/net-earnings/tests/reference.py
-cargo clippy --locked --offline -p cashpilot-net-earnings --all-targets -- -D warnings
-cargo test --locked --offline -p cashpilot-net-earnings
-CASHPILOT_SERVER_REFERENCE="$(realpath ../../server)" \
-  cargo test --locked --offline -p cashpilot-net-earnings --test hosted -- --ignored --exact compare_pinned_server
-```
-
-The ignored differential checks source hashes and compiles selected Python
-functions and constants without app startup. Synthetic inputs replace the
-ledger, inventory, catalog and rates. It compares each full successful Tower
-JSON response with the Python handler. Router tests cover access and errors.
+From the Rust workspace run `cargo test --locked -p cashpilot-net-earnings`.

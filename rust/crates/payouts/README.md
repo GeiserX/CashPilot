@@ -31,18 +31,10 @@ It has no storage, clock, exchange client or provider integration.
   no pooled daily rate supplies an estimate. Without recent history the
   server supplies neither a currency nor an individual maximum.
 
-## Hosted Linux checks
+## Verification
 
-From the Rust workspace with the integrated lockfile and dependencies available,
-run the following commands. The second check requires Python 3.10 or later.
+Eighteen input and output pairs cover payout eligibility, thresholds, drops, projections, summaries and lifetime earnings.
+The offline fixture was recorded with the 4.0.7 functions at `93dda27bb` and
+checked against the earlier `c3c833f4` reference.
 
-```sh
-cargo test --locked --offline -p cashpilot-payouts
-cargo test --locked --offline -p cashpilot-payouts --test python -- --ignored
-```
-
-The differential check uses the adjacent repository's `app/payouts.py`.
-Set `CASHPILOT_PAYOUTS_PY` to the absolute path of that file from `c3c833f4`
-when testing against a separate checkout. The isolated interpreter loads only
-that source file and standard library code. Synthetic quotes and translation
-keys replace application imports. All cases travel over pipes.
+From the Rust workspace run `cargo test --locked -p cashpilot-payouts`.

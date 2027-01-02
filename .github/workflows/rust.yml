@@ -200,7 +200,7 @@ jobs:
           3adf9de0769d172d2cb500bd55e98da7d284a43383f42274e797906268b82bac  tests/test_balance_snapshots.py
           CHECKSUMS
 
-      - name: Check out the pinned Python application
+      - name: Check out the pinned HTTP assets
         id: reference
         if: runner.os == 'Linux' && !cancelled()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -208,28 +208,24 @@ jobs:
           persist-credentials: false
           ref: c3c833f44ac80b9286c31cd9650ce6cd307e5ebf
           path: reference
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /services/
+            /app/i18n/*.json
+            /app/static/
 
-      - name: Compare currency conversions and dashboard valuations with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+      - name: Compare currency conversions and dashboard valuations with recorded results
+        if: runner.os == 'Linux' && !cancelled()
         run: |
-          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-pricing --test hosted -- --ignored
+          cargo test --locked -p cashpilot-pricing --test hosted
 
-      - name: Compare health scores and flatlines with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+      - name: Compare recorded health scores, flatlines and net earnings
+        if: runner.os == 'Linux' && !cancelled()
         shell: bash
         run: |
-          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-reading-health --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/reading-health.txt"
-
-      - name: Compare net earnings and power estimates with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-net-earnings --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/net-earnings.txt"
-
-      - name: Compare payout thresholds and projections with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        run: |
-          CASHPILOT_PAYOUTS_PY="$(realpath ../reference/app/payouts.py)" cargo test --locked -p cashpilot-payouts --test python -- --ignored
+          # The health and earnings responses were recorded at 4.0.7.
+          cargo test --locked -p cashpilot-reading-health --test hosted -- --nocapture | tee "$RUNNER_TEMP/http-results/reading-health.txt"
+          cargo test --locked -p cashpilot-net-earnings --test hosted -- --nocapture | tee "$RUNNER_TEMP/http-results/net-earnings.txt"
 
       - name: Compare server upgrades and Python reopen
         # Use the recorded reopen results from 3.7.0, v21 and v22.
@@ -244,12 +240,6 @@ jobs:
         if: runner.os == 'Linux'
         with:
           node-version: "26"
-
-      - name: Prepare the Python reference for metrics
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        run: |
-          python -m pip install --require-hashes -r ../.github/requirements-uv.txt
-          uv sync --frozen --project ../reference --python 3.13 --no-install-project
 
       - name: Compare recorded health responses with both binaries
         if: runner.os == 'Linux' && !cancelled()
@@ -301,15 +291,11 @@ jobs:
           node --test compat/http/replay.test.mjs compat/coverage/report.test.mjs
           node compat/http/replay.mjs "$RUNNER_TEMP/http-results"
 
-      - name: Check Prometheus media type and payload against the reference encoder
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+      - name: Check Prometheus media type and response bytes
+        if: runner.os == 'Linux' && !cancelled()
         shell: bash
         run: |
-          # The metrics golden follows this tree's own app/metrics.py; the script
-          # pins its hash, so a 3.x change there fails here until the golden is regenerated.
-          export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE"
-          export PYTHON="$GITHUB_WORKSPACE/reference/.venv/bin/python"
-          cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/metrics-api.txt"
+          cargo test --locked -p cashpilot-metrics-api --test hosted -- --nocapture | tee "$RUNNER_TEMP/http-results/metrics-api.txt"
 
       - name: Check all fixture groups on one application
         run: cargo test --locked -p cashpilot-server-application --all-features
@@ -335,7 +321,9 @@ jobs:
         if: runner.os == 'Linux' && !cancelled() && steps.mapping_verified.outcome == 'success'
         id: history_env
         working-directory: history-reference
-        run: uv sync --frozen --extra dev --python 3.13 --no-install-project
+        run: |
+          python -m pip install --require-hashes -r ../.github/requirements-uv.txt
+          uv sync --frozen --extra dev --python 3.13 --no-install-project
 
       - name: Run merged account and balance regressions against the reference
         if: runner.os == 'Linux' && !cancelled() && steps.history_env.outcome == 'success'
@@ -418,88 +406,30 @@ jobs:
           workspaces: rust -> target
           shared-key: upgrades-linux
 
-      - name: Check out Desktop v2.3.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: GeiserX/CashPilot-Desktop
-          ref: 0d0c3c0205666faabbffbce9bb091fdaf1e8e680
-          path: CashPilot-Desktop
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        id: go
-        with:
-          go-version: "1.26.12"
-          cache: false
-
-      - name: Upgrade a Desktop v2.3.0 database twice and verify Go reopen and restore
-        if: steps.go.outcome == 'success' && !cancelled()
+      - name: Check the 28 recorded Desktop collector responses
+        shell: bash
         run: |
-          (cd ../CashPilot-Desktop && GOWORK=off GOTOOLCHAIN=local go mod download)
+          cargo test --locked -p cashpilot-desktop-collector-replay --test recorded | tee "$RUNNER_TEMP/desktop-collectors.log"
+          grep -Fq 'test result: ok. 2 passed;' "$RUNNER_TEMP/desktop-collectors.log"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Check Desktop upgrades, account imports and reports
+        shell: bash
+        run: |
           cargo build --locked -p cashpilot-store-desktop --example compat_upgrade
-          python3 -IB compat/upgrade-desktop/run.py ../CashPilot-Desktop
+          cargo build --locked -p cashpilot-desktop-account-replay \
+            -p cashpilot-desktop-pools-replay -p cashpilot-desktop-periods-replay
+          CASHPILOT_REPLAY_BIN="$PWD/target/debug" cargo test --locked -p cashpilot-store-desktop --test recorded -- --include-ignored | tee "$RUNNER_TEMP/desktop.log"
+          grep -Fq 'test result: ok. 7 passed;' "$RUNNER_TEMP/desktop.log"
 
-      - name: Check out the Go collector reference
-        id: collector-reference
-        if: steps.go.outcome == 'success' && !cancelled()
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: GeiserX/CashPilot-Desktop
-          persist-credentials: false
-          ref: 26eaf87ae58ee6db7867257ef38bd1bbe07abf74
-          path: collector-reference
-
-      - name: Compare 28 offline Desktop collector responses with Rust
-        if: steps.collector-reference.outcome == 'success' && !cancelled()
-        run: |
-          (cd ../collector-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
-          cargo build --locked -p cashpilot-desktop-collector-replay
-          python3 -IB compat/collectors-desktop/run.py ../collector-reference --candidate target/debug/cashpilot-desktop-collector-replay
-
-      - name: Check out the Desktop account import reference
-        id: desktop-accounts
-        if: steps.go.outcome == 'success' && !cancelled()
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: GeiserX/CashPilot-Desktop
-          persist-credentials: false
-          ref: 968759f19db9b2c45f8f99561a05dea6d0df57ad
-          path: desktop-accounts-reference
-
-      - name: Compare Desktop import batches and durable checkpoints against Go
-        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
-        run: |
-          GOMODCACHE="$(go env GOMODCACHE)"
-          export GOMODCACHE
-          (cd ../desktop-accounts-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
-          cargo build --locked -p cashpilot-desktop-account-replay
-          python3 -IB compat/desktop-accounts/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-account-replay
-
-      - name: Compare pool holdings and income downloads with Desktop
-        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
-        run: |
-          GOMODCACHE="$(go env GOMODCACHE)"
-          export GOMODCACHE
-          cargo build --locked -p cashpilot-desktop-pools-replay
-          python3 -IB compat/desktop-pools/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-pools-replay
-
-      - name: Verify all 30 daily points and calendar changes against Desktop
-        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
-        run: |
-          GOMODCACHE="$(go env GOMODCACHE)"
-          export GOMODCACHE
-          cargo build --locked -p cashpilot-desktop-periods-replay
-          python3 -IB compat/desktop-periods/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-periods-replay
-
-      - name: Compare disposable headless startup, signals and shutdown with Desktop
-        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+      - name: Check disposable headless startup, signals and shutdown
         run: |
           cargo build --locked -p cashpilot-desktop --features headless
-          python3 -IB compat/desktop-lifecycle/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop
+          CASHPILOT_REPLAY_BIN="$PWD/target/debug" node --test compat/desktop/daemon.test.mjs
 
   images:
     needs: dedup

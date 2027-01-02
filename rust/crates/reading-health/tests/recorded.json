@@ -1,0 +1,190 @@
+{
+  "now": "2026-10-29T10:20:30Z",
+  "names": {
+    "alpha": "Alpha Service"
+  },
+  "quiet_days": {
+    "slow": 30
+  },
+  "scores": [
+    {
+      "days": 1,
+      "rows": [
+        {
+          "slug": "alpha",
+          "score": 69.2,
+          "restarts": 1,
+          "crashes": 1,
+          "stops": 1,
+          "uptime_checks": 2,
+          "total_checks": 3,
+          "uptime_pct": 66.7,
+          "name": "Alpha Service"
+        },
+        {
+          "slug": "beta",
+          "score": 100.0,
+          "restarts": 0,
+          "crashes": 0,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 0,
+          "uptime_pct": null,
+          "name": "beta"
+        },
+        {
+          "slug": "future",
+          "score": 40.0,
+          "restarts": 0,
+          "crashes": 0,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 1,
+          "uptime_pct": 0.0,
+          "name": "future"
+        }
+      ]
+    },
+    {
+      "days": 7,
+      "rows": [
+        {
+          "slug": "alpha",
+          "score": 69.2,
+          "restarts": 1,
+          "crashes": 1,
+          "stops": 1,
+          "uptime_checks": 2,
+          "total_checks": 3,
+          "uptime_pct": 66.7,
+          "name": "Alpha Service"
+        },
+        {
+          "slug": "beta",
+          "score": 100.0,
+          "restarts": 0,
+          "crashes": 0,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 0,
+          "uptime_pct": null,
+          "name": "beta"
+        },
+        {
+          "slug": "edge",
+          "score": 95.0,
+          "restarts": 1,
+          "crashes": 0,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 0,
+          "uptime_pct": null,
+          "name": "edge"
+        },
+        {
+          "slug": "future",
+          "score": 40.0,
+          "restarts": 0,
+          "crashes": 0,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 1,
+          "uptime_pct": 0.0,
+          "name": "future"
+        }
+      ]
+    },
+    {
+      "days": 90,
+      "rows": [
+        {
+          "slug": "alpha",
+          "score": 69.2,
+          "restarts": 1,
+          "crashes": 1,
+          "stops": 1,
+          "uptime_checks": 2,
+          "total_checks": 3,
+          "uptime_pct": 66.7,
+          "name": "Alpha Service"
+        },
+        {
+          "slug": "beta",
+          "score": 100.0,
+          "restarts": 0,
+          "crashes": 0,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 0,
+          "uptime_pct": null,
+          "name": "beta"
+        },
+        {
+          "slug": "edge",
+          "score": 95.0,
+          "restarts": 1,
+          "crashes": 0,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 0,
+          "uptime_pct": null,
+          "name": "edge"
+        },
+        {
+          "slug": "future",
+          "score": 40.0,
+          "restarts": 0,
+          "crashes": 0,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 1,
+          "uptime_pct": 0.0,
+          "name": "future"
+        },
+        {
+          "slug": "older",
+          "score": 80.0,
+          "restarts": 0,
+          "crashes": 1,
+          "stops": 0,
+          "uptime_checks": 0,
+          "total_checks": 0,
+          "uptime_pct": null,
+          "name": "older"
+        }
+      ]
+    }
+  ],
+  "flatlines": [
+    {
+      "platform": "daily",
+      "days_flat": 6,
+      "last_increase": "2026-10-23",
+      "since": "2026-10-23",
+      "usual_gap_days": 1,
+      "balance": 101.0,
+      "currency": "EUR",
+      "last_recorded": "2026-10-29"
+    },
+    {
+      "platform": "never",
+      "days_flat": 8,
+      "last_increase": null,
+      "since": "2026-10-21",
+      "usual_gap_days": null,
+      "balance": 0.0,
+      "currency": "USD",
+      "last_recorded": "2026-10-29"
+    },
+    {
+      "platform": "switch",
+      "days_flat": 19,
+      "last_increase": null,
+      "since": "2026-10-10",
+      "usual_gap_days": null,
+      "balance": 100.0,
+      "currency": "PTS",
+      "last_recorded": "2026-10-29"
+    }
+  ]
+}

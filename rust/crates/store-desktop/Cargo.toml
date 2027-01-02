@@ -17,4 +17,6 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 
 [dev-dependencies]
 cashpilot-store-desktop = { path = ".", features = ["test-hooks"] }
+flate2 = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 tempfile = "3"

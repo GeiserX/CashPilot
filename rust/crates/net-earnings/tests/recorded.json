@@ -1,0 +1,1617 @@
+[
+  {
+    "config": {
+      "power_price_per_kwh": "0.2",
+      "power_currency": "USD"
+    },
+    "earned": {},
+    "inventory": {
+      "workers": [],
+      "containers": []
+    },
+    "services": {},
+    "fiat": {},
+    "crypto": {},
+    "days": 30,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": 0.2,
+      "cost_known": true,
+      "cost_unknown_for": [],
+      "gross_unknown_for": [],
+      "services": [],
+      "total_gross": 0.0,
+      "total_cost": 0.0,
+      "total_net": 0.0,
+      "negative_services": [],
+      "window_days": 30,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "power_price_per_kwh": "0.2",
+      "power_currency": "USD",
+      "worker_home_watts": "100",
+      "worker_1_watts": "30",
+      "worker_1_unmetered": "true",
+      "worker_vps_unmetered": " YES "
+    },
+    "earned": {
+      "a": {
+        "usd": 3.0,
+        "measured": true
+      },
+      "b": {
+        "usd": 0.0,
+        "measured": true
+      },
+      "off": {
+        "usd": 2.0,
+        "measured": true
+      }
+    },
+    "inventory": {
+      "workers": [
+        {
+          "id": 1,
+          "client_id": "home",
+          "metered": null,
+          "host_tdp_watts": 35.0
+        },
+        {
+          "id": 2,
+          "client_id": "vps",
+          "metered": null,
+          "host_tdp_watts": null
+        },
+        {
+          "id": 3,
+          "client_id": "",
+          "metered": null,
+          "host_tdp_watts": 50.0
+        }
+      ],
+      "containers": [
+        {
+          "_worker_id": 1,
+          "slug": "a",
+          "cpu_percent": 100.0,
+          "service": "b",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "",
+          "cpu_percent": 100.0,
+          "service": "b",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "off",
+          "cpu_percent": 500.0,
+          "service": "",
+          "status": "stopped"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "a",
+          "cpu_percent": 200.0,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 3,
+          "slug": "a",
+          "cpu_percent": 0.0,
+          "service": "",
+          "status": "RUNNING"
+        }
+      ]
+    },
+    "services": {},
+    "fiat": {},
+    "crypto": {},
+    "days": 30,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": 0.2,
+      "cost_known": true,
+      "cost_unknown_for": [],
+      "gross_unknown_for": [],
+      "services": [
+        {
+          "gross": 3.0,
+          "cost": 10.08,
+          "net": -7.08,
+          "cost_quality": "estimated",
+          "negative": true,
+          "platform": "a",
+          "cost_attributable": true,
+          "watts": 70.0,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned",
+          "break_even_price_per_kwh": 0.0595
+        },
+        {
+          "gross": 0.0,
+          "cost": 7.2,
+          "net": -7.2,
+          "cost_quality": "estimated",
+          "negative": true,
+          "platform": "b",
+          "cost_attributable": true,
+          "watts": 50.0,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned",
+          "break_even_price_per_kwh": 0.0
+        },
+        {
+          "gross": 2.0,
+          "cost": 0.0,
+          "net": 2.0,
+          "cost_quality": "estimated",
+          "negative": false,
+          "platform": "off",
+          "cost_attributable": false,
+          "watts": 0.0,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 5.0,
+      "total_cost": 17.28,
+      "total_net": -12.28,
+      "negative_services": [
+        "a",
+        "b"
+      ],
+      "window_days": 30,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "power_price_per_kwh": "0.2",
+      "power_currency": "USD",
+      "power_device_pool_watts": "2",
+      "power_device_history_watts": "80",
+      "power_device_device_watts": "150",
+      "power_device_cpu_watts": "500"
+    },
+    "earned": {
+      "device": {
+        "usd": 0.0,
+        "measured": false
+      },
+      "history": {
+        "usd": 10.0,
+        "measured": true
+      },
+      "pool": {
+        "usd": 0.0,
+        "measured": true
+      }
+    },
+    "inventory": {
+      "workers": [],
+      "containers": [
+        {
+          "_worker_id": 1,
+          "slug": "device",
+          "cpu_percent": null,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "cpu",
+          "cpu_percent": null,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "other",
+          "cpu_percent": 100.0,
+          "service": "",
+          "status": "RUNNING"
+        }
+      ]
+    },
+    "services": {
+      "device": {
+        "miner": true,
+        "mining_category": false,
+        "gpu": true,
+        "accrued": false,
+        "external": false
+      },
+      "history": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": false
+      },
+      "pool": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": true
+      },
+      "cpu": {
+        "miner": true,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": false,
+        "external": false
+      }
+    },
+    "fiat": {},
+    "crypto": {},
+    "days": 7,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": 0.2,
+      "cost_known": true,
+      "cost_unknown_for": [
+        "history",
+        "cpu"
+      ],
+      "gross_unknown_for": [
+        "device",
+        "cpu"
+      ],
+      "services": [
+        {
+          "gross": null,
+          "cost": 5.04,
+          "net": null,
+          "cost_quality": "estimated",
+          "negative": false,
+          "platform": "device",
+          "cost_attributable": true,
+          "watts": 150.0,
+          "watts_source": "entered",
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 10.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "history",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "accrued"
+        },
+        {
+          "gross": 0.0,
+          "cost": 0.0672,
+          "net": -0.0672,
+          "cost_quality": "estimated",
+          "negative": true,
+          "platform": "pool",
+          "cost_attributable": true,
+          "watts": 2.0,
+          "watts_source": "entered",
+          "unmetered": false,
+          "gross_basis": "accrued",
+          "break_even_price_per_kwh": 0.0
+        },
+        {
+          "gross": null,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "cpu",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 10.0,
+      "total_cost": 5.1072,
+      "total_net": -0.0672,
+      "negative_services": [
+        "pool"
+      ],
+      "cost_unavailable_reason": "A running miner has no CPU reading, so its electricity cost is unknown.",
+      "window_days": 7,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {},
+    "earned": {},
+    "inventory": null,
+    "services": {},
+    "fiat": {},
+    "crypto": {},
+    "days": 0,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": null,
+      "cost_known": false,
+      "cost_unknown_for": [],
+      "gross_unknown_for": [],
+      "services": [],
+      "total_gross": 0.0,
+      "total_cost": null,
+      "total_net": null,
+      "negative_services": [],
+      "watts_unavailable": true,
+      "cost_unavailable_reason": "CashPilotClub could not reach its workers. Costs that need worker readings are unknown, not zero.",
+      "window_days": 1,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "power_currency": "USD",
+      "worker_home_watts": "100",
+      "worker_1_watts": "30",
+      "worker_1_unmetered": "true",
+      "worker_vps_unmetered": " YES "
+    },
+    "earned": {
+      "a": {
+        "usd": 3.0,
+        "measured": true
+      },
+      "b": {
+        "usd": 0.0,
+        "measured": true
+      },
+      "off": {
+        "usd": 2.0,
+        "measured": true
+      }
+    },
+    "inventory": {
+      "workers": [
+        {
+          "id": 1,
+          "client_id": "home",
+          "metered": null,
+          "host_tdp_watts": 35.0
+        },
+        {
+          "id": 2,
+          "client_id": "vps",
+          "metered": null,
+          "host_tdp_watts": null
+        },
+        {
+          "id": 3,
+          "client_id": "",
+          "metered": null,
+          "host_tdp_watts": 50.0
+        }
+      ],
+      "containers": [
+        {
+          "_worker_id": 1,
+          "slug": "a",
+          "cpu_percent": 100.0,
+          "service": "b",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "",
+          "cpu_percent": 100.0,
+          "service": "b",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "off",
+          "cpu_percent": 500.0,
+          "service": "",
+          "status": "stopped"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "a",
+          "cpu_percent": 200.0,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 3,
+          "slug": "a",
+          "cpu_percent": 0.0,
+          "service": "",
+          "status": "RUNNING"
+        }
+      ]
+    },
+    "services": {},
+    "fiat": {},
+    "crypto": {},
+    "days": 30,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": null,
+      "cost_known": false,
+      "cost_unknown_for": [
+        "a",
+        "b",
+        "off"
+      ],
+      "gross_unknown_for": [],
+      "services": [
+        {
+          "gross": 3.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "a",
+          "cost_attributable": true,
+          "watts": 70.0,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned",
+          "break_even_price_per_kwh": 0.0595
+        },
+        {
+          "gross": 0.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "b",
+          "cost_attributable": true,
+          "watts": 50.0,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned",
+          "break_even_price_per_kwh": 0.0
+        },
+        {
+          "gross": 2.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "off",
+          "cost_attributable": false,
+          "watts": 0.0,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 5.0,
+      "total_cost": null,
+      "total_net": null,
+      "negative_services": [],
+      "window_days": 30,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "worker_home_watts": "100",
+      "worker_1_watts": "30",
+      "worker_1_unmetered": "true",
+      "worker_vps_unmetered": " YES ",
+      "electricity_price_per_kwh": "0.21"
+    },
+    "earned": {
+      "a": {
+        "usd": 3.0,
+        "measured": true
+      },
+      "b": {
+        "usd": 0.0,
+        "measured": true
+      },
+      "off": {
+        "usd": 2.0,
+        "measured": true
+      }
+    },
+    "inventory": {
+      "workers": [
+        {
+          "id": 1,
+          "client_id": "home",
+          "metered": null,
+          "host_tdp_watts": 35.0
+        },
+        {
+          "id": 2,
+          "client_id": "vps",
+          "metered": null,
+          "host_tdp_watts": null
+        },
+        {
+          "id": 3,
+          "client_id": "",
+          "metered": null,
+          "host_tdp_watts": 50.0
+        }
+      ],
+      "containers": [
+        {
+          "_worker_id": 1,
+          "slug": "a",
+          "cpu_percent": 100.0,
+          "service": "b",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "",
+          "cpu_percent": 100.0,
+          "service": "b",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "off",
+          "cpu_percent": 500.0,
+          "service": "",
+          "status": "stopped"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "a",
+          "cpu_percent": 200.0,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 3,
+          "slug": "a",
+          "cpu_percent": 0.0,
+          "service": "",
+          "status": "RUNNING"
+        }
+      ]
+    },
+    "services": {},
+    "fiat": {
+      "EUR": 0.84
+    },
+    "crypto": {},
+    "days": -1,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": 0.25,
+      "cost_known": true,
+      "cost_unknown_for": [],
+      "gross_unknown_for": [],
+      "services": [
+        {
+          "gross": 3.0,
+          "cost": 0.42,
+          "net": 2.58,
+          "cost_quality": "estimated",
+          "negative": false,
+          "platform": "a",
+          "cost_attributable": true,
+          "watts": 70.0,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned",
+          "break_even_price_per_kwh": 1.7857
+        },
+        {
+          "gross": 0.0,
+          "cost": 0.3,
+          "net": -0.3,
+          "cost_quality": "estimated",
+          "negative": true,
+          "platform": "b",
+          "cost_attributable": true,
+          "watts": 50.0,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned",
+          "break_even_price_per_kwh": 0.0
+        },
+        {
+          "gross": 2.0,
+          "cost": 0.0,
+          "net": 2.0,
+          "cost_quality": "estimated",
+          "negative": false,
+          "platform": "off",
+          "cost_attributable": false,
+          "watts": 0.0,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 5.0,
+      "total_cost": 0.72,
+      "total_net": 4.28,
+      "negative_services": [
+        "b"
+      ],
+      "window_days": 1,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "worker_home_watts": "100",
+      "worker_1_watts": "30",
+      "worker_1_unmetered": "true",
+      "worker_vps_unmetered": " YES ",
+      "electricity_price_per_kwh": "0.21",
+      "power_price_per_kwh": "malformed"
+    },
+    "earned": {
+      "a": {
+        "usd": 3.0,
+        "measured": true
+      },
+      "b": {
+        "usd": 0.0,
+        "measured": true
+      },
+      "off": {
+        "usd": 2.0,
+        "measured": true
+      }
+    },
+    "inventory": {
+      "workers": [
+        {
+          "id": 1,
+          "client_id": "home",
+          "metered": null,
+          "host_tdp_watts": 35.0
+        },
+        {
+          "id": 2,
+          "client_id": "vps",
+          "metered": null,
+          "host_tdp_watts": null
+        },
+        {
+          "id": 3,
+          "client_id": "",
+          "metered": null,
+          "host_tdp_watts": 50.0
+        }
+      ],
+      "containers": [
+        {
+          "_worker_id": 1,
+          "slug": "a",
+          "cpu_percent": 100.0,
+          "service": "b",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "",
+          "cpu_percent": 100.0,
+          "service": "b",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "off",
+          "cpu_percent": 500.0,
+          "service": "",
+          "status": "stopped"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "a",
+          "cpu_percent": 200.0,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 3,
+          "slug": "a",
+          "cpu_percent": 0.0,
+          "service": "",
+          "status": "RUNNING"
+        }
+      ]
+    },
+    "services": {},
+    "fiat": {
+      "EUR": 0.84
+    },
+    "crypto": {},
+    "days": 7,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": null,
+      "cost_known": false,
+      "cost_unknown_for": [
+        "a",
+        "b",
+        "off"
+      ],
+      "gross_unknown_for": [],
+      "services": [
+        {
+          "gross": 3.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "a",
+          "cost_attributable": true,
+          "watts": 70.0,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned",
+          "break_even_price_per_kwh": 0.2551
+        },
+        {
+          "gross": 0.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "b",
+          "cost_attributable": true,
+          "watts": 50.0,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned",
+          "break_even_price_per_kwh": 0.0
+        },
+        {
+          "gross": 2.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "off",
+          "cost_attributable": false,
+          "watts": 0.0,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 5.0,
+      "total_cost": null,
+      "total_net": null,
+      "negative_services": [],
+      "window_days": 7,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "worker_home_watts": "100",
+      "worker_1_watts": "30",
+      "worker_1_unmetered": "true",
+      "worker_vps_unmetered": " YES ",
+      "electricity_price_per_kwh": "0.21"
+    },
+    "earned": {
+      "a": {
+        "usd": 3.0,
+        "measured": true
+      },
+      "b": {
+        "usd": 0.0,
+        "measured": true
+      },
+      "off": {
+        "usd": 2.0,
+        "measured": true
+      }
+    },
+    "inventory": null,
+    "services": {},
+    "fiat": {
+      "EUR": 0.84
+    },
+    "crypto": {},
+    "days": 7,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": null,
+      "cost_known": false,
+      "cost_unknown_for": [
+        "a",
+        "b",
+        "off"
+      ],
+      "gross_unknown_for": [],
+      "services": [
+        {
+          "gross": 3.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "a",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 0.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "b",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 2.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "off",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 5.0,
+      "total_cost": null,
+      "total_net": null,
+      "negative_services": [],
+      "watts_unavailable": true,
+      "cost_unavailable_reason": "CashPilotClub could not reach its workers. Costs that need worker readings are unknown, not zero.",
+      "window_days": 7,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "worker_home_watts": "100",
+      "worker_1_watts": "30",
+      "worker_1_unmetered": "true",
+      "worker_vps_unmetered": " YES ",
+      "electricity_price_per_kwh": "0.21"
+    },
+    "earned": {
+      "a": {
+        "usd": 3.0,
+        "measured": true
+      },
+      "b": {
+        "usd": 0.0,
+        "measured": true
+      },
+      "off": {
+        "usd": 2.0,
+        "measured": true
+      }
+    },
+    "inventory": null,
+    "services": {},
+    "fiat": {},
+    "crypto": {},
+    "days": 7,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": null,
+      "cost_known": false,
+      "cost_unknown_for": [
+        "a",
+        "b",
+        "off"
+      ],
+      "gross_unknown_for": [],
+      "services": [
+        {
+          "gross": 3.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "a",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 0.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "b",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 2.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "off",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 5.0,
+      "total_cost": null,
+      "total_net": null,
+      "negative_services": [],
+      "watts_unavailable": true,
+      "cost_unavailable_reason": "Your tariff is in EUR and earnings are recorded in USD. No EUR-to-USD rate is available right now, so a net figure would be two different currencies subtracted from each other.",
+      "fx_unavailable": true,
+      "tariff_currency": "EUR",
+      "window_days": 7,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "power_price_per_kwh": "0.2",
+      "power_currency": "USD",
+      "power_device_pool_watts": "2",
+      "power_device_history_watts": "80",
+      "power_device_device_watts": "150",
+      "power_device_cpu_watts": "500"
+    },
+    "earned": {
+      "device": {
+        "usd": 0.0,
+        "measured": false
+      },
+      "history": {
+        "usd": 10.0,
+        "measured": true
+      },
+      "pool": {
+        "usd": 0.0,
+        "measured": true
+      }
+    },
+    "inventory": {
+      "workers": [],
+      "containers": [
+        {
+          "_worker_id": 1,
+          "slug": "device",
+          "cpu_percent": null,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "cpu",
+          "cpu_percent": 60.0,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "other",
+          "cpu_percent": 100.0,
+          "service": "",
+          "status": "RUNNING"
+        }
+      ]
+    },
+    "services": {
+      "device": {
+        "miner": true,
+        "mining_category": false,
+        "gpu": true,
+        "accrued": false,
+        "external": false
+      },
+      "history": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": false
+      },
+      "pool": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": true
+      },
+      "cpu": {
+        "miner": true,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": false,
+        "external": false
+      }
+    },
+    "fiat": {},
+    "crypto": {},
+    "days": 31,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": 0.2,
+      "cost_known": true,
+      "cost_unknown_for": [
+        "history"
+      ],
+      "gross_unknown_for": [
+        "device",
+        "cpu"
+      ],
+      "services": [
+        {
+          "gross": null,
+          "cost": 22.32,
+          "net": null,
+          "cost_quality": "estimated",
+          "negative": false,
+          "platform": "device",
+          "cost_attributable": true,
+          "watts": 150.0,
+          "watts_source": "entered",
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 10.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "history",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "accrued"
+        },
+        {
+          "gross": 0.0,
+          "cost": 0.2976,
+          "net": -0.2976,
+          "cost_quality": "estimated",
+          "negative": true,
+          "platform": "pool",
+          "cost_attributable": true,
+          "watts": 2.0,
+          "watts_source": "entered",
+          "unmetered": false,
+          "gross_basis": "accrued",
+          "break_even_price_per_kwh": 0.0
+        },
+        {
+          "gross": null,
+          "cost": 5.4163,
+          "net": null,
+          "cost_quality": "estimated",
+          "negative": false,
+          "platform": "cpu",
+          "cost_attributable": true,
+          "watts": 36.4,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 10.0,
+      "total_cost": 28.0339,
+      "total_net": -0.2976,
+      "negative_services": [
+        "pool"
+      ],
+      "window_days": 31,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "power_price_per_kwh": "0.2",
+      "power_currency": "USD",
+      "power_device_pool_watts": "2",
+      "power_device_history_watts": "80",
+      "power_device_device_watts": "0.9",
+      "power_device_cpu_watts": "500"
+    },
+    "earned": {
+      "device": {
+        "usd": 0.0,
+        "measured": false
+      },
+      "history": {
+        "usd": 10.0,
+        "measured": true
+      },
+      "pool": {
+        "usd": 0.0,
+        "measured": true
+      }
+    },
+    "inventory": {
+      "workers": [],
+      "containers": [
+        {
+          "_worker_id": 1,
+          "slug": "device",
+          "cpu_percent": null,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "cpu",
+          "cpu_percent": 60.0,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "other",
+          "cpu_percent": 100.0,
+          "service": "",
+          "status": "RUNNING"
+        }
+      ]
+    },
+    "services": {
+      "device": {
+        "miner": true,
+        "mining_category": false,
+        "gpu": true,
+        "accrued": false,
+        "external": false
+      },
+      "history": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": false
+      },
+      "pool": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": true
+      },
+      "cpu": {
+        "miner": true,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": false,
+        "external": false
+      }
+    },
+    "fiat": {},
+    "crypto": {},
+    "days": 30,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": 0.2,
+      "cost_known": true,
+      "cost_unknown_for": [
+        "device",
+        "history"
+      ],
+      "gross_unknown_for": [
+        "device",
+        "cpu"
+      ],
+      "services": [
+        {
+          "gross": null,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "device",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 10.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "history",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "accrued"
+        },
+        {
+          "gross": 0.0,
+          "cost": 0.288,
+          "net": -0.288,
+          "cost_quality": "estimated",
+          "negative": true,
+          "platform": "pool",
+          "cost_attributable": true,
+          "watts": 2.0,
+          "watts_source": "entered",
+          "unmetered": false,
+          "gross_basis": "accrued",
+          "break_even_price_per_kwh": 0.0
+        },
+        {
+          "gross": null,
+          "cost": 5.2416,
+          "net": null,
+          "cost_quality": "estimated",
+          "negative": false,
+          "platform": "cpu",
+          "cost_attributable": true,
+          "watts": 36.4,
+          "watts_source": "cpu_share",
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 10.0,
+      "total_cost": 5.5296,
+      "total_net": -0.288,
+      "negative_services": [
+        "pool"
+      ],
+      "window_days": 30,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "power_price_per_kwh": "0.2",
+      "power_currency": "USD",
+      "power_device_pool_watts": "2",
+      "power_device_history_watts": "80",
+      "power_device_device_watts": "0.9",
+      "power_device_cpu_watts": "500"
+    },
+    "earned": {
+      "device": {
+        "usd": 0.0,
+        "measured": false
+      },
+      "history": {
+        "usd": 10.0,
+        "measured": true
+      },
+      "pool": {
+        "usd": 0.0,
+        "measured": true
+      }
+    },
+    "inventory": null,
+    "services": {
+      "device": {
+        "miner": true,
+        "mining_category": false,
+        "gpu": true,
+        "accrued": false,
+        "external": false
+      },
+      "history": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": false
+      },
+      "pool": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": true
+      },
+      "cpu": {
+        "miner": true,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": false,
+        "external": false
+      }
+    },
+    "fiat": {},
+    "crypto": {},
+    "days": 30,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": 0.2,
+      "cost_known": true,
+      "cost_unknown_for": [
+        "device",
+        "history"
+      ],
+      "gross_unknown_for": [
+        "device"
+      ],
+      "services": [
+        {
+          "gross": null,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "device",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 10.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "history",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "accrued"
+        },
+        {
+          "gross": 0.0,
+          "cost": 0.288,
+          "net": -0.288,
+          "cost_quality": "estimated",
+          "negative": true,
+          "platform": "pool",
+          "cost_attributable": true,
+          "watts": 2.0,
+          "watts_source": "entered",
+          "unmetered": false,
+          "gross_basis": "accrued",
+          "break_even_price_per_kwh": 0.0
+        }
+      ],
+      "total_gross": 10.0,
+      "total_cost": 0.288,
+      "total_net": -0.288,
+      "negative_services": [
+        "pool"
+      ],
+      "watts_unavailable": true,
+      "cost_unavailable_reason": "CashPilotClub could not reach its workers. Costs that need worker readings are unknown, not zero.",
+      "window_days": 30,
+      "host_tdp_watts": 65.0
+    }
+  },
+  {
+    "config": {
+      "power_price_per_kwh": "0.2",
+      "power_currency": "USD",
+      "power_device_pool_watts": "2",
+      "power_device_history_watts": "80",
+      "power_device_device_watts": "150",
+      "power_device_cpu_watts": "500",
+      "worker_vps_unmetered": "1"
+    },
+    "earned": {
+      "device": {
+        "usd": 0.0,
+        "measured": false
+      },
+      "history": {
+        "usd": 10.0,
+        "measured": true
+      },
+      "pool": {
+        "usd": 0.0,
+        "measured": true
+      }
+    },
+    "inventory": {
+      "workers": [
+        {
+          "id": 1,
+          "client_id": "home",
+          "metered": null,
+          "host_tdp_watts": 35.0
+        },
+        {
+          "id": 2,
+          "client_id": "vps",
+          "metered": null,
+          "host_tdp_watts": null
+        },
+        {
+          "id": 3,
+          "client_id": "",
+          "metered": null,
+          "host_tdp_watts": 50.0
+        }
+      ],
+      "containers": [
+        {
+          "_worker_id": 1,
+          "slug": "device",
+          "cpu_percent": null,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 1,
+          "slug": "cpu",
+          "cpu_percent": null,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "other",
+          "cpu_percent": 100.0,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "cpu",
+          "cpu_percent": null,
+          "service": "",
+          "status": "RUNNING"
+        },
+        {
+          "_worker_id": 2,
+          "slug": "device",
+          "cpu_percent": null,
+          "service": "",
+          "status": "RUNNING"
+        }
+      ]
+    },
+    "services": {
+      "device": {
+        "miner": true,
+        "mining_category": false,
+        "gpu": true,
+        "accrued": false,
+        "external": false
+      },
+      "history": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": false
+      },
+      "pool": {
+        "miner": false,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": true,
+        "external": true
+      },
+      "cpu": {
+        "miner": true,
+        "mining_category": true,
+        "gpu": false,
+        "accrued": false,
+        "external": false
+      }
+    },
+    "fiat": {},
+    "crypto": {},
+    "days": 30,
+    "expected": {
+      "currency": "USD",
+      "price_per_kwh": 0.2,
+      "cost_known": true,
+      "cost_unknown_for": [
+        "device",
+        "history",
+        "cpu"
+      ],
+      "gross_unknown_for": [
+        "device",
+        "cpu"
+      ],
+      "services": [
+        {
+          "gross": null,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "device",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        },
+        {
+          "gross": 10.0,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "history",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "accrued"
+        },
+        {
+          "gross": 0.0,
+          "cost": 0.288,
+          "net": -0.288,
+          "cost_quality": "estimated",
+          "negative": true,
+          "platform": "pool",
+          "cost_attributable": true,
+          "watts": 2.0,
+          "watts_source": "entered",
+          "unmetered": false,
+          "gross_basis": "accrued",
+          "break_even_price_per_kwh": 0.0
+        },
+        {
+          "gross": null,
+          "cost": null,
+          "net": null,
+          "cost_quality": "unknown",
+          "negative": false,
+          "platform": "cpu",
+          "cost_attributable": false,
+          "watts": null,
+          "watts_source": null,
+          "unmetered": false,
+          "gross_basis": "earned"
+        }
+      ],
+      "total_gross": 10.0,
+      "total_cost": 0.288,
+      "total_net": -0.288,
+      "negative_services": [
+        "pool"
+      ],
+      "cost_unavailable_reason": "A running miner has no CPU reading, so its electricity cost is unknown.",
+      "window_days": 30,
+      "host_tdp_watts": 65.0
+    }
+  }
+]

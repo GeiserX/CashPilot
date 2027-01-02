@@ -1,7 +1,5 @@
-//! Hosted differential, using the same request and database fixtures as routes.rs.
+//! Recorded on synthetic inputs with CashPilot 4.0.7 at 93dda27bb.
 mod support;
-
-use std::process::{Command, Stdio};
 
 use axum::http::StatusCode;
 use cashpilot_reading_health::Caller;
@@ -10,7 +8,6 @@ use serde_json::json;
 use support::{FLATLINES, NOW, SCORES, context, fixture, get};
 
 #[tokio::test]
-#[ignore = "requires Python 3.13 and CASHPILOT_SERVER_REFERENCE at c3c833f4"]
 async fn compare_pinned_server() {
     let app = fixture();
     let mut scores = Vec::new();
@@ -26,21 +23,23 @@ async fn compare_pinned_server() {
         "now": NOW, "names": catalog.names, "quiet_days": catalog.quiet_days,
         "scores": scores, "flatlines": flatlines,
     });
-    let mut child = Command::new("python3")
-        .args(["-IB", "tests/server_reference.py"])
-        .arg(std::env::var_os("CASHPILOT_SERVER_REFERENCE").expect("reference checkout"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    serde_json::to_writer(child.stdin.take().unwrap(), &input).unwrap();
-    let result = child.wait_with_output().unwrap();
-    assert!(result.status.success());
-    let (matched_scores, matched_flatlines): (usize, usize) =
-        serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(matched_scores, total_scores);
-    assert!(matched_scores > 0);
-    assert_eq!(matched_flatlines, 1);
-    println!("\nserver GET {SCORES} success=1 full=1 cases={matched_scores}/{total_scores}");
-    println!("server GET {FLATLINES} success=1 full=1 cases={matched_flatlines}/1");
+    check_recording(&input);
+    println!("\nserver GET {SCORES} success=1 full=1 cases={total_scores}/{total_scores}");
+    println!("server GET {FLATLINES} success=1 full=1 cases=1/1");
+}
+
+fn recorded() -> serde_json::Value {
+    serde_json::from_str(include_str!("recorded.json")).unwrap()
+}
+
+fn check_recording(actual: &serde_json::Value) {
+    assert_eq!(actual, &recorded(), "4.0.7 response changed");
+}
+
+#[test]
+#[should_panic(expected = "4.0.7 response changed")]
+fn rejects_changed_response() {
+    let mut actual = recorded();
+    actual["scores"][0]["rows"][0]["score"] = json!(-1.0);
+    check_recording(&actual);
 }

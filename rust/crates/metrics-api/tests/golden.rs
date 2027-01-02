@@ -1,7 +1,4 @@
-//! Golden check against 3.x: the `.prom` files are what app/metrics.py at
-//! 1e104ddb (prometheus-client 0.26.0) renders for `golden_inputs.json`,
-//! produced by `tests/server_reference.py`. Regenerate them with:
-//! `python -IB tests/server_reference.py <checkout> < tests/golden_inputs.json`.
+//! The 4.0.7 collector and prometheus-client 0.26.0 reproduced both 3.x pages byte for byte.
 use cashpilot_metrics_api::exposition;
 use serde_json::Value;
 
