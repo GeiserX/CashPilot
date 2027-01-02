@@ -5,10 +5,12 @@
 //! this machine. Each of them asks here for itself. Any doubt means no.
 #![forbid(unsafe_code)]
 
+use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::time::Duration;
 
+use socket2::{Domain, Socket, Type};
 use tokio::net::UdpSocket;
 use tokio::time::timeout;
 
@@ -28,7 +30,7 @@ pub async fn is_container_on_our_network(peer: IpAddr) -> bool {
     };
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
     asks_only(&read("/etc/resolv.conf"), DOCKER_DNS.ip())
-        && on_a_bridge(peer, &read("/proc/net/route"), is_plain_interface)
+        && on_a_bridge(peer, &read("/proc/net/route"), is_bridge_link)
         && docker_names(DOCKER_DNS, peer).await
 }
 
@@ -42,7 +44,7 @@ fn asks_only(resolv_conf: &str, resolver: IpAddr) -> bool {
 }
 
 /// `routes` is `/proc/net/route`. The address must be directly reachable, and not a gateway.
-fn on_a_bridge(peer: Ipv4Addr, routes: &str, plain_interface: impl Fn(&str) -> bool) -> bool {
+fn on_a_bridge(peer: Ipv4Addr, routes: &str, bridge_link: impl Fn(&str) -> bool) -> bool {
     let peer = u32::from(peer);
     let mut direct = false;
     for line in routes.lines().skip(1) {
@@ -64,16 +66,79 @@ fn on_a_bridge(peer: Ipv4Addr, routes: &str, plain_interface: impl Fn(&str) -> b
             && peer & mask == network
             && peer != network
             && peer != network | !mask
-            && plain_interface(fields[0]);
+            && bridge_link(fields[0]);
     }
     direct
 }
 
-/// A macvlan or an ipvlan puts the container on the LAN itself, and names its kind here. The
-/// end of a bridge link names none.
-fn is_plain_interface(name: &str) -> bool {
-    std::fs::read_to_string(Path::new("/sys/class/net").join(name).join("uevent"))
-        .is_ok_and(|uevent| !uevent.contains("DEVTYPE="))
+/// A container is on a bridge through one end of a `veth` pair. A macvlan or an ipvlan puts it on
+/// the LAN itself. Only the kernel can tell: `/sys` shows the first two alike.
+fn is_bridge_link(name: &str) -> bool {
+    let index = std::fs::read_to_string(Path::new("/sys/class/net").join(name).join("ifindex"));
+    index
+        .ok()
+        .and_then(|index| ask_kernel(index.trim().parse().ok()?))
+        .and_then(|link| link_kind(&link))
+        .is_some_and(|kind| kind == "veth")
+}
+
+const RTM_NEWLINK: u16 = 16;
+const RTM_GETLINK: u16 = 18;
+const IFLA_LINKINFO: u16 = 18;
+const IFLA_INFO_KIND: u16 = 1;
+/// A netlink header and the fixed part of a link message.
+const LINK_START: usize = 16 + 16;
+
+/// The kernel's answer about one network interface, over netlink. It needs no rights.
+fn ask_kernel(index: i32) -> Option<Vec<u8>> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let mut question = Vec::with_capacity(LINK_START);
+    question.extend((LINK_START as u32).to_ne_bytes());
+    question.extend(RTM_GETLINK.to_ne_bytes());
+    // NLM_F_REQUEST, then the number of this question and no sender.
+    question.extend(1u16.to_ne_bytes());
+    question.extend([0; 8]);
+    // Any family and type, this interface, no flags to change.
+    question.extend([0; 4]);
+    question.extend(index.to_ne_bytes());
+    question.extend([0; 8]);
+
+    // AF_NETLINK and SOCK_RAW, with protocol 0: NETLINK_ROUTE.
+    let mut kernel = Socket::new(Domain::from(16), Type::from(3), None).ok()?;
+    kernel.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    kernel.write_all(&question).ok()?;
+    let mut answer = vec![0; 1 << 16];
+    let len = kernel.read(&mut answer).ok()?;
+    answer.truncate(len);
+    Some(answer)
+}
+
+/// What kind of link the kernel's answer describes. `None` for an error and for a real card.
+fn link_kind(answer: &[u8]) -> Option<String> {
+    let kind: [u8; 2] = answer.get(4..6)?.try_into().ok()?;
+    if u16::from_ne_bytes(kind) != RTM_NEWLINK {
+        return None;
+    }
+    let info = attribute(answer.get(LINK_START..)?, IFLA_LINKINFO)?;
+    let kind = attribute(info, IFLA_INFO_KIND)?;
+    let kind = kind.strip_suffix(&[0]).unwrap_or(kind);
+    Some(std::str::from_utf8(kind).ok()?.to_owned())
+}
+
+/// The netlink attribute `wanted` in `list`.
+fn attribute(mut list: &[u8], wanted: u16) -> Option<&[u8]> {
+    loop {
+        let word = |at: usize| Some(u16::from_ne_bytes(list.get(at..at + 2)?.try_into().ok()?));
+        let (len, kind) = (usize::from(word(0)?), word(2)?);
+        let value = list.get(4..len)?;
+        // The two highest bits are flags.
+        if kind & 0x3fff == wanted {
+            return Some(value);
+        }
+        list = list.get(len.next_multiple_of(4)..)?;
+    }
 }
 
 /// The resolver gives a container's address its name, and the name the same address.
@@ -230,6 +295,50 @@ eth1\t0000050A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
             !on_a_bridge(ip("172.20.0.3"), "head\neth0 zz\n", |_| true),
             "a table we cannot read"
         );
+    }
+
+    /// An attribute, filled up to four bytes.
+    fn packed(kind: u16, value: &[u8]) -> Vec<u8> {
+        let mut out = (value.len() as u16 + 4).to_ne_bytes().to_vec();
+        out.extend(kind.to_ne_bytes());
+        out.extend(value);
+        out.resize(out.len().next_multiple_of(4), 0);
+        out
+    }
+
+    #[test]
+    fn the_kernel_names_the_kind_of_a_link() {
+        let answer = |message: u16, attributes: &[u8]| {
+            let mut out = vec![0; LINK_START];
+            out[4..6].copy_from_slice(&message.to_ne_bytes());
+            out.extend(attributes);
+            out
+        };
+        let name = packed(3, b"eth0\0");
+        for kind in ["veth", "macvlan", "ipvlan"] {
+            let text = format!("{kind}\0");
+            let info = packed(IFLA_LINKINFO | 0x8000, &packed(1, text.as_bytes()));
+            let all = [name.clone(), info].concat();
+            assert_eq!(link_kind(&answer(16, &all)).as_deref(), Some(kind));
+            assert_eq!(link_kind(&answer(2, &all)), None, "an error");
+            let cut = answer(16, &all[..all.len() - 8]);
+            assert_eq!(link_kind(&cut), None, "cut off");
+        }
+        assert_eq!(link_kind(&answer(16, &name)), None, "a real card");
+        assert_eq!(link_kind(&answer(16, &[0; 8])), None, "nonsense");
+        assert_eq!(link_kind(&[]), None);
+    }
+
+    /// Against the kernel this test runs on. Number 1 is the loopback interface everywhere.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_kernel_answers_an_ordinary_user() {
+        let loopback = ask_kernel(1).unwrap();
+        let name = attribute(&loopback[LINK_START..], 3);
+        assert_eq!(name, Some(b"lo\0".as_slice()));
+        assert!(!is_bridge_link("lo"));
+        assert!(!is_bridge_link("no-such-link"));
+        assert_eq!(link_kind(&ask_kernel(i32::MAX).unwrap()), None);
     }
 
     #[test]

@@ -730,6 +730,11 @@ jobs:
       - name: Check what the socket proxy refuses on a real Docker
         timeout-minutes: 3
         run: bash packaging/docker/proxy-refusals.sh
+      - name: Check who counts as a container beside us on real Docker networks
+        timeout-minutes: 5
+        run: |
+          cargo build --locked --release -p cashpilot-docker-peer --example peer
+          bash packaging/docker/docker-peer.sh target/release/examples/peer
       - name: Check that a default compose install of both images is ready
         timeout-minutes: 3
         run: |

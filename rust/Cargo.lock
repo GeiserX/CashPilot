@@ -1910,6 +1910,7 @@ dependencies = [
 name = "cashpilot-docker-peer"
 version = "4.0.1"
 dependencies = [
+ "socket2",
  "tokio",
 ]
 

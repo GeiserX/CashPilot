@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+socket2 = "0.6"
 tokio = { version = "1", features = ["net", "time"] }
 
 [dev-dependencies]
