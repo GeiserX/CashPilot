@@ -2,7 +2,8 @@
 # Says how much of the CI a pull request needs, from the files that it changes.
 #
 #   ci-scope.sh desktop   prints desktop=false when nothing changed that the Desktop is built
-#                         from. Its macOS and Windows jobs are then left out.
+#                         from. Its own jobs are then left out, and the workspace is
+#                         tested on Linux only.
 #   ci-scope.sh tests     prints tests=<files>: the Python tests to run. For a change in rust/
 #                         or the documentation alone these are the tests that read such files.
 #

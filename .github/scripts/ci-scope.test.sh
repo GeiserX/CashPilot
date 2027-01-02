@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 script=${1:-$PWD/.github/scripts/ci-scope.sh}
+workflows=${2:-$PWD/.github/workflows}
 copy=$(mktemp -d)
 trap 'cd "$OLDPWD" && git worktree remove --force "$copy/tree"; rm -rf "$copy"' EXIT
 git worktree add --quiet --detach "$copy/tree" HEAD
@@ -100,11 +101,17 @@ reads rust/apps/server/src/main.rs compat_python i18n_keys no_committed_credenti
 reads docs/faq.md docs_header_matches_the_brand no_committed_credentials image_pins
 
 # The workflows leave a job out for a clear "false" only. Without an answer they run it.
-for workflow in rust rust-desktop; do
-  if grep -n 'outputs\.desktop' ".github/workflows/$workflow.yml" | grep -vE "outputs\.desktop (==|!=) 'false'|desktop: \\$\{\{ steps\.scope\.outputs\.desktop \}\}"; then
-    echo "WRONG: $workflow.yml must compare with 'false'" && failed=1
-  fi
-done
+# All other builds in rust-desktop.yml need "frontend".
+leaves_out() { # <workflow> <job> <how it asks>
+  sed -n "/^  $2:\$/,/^    steps:/p" "$workflows/$1.yml" | grep -qF -- "$3" ||
+    { echo "WRONG: $2 in $1.yml must ask for $3" && failed=1; }
+}
+leaves_out rust check "|| needs.dedup.outputs.desktop == 'false') &&"
+leaves_out rust desktop "&& needs.dedup.outputs.desktop != 'false' &&"
+leaves_out rust-desktop frontend "&& needs.dedup.outputs.desktop != 'false' }}"
+leaves_out rust-desktop windows-task-proof "&& needs.dedup.outputs.desktop != 'false' &&"
+leaves_out rust-desktop native "&& needs.frontend.result == 'success' }}"
+leaves_out rust-desktop windows-release-start "&& needs.frontend.result == 'success' &&"
 
 [ "$failed" = 0 ] && echo "ci-scope.sh runs what each change needs."
 exit "$failed"

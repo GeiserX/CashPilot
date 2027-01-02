@@ -35,8 +35,8 @@ jobs:
       actions: read
     outputs:
       skip: ${{ steps.find.outputs.skip }}
-      # "false" when the Desktop is not built from the changes. Only that leaves the macOS and
-      # Windows jobs out: without an answer they run.
+      # "false" when the Desktop is not built from the changes. Only that leaves the jobs below
+      # out: without an answer they run.
       desktop: ${{ steps.scope.outputs.desktop }}
     defaults:
       run:
@@ -78,9 +78,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/ci-scope.sh desktop >> "$GITHUB_OUTPUT"
 
+  # Every build below needs these screens, so without them none starts.
   frontend:
     needs: dedup
-    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && needs.dedup.outputs.desktop != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -105,7 +106,7 @@ jobs:
           retention-days: 1
 
   native:
-    needs: [dedup, frontend]
+    needs: frontend
     # Without this, a failed dedup would skip these builds although frontend passed.
     if: ${{ !cancelled() && needs.frontend.result == 'success' }}
     strategy:
@@ -113,7 +114,7 @@ jobs:
       matrix:
         # The release files for Linux are built on 22.04.
         os: [ubuntu-latest, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
-        exclude: ${{ fromJSON(((startsWith(github.ref, 'refs/heads/rust/ci-') && !startsWith(github.ref, 'refs/heads/rust/ci-train-')) || needs.dedup.outputs.desktop == 'false') && '[{"os":"macos-latest"},{"os":"windows-latest"},{"os":"windows-11-arm"}]' || '[]') }}
+        exclude: ${{ fromJSON(startsWith(github.ref, 'refs/heads/rust/ci-') && !startsWith(github.ref, 'refs/heads/rust/ci-train-') && '[{"os":"macos-latest"},{"os":"windows-latest"},{"os":"windows-11-arm"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -217,9 +218,9 @@ jobs:
   # The jobs above start the debug program. Only the release program has the frames of the release:
   # what fits there on the stack of the main thread, which is 1 MB on Windows, is seen here.
   windows-release-start:
-    needs: [dedup, frontend]
+    needs: frontend
     # Like the Windows builds above: for pull requests and trains, not for lanes.
-    if: ${{ !cancelled() && needs.frontend.result == 'success' && needs.dedup.outputs.desktop != 'false' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
+    if: ${{ !cancelled() && needs.frontend.result == 'success' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
