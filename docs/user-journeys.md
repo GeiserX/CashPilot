@@ -389,9 +389,14 @@ You can walk these journeys without our test kit.
 1. Choose one published version, or one commit. Write it down with the date.
 2. Start a fresh server on a Docker host with nothing of CashPilotClub on it. Use a separate host for the self-hoster journeys, because their removal checks look at the whole host.
     - For the current version, follow the README Quick Start.
-    - For an earlier 4.0 version, download `docker-compose.yml` and `SHA256SUMS` from [its release](https://github.com/GeiserX/CashPilot/releases) into an empty folder. Run `sha256sum --ignore-missing -c SHA256SUMS`. The file names its images `:4.0`, which is always the newest 4.0 release. So change all three `drumsergio/` images to the exact version, such as `:4.0.4`, and run `docker compose up -d`.
-    - For both, check the version before the tester starts: `docker inspect -f '{{.Name}} {{index .Config.Labels "org.opencontainers.image.version"}}' cashpilot-ui cashpilot-worker cashpilot-socket-proxy`. Each line must end with the version you chose.
-    - For a commit, build it from source with `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`, and check that the running UI container matches that commit.
+    - For an earlier 4.0 version, download `docker-compose.yml` and `SHA256SUMS` from [its release](https://github.com/GeiserX/CashPilot/releases) into an empty folder. Open that folder in a terminal.
+        1. Check the downloaded file before editing it. Continue only if the command prints `docker-compose.yml: OK`.
+            - On Linux, run `grep -E '^[0-9a-f]{64} +docker-compose\.yml$' SHA256SUMS | sha256sum -c -`.
+            - On macOS, run `grep -E '^[0-9a-f]{64} +docker-compose\.yml$' SHA256SUMS | shasum -a 256 -c -`.
+        2. The `:4.0` tag follows the newest 4.0 release. In `docker-compose.yml`, change all three `drumsergio/` images to the exact version you chose, such as `:4.0.4`.
+        3. Create a file named `.env` in the same folder with the line `CASHPILOT_EARNER_SECRETS=file`. This matches the README Quick Start on a fresh install. Run `docker compose up -d`.
+    - For either published version, run `docker inspect -f '{{.Name}} {{index .Config.Labels "org.opencontainers.image.version"}}' cashpilot-ui cashpilot-worker cashpilot-socket-proxy` before the tester starts. Each line must end with the version you chose.
+    - For a commit, follow the [source build instructions](https://github.com/GeiserX/CashPilot/blob/main/rust/packaging/docker/README.md#build-from-source-with-compose) on the Linux host. Check that the running UI container matches that commit.
 3. Give the tester, a person or an agent, only the persona, the goal, the starting state, the done condition, the entry point and the budget. The "Sign-in and account recovery" rows have no brief here. Do not give steps, screen names or known issues.
 4. Tell the tester to use made-up logins only, and to run an earner only when it needs no provider account, for a few minutes at most.
 5. For each step, the tester logs the action, what they expected, and what they saw, with the exact text.

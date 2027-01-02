@@ -14,6 +14,8 @@
 # Images are PINNED to a major.minor series tag (replaced by the release
 # workflow at tag time; never :latest). To move series, read UPGRADING.md
 # first and edit the tags on the UI host first.
+# For source builds on Linux with Compose 2.24+, first run
+# bash scripts/prepare-compose-build.sh in the repository root.
 # Needs Docker Compose 2.24.0 or newer for `env_file` with `required: false`.
 # Building from source? Use: docker compose -f docker-compose.build.yml up -d
 
