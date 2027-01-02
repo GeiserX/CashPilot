@@ -450,11 +450,15 @@ pub fn classify_vendor(vendor: &str) -> &'static str {
 }
 
 pub fn detect_network_type(declared_env: Option<&str>) -> &'static str {
+    network_type_from(declared_env, DMI_PATHS)
+}
+
+fn network_type_from(declared_env: Option<&str>, dmi_paths: &[impl AsRef<Path>]) -> &'static str {
     let declared = normalise_network_type(declared_env);
     if declared != "unknown" {
         return declared;
     }
-    for path in DMI_PATHS {
+    for path in dmi_paths {
         if let Ok(vendor) = fs::read_to_string(path) {
             let detected = classify_vendor(&vendor);
             if detected != "unknown" {
@@ -1448,6 +1452,45 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A wrong "hosting" makes the dashboard warn a home user about a residential-only service,
+    /// so only a vendor known to rent servers counts, and the owner's own word wins over both.
+    #[test]
+    fn a_rented_server_is_known_by_its_vendor_unless_the_owner_says_otherwise() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = [dir.path().join("missing"), dir.path().join("sys_vendor")];
+        let with_vendor = |vendor: &str, declared: Option<&str>| {
+            fs::write(&paths[1], format!("{vendor}\n")).unwrap();
+            network_type_from(declared, &paths)
+        };
+        for vendor in [
+            "DigitalOcean",
+            "Amazon EC2",
+            "Hetzner",
+            "vultr",
+            "Google Compute Engine",
+            "OVH SAS",
+            "OracleCloud.com",
+        ] {
+            assert_eq!(with_vendor(vendor, None), "hosting", "{vendor}");
+            assert_eq!(with_vendor(vendor, Some(" Residential ")), "residential");
+            assert_eq!(with_vendor(vendor, Some("datacenter")), "hosting");
+        }
+        for vendor in [
+            "ASUSTeK COMPUTER INC.",
+            "QEMU",
+            "VMware, Inc.",
+            "innotek GmbH",
+            "Oracle Corporation",
+            "",
+        ] {
+            assert_eq!(with_vendor(vendor, None), "unknown", "{vendor}");
+            assert_eq!(with_vendor(vendor, Some("hosting")), "hosting", "{vendor}");
+        }
+        // Oracle Cloud names itself only in the asset tag.
+        assert!(DMI_PATHS.contains(&"/sys/class/dmi/id/sys_vendor"));
+        assert!(DMI_PATHS.contains(&"/sys/class/dmi/id/chassis_asset_tag"));
+    }
 
     #[test]
     fn redact_userinfo_strips_credentials_and_preserves_plain_urls() {
