@@ -5,8 +5,6 @@ use cashpilot_tools_docs::{flat, re, read};
 use std::collections::BTreeSet;
 
 const PAGE: &str = "docs/configuration.md";
-/// The server and the worker check this one and then do nothing with it.
-const WITHOUT_EFFECT: &str = "CASHPILOT_LOG";
 
 fn named(text: &str) -> BTreeSet<String> {
     let mut names: BTreeSet<_> = re(r"CASHPILOT_[A-Z0-9_]+")
@@ -53,7 +51,7 @@ fn unknown(text: &str) -> Vec<String> {
 fn the_page_names_each_setting_and_no_other() {
     let page = read(PAGE);
     assert!(named(&page).len() >= 60);
-    assert_eq!(missing(&page), [WITHOUT_EFFECT]);
+    assert_eq!(missing(&page), [""; 0]);
     assert_eq!(unknown(&page), [""; 0]);
 
     let gone = page.replace("CASHPILOT_PIDS_LIMIT", "the limit");
