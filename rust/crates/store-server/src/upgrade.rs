@@ -1,8 +1,8 @@
 //! Additive CashPilot 4.0 guard-based SQLite schema migration.
 //!
 //! Accepts any 3.x database (`user_version` 0..=22, including 3.0.0/v20, v3.7.0/v21,
-//! and Python main/v22) as well as 4.0 (`user_version` 23), and upgrades in one
-//! `IMMEDIATE` transaction to [`SCHEMA_VERSION`] (23).
+//! and Python main/v22), 4.0 (23) and 4.1 (24), and upgrades in one `IMMEDIATE` transaction to
+//! [`SCHEMA_VERSION`] (24).
 //!
 //! Every step is guarded by `sqlite_master` / `pragma_table_info` / `pragma_index_info`
 //! checks. The `migrations` table records what ran on each boot and gates nothing.
@@ -105,6 +105,52 @@ CREATE TABLE IF NOT EXISTS migrations (
 );
 ";
 
+/// Schema 24 (4.1): the pinned identity of each worker, and the browser desktops the owner made.
+///
+/// In `worker_identities`, `endpoint_id` is the confirmed pin (NULL when not pinned),
+/// `approved_id` the one id the owner admits until `approved_until`, `presented_id` the last id
+/// seen that nobody approved, `run_id` the worker process that holds the row, and `refused_run`
+/// a second process on a copy of the same `/data`. It holds no secret. Times are UTC text, as in
+/// `workers`. `desktop_instances` holds what the owner asked for; the worker reports what runs.
+/// Its `pending` is JSON: a change the server has sent and the worker has not confirmed. It counts
+/// for the limits per household, so two requests at the same moment cannot both pass.
+const V24_TABLES: &[(&str, &str)] = &[
+    (
+        "worker_identities",
+        "CREATE TABLE IF NOT EXISTS worker_identities (
+    worker_id      INTEGER PRIMARY KEY REFERENCES workers(id) ON DELETE CASCADE,
+    endpoint_id    TEXT,
+    confirmed_at   TEXT,
+    approved_id    TEXT,
+    approved_until TEXT,
+    presented_id   TEXT,
+    presented_at   TEXT,
+    run_id         TEXT,
+    run_addr       TEXT,
+    previous_run   TEXT,
+    refused_run    TEXT,
+    refused_addr   TEXT,
+    refused_at     TEXT
+);",
+    ),
+    (
+        "desktop_instances",
+        "CREATE TABLE IF NOT EXISTS desktop_instances (
+    worker_id    INTEGER NOT NULL REFERENCES workers(id) ON DELETE CASCADE,
+    instance_id  TEXT    NOT NULL,
+    name         TEXT    NOT NULL DEFAULT '',
+    desired      TEXT    NOT NULL DEFAULT 'running' CHECK (desired IN ('running', 'stopped')),
+    proxy_id     INTEGER,
+    extensions   TEXT    NOT NULL DEFAULT '[]',
+    pending      TEXT,
+    created_by   INTEGER,
+    created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (worker_id, instance_id)
+);",
+    ),
+];
+
 /// Summary of what a single `upgrade_to_v4` run did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpgradeReport {
@@ -144,14 +190,14 @@ pub enum UpgradeFault {
     BeforeCommit,
 }
 
-/// Create or upgrade a server database in place to the additive 4.0 schema (`user_version = 23`).
+/// Create or upgrade a server database in place to the additive 4.x schema ([`SCHEMA_VERSION`]).
 pub fn upgrade_to_v4(path: impl AsRef<Path>) -> Result<UpgradeReport, MigrationError> {
     upgrade_to_v4_inner(path.as_ref(), true, false)
 }
 
 /// CR-5: Run the additive 4.0.0 schema upgrade ONLY on an existing database file (omits
 /// `SQLITE_OPEN_CREATE`), used by the CLI `upgrade --database <path>` subcommand so a missing or
-/// mistyped path fails instead of creating an empty v23 database.
+/// mistyped path fails instead of creating an empty database.
 pub fn upgrade_existing_to_v4(path: impl AsRef<Path>) -> Result<UpgradeReport, MigrationError> {
     upgrade_to_v4_inner(path.as_ref(), false, false)
 }
@@ -615,6 +661,18 @@ pub(crate) fn upgrade_in_tx(
         applied.push("v4.migrations_table".to_owned());
     }
 
+    // 4b. v24 (4.1) tables, after `migrate_workers`, which may rebuild the table they point at.
+    for &(table, sql) in V24_TABLES {
+        if !tables.contains(table) {
+            tx.execute_batch(sql)?;
+            applied.push(format!("v24.table.{table}"));
+        } else if !has_columns_of(tx, table, sql)? {
+            return Err(MigrationError::IncompatibleSchema(
+                "a 4.1 table exists with other columns",
+            ));
+        }
+    }
+
     // 5. Delete inert environment-named config rows (§1.7, §7 #3), matching both TEXT and BLOB
     // keys by exact bytes (R3-I).
     let mut removed_inert_keys = Vec::new();
@@ -709,6 +767,16 @@ pub(crate) fn upgrade_in_tx(
         removed_inert_keys,
         created: tables.is_empty(),
     })
+}
+
+/// True when the existing `table` has every column that the `CREATE TABLE` in `sql` names.
+fn has_columns_of(tx: &Connection, table: &str, sql: &str) -> Result<bool, MigrationError> {
+    let expected = Connection::open_in_memory()?;
+    expected.execute_batch(sql)?;
+    let have = columns(tx, table)?;
+    Ok(columns(&expected, table)?
+        .iter()
+        .all(|name| have.contains(name)))
 }
 
 /// Validate the target table and canonical definition of each v22 account/collector trigger

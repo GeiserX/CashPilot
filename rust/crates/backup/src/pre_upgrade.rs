@@ -49,6 +49,12 @@ pub const BACKUP_MANIFEST_VERSION: u32 = 1;
 pub const MIGRATE_LOCK_FILENAME: &str = ".migrate.lock";
 /// Default backup label for the 3.x -> 4.0.0 server/worker upgrade.
 pub const PRE_4_0_BACKUP_NAME: &str = "pre-4.0.0";
+/// Backup label for the 4.0.x -> 4.1.0 server/worker upgrade.
+pub const PRE_4_1_BACKUP_NAME: &str = "pre-4.1.0";
+/// Server schema version that 4.0.x writes: a `pre-4.0.0` snapshot holds anything older.
+pub const SCHEMA_4_0: i32 = 23;
+/// Server schema version that 4.1 writes: a `pre-4.1.0` snapshot holds anything older.
+pub const SCHEMA_4_1: i32 = 24;
 /// Default backup label for the 2.x -> 3.0.0 Desktop upgrade.
 pub const PRE_3_0_BACKUP_NAME: &str = "pre-3.0.0";
 /// Manifest written LAST to mark a backup complete.
@@ -83,10 +89,36 @@ pub const WORKER_DOCKER_RECORD_PREFIX: &str = ".proxied_";
 /// older than what ran after the rollback. It sits beside the snapshots, never in one, so a
 /// restore leaves every snapshot folder unchanged. [`mark_snapshot_stale`] writes it too, when
 /// the worker sees that something else changed `/data` since it last ran.
+///
+/// This stamp speaks for the `pre-4.0.0` snapshot, and 4.0.x reads it too. The `pre-4.1.0`
+/// snapshot has its own ([`RESTORED_STAMP_4_1_FILENAME`]).
 pub const RESTORED_STAMP_FILENAME: &str = ".restored";
+/// The stamp of the `pre-4.1.0` snapshot. Going back to 4.0.x must not make 4.0.x replace its
+/// `pre-4.0.0` snapshot, so restoring `pre-4.1.0` writes only this one, which 4.0.x ignores.
+pub const RESTORED_STAMP_4_1_FILENAME: &str = ".restored-pre-4.1.0";
 
-fn restored_stamp_path(backups_root: &Path) -> PathBuf {
-    backups_root.join(RESTORED_STAMP_FILENAME)
+/// True for `pre-4.1.0` and its numbered archives.
+fn is_pre_4_1_label(label: &str) -> bool {
+    is_valid_manifest_name_for_folder(PRE_4_1_BACKUP_NAME, label)
+}
+
+/// The stamp that makes the snapshot named `label` stale.
+fn restored_stamp_path(backups_root: &Path, label: &str) -> PathBuf {
+    backups_root.join(if is_pre_4_1_label(label) {
+        RESTORED_STAMP_4_1_FILENAME
+    } else {
+        RESTORED_STAMP_FILENAME
+    })
+}
+
+/// The stamps a worker restore of `label` writes. A folder older than 4.0 also takes the data
+/// back past the `pre-4.1.0` snapshot, so it makes both stale.
+fn stamps_after_restore(backups_root: &Path, label: &str) -> Vec<PathBuf> {
+    let mut stamps = vec![restored_stamp_path(backups_root, PRE_4_1_BACKUP_NAME)];
+    if !is_pre_4_1_label(label) {
+        stamps.push(restored_stamp_path(backups_root, label));
+    }
+    stamps
 }
 
 /// True for a manifest key that a `/data` restore keeps live: the worker's record of unfinished
@@ -231,9 +263,27 @@ pub struct BackupSpec {
 /// present in the snapshot -> restored; absent from the snapshot -> removed if 4.0 created them.
 pub const WORKER_IDENTITY_FILENAMES: &[&str] = &[".worker_key", ".worker_id", ".node-accounts.db"];
 
+/// The dashboard identity a 4.1 worker is paired with. A worker restore always removes it: the
+/// snapshot is the way back to a version without pairing, and a later 4.1 start must begin
+/// unpaired instead of trusting a pairing that the restored server no longer knows.
+///
+/// This crate does not depend on `cashpilot-fleet-tls`, which owns the name as `UI_PIN_FILE`. The
+/// worker's tests see both and compare them.
+pub const WORKER_PIN_FILENAME: &str = ".ui_pin";
+/// Files that only a 4.1 worker makes: the pin, and the worker's own identity with its TLS leaf.
+/// A worker snapshot never holds them, so a restore never brings an old one back.
+pub const WORKER_4_1_FILENAMES: &[&str] = &[
+    WORKER_PIN_FILENAME,
+    ".identity_key",
+    ".tls_key",
+    ".tls_chain.pem",
+    ".fleet_tls.lock",
+];
+
 /// Deterministic, safe backup label for a custom (non-`cashpilot.db`) database upgraded with
-/// `upgrade --database <path>`, kept separate from the canonical server `pre-4.0.0` label.
-pub fn custom_database_backup_label(db_name: &str) -> String {
+/// `upgrade --database <path>`, kept separate from the canonical server label `base`
+/// ([`PRE_4_0_BACKUP_NAME`] or [`PRE_4_1_BACKUP_NAME`]).
+pub fn custom_database_backup_label(base: &str, db_name: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(db_name.as_bytes());
     let digest = hasher.finalize();
@@ -254,9 +304,19 @@ pub fn custom_database_backup_label(db_name: &str) -> String {
     let safe = safe.trim_matches('_');
     let safe = if safe.len() > 32 { &safe[..32] } else { safe };
     if safe.is_empty() {
-        format!("{PRE_4_0_BACKUP_NAME}-db-{short_hex}")
+        format!("{base}-db-{short_hex}")
     } else {
-        format!("{PRE_4_0_BACKUP_NAME}-db-{safe}-{short_hex}")
+        format!("{base}-db-{safe}-{short_hex}")
+    }
+}
+
+/// The schema version an upgrade away from the snapshot `label` (or a custom label built on it)
+/// ends at. A database already there needs no such snapshot.
+fn target_schema(label: &str) -> i32 {
+    if label.starts_with(PRE_4_1_BACKUP_NAME) {
+        SCHEMA_4_1
+    } else {
+        SCHEMA_4_0
     }
 }
 
@@ -268,9 +328,16 @@ impl BackupSpec {
 
     /// Single-file spec for a custom (non-`cashpilot.db`) database upgraded via
     /// `upgrade --database <path>`, using its own backup label so it never touches the
-    /// canonical server `pre-4.0.0` rollback snapshot or copies `cashpilot.db`.
-    pub fn custom_database(data_dir: impl Into<PathBuf>, db_name: &str) -> Self {
-        Self::database_only(data_dir, db_name, custom_database_backup_label(db_name))
+    /// canonical server rollback snapshot `base` or copies `cashpilot.db`.
+    pub fn custom_database(data_dir: impl Into<PathBuf>, base: &str, db_name: &str) -> Self {
+        Self {
+            skip_if_user_version_at_least: Some(target_schema(base)),
+            ..Self::database_only(
+                data_dir,
+                db_name,
+                custom_database_backup_label(base, db_name),
+            )
+        }
     }
 
     /// Single-file spec for one SQLite database (and its `-wal`/`-shm`/`-journal` via SQLite
@@ -280,10 +347,11 @@ impl BackupSpec {
         db_name: &str,
         label: impl Into<String>,
     ) -> Self {
+        let label = label.into();
         Self {
             root: data_dir.into(),
-            label: label.into(),
-            skip_if_user_version_at_least: Some(23),
+            skip_if_user_version_at_least: Some(target_schema(&label)),
+            label,
             allow_target_version_backup: false,
             source_app_version: None,
             role: Some(BackupRole::Server),
@@ -302,10 +370,11 @@ impl BackupSpec {
         if db_name != "cashpilot.db" {
             return Self::database_only(data_dir, db_name, label);
         }
+        let label = label.into();
         Self {
             root: data_dir.into(),
-            label: label.into(),
-            skip_if_user_version_at_least: Some(23),
+            skip_if_user_version_at_least: Some(target_schema(&label)),
+            label,
             allow_target_version_backup: false,
             source_app_version: None,
             role: Some(BackupRole::Server),
@@ -336,8 +405,18 @@ impl BackupSpec {
         }
     }
 
-    /// Standard worker `/data` spec (§1.8, §5.1 item 3).
+    /// Standard worker `/data` spec (§1.8, §5.1 item 3), without [`WORKER_4_1_FILENAMES`].
     pub fn worker(data_dir: impl Into<PathBuf>, label: impl Into<String>) -> Self {
+        let mut exclude_names: Vec<String> = vec![
+            MIGRATE_LOCK_FILENAME.into(),
+            RESTORE_IN_PROGRESS_FILENAME.into(),
+            "backups".into(),
+            ".node-accounts.db".into(),
+            ".node-accounts.db-wal".into(),
+            ".node-accounts.db-shm".into(),
+            ".node-accounts.db-journal".into(),
+        ];
+        exclude_names.extend(WORKER_4_1_FILENAMES.iter().map(|&name| name.to_owned()));
         Self {
             root: data_dir.into(),
             label: label.into(),
@@ -350,15 +429,7 @@ impl BackupSpec {
                 EntryKind::Folder {
                     rel_path: String::new(),
                     recursive: true,
-                    exclude_names: vec![
-                        MIGRATE_LOCK_FILENAME.into(),
-                        RESTORE_IN_PROGRESS_FILENAME.into(),
-                        "backups".into(),
-                        ".node-accounts.db".into(),
-                        ".node-accounts.db-wal".into(),
-                        ".node-accounts.db-shm".into(),
-                        ".node-accounts.db-journal".into(),
-                    ],
+                    exclude_names,
                     exclude_prefixes: Vec::new(),
                 },
             ],
@@ -1519,7 +1590,7 @@ fn create_pre_upgrade_backup_inner(
             // rollback may have written newer files (a new worker key, new account IDs), so
             // this attempt needs its own snapshot. The old one is kept under `<label>-<n>`.
             if manifest_matches_scope(spec, &existing_manifest)
-                && !restored_stamp_path(&backups_root).exists()
+                && !restored_stamp_path(&backups_root, &spec.label).exists()
             {
                 return Ok(BackupOutcome::AlreadyExists);
             }
@@ -1644,7 +1715,7 @@ fn create_pre_upgrade_backup_inner(
         sqlite_contention_timeout,
     )?;
     // Only once the fresh snapshot is published: a crash before this archives it once more.
-    remove_sidecar_strict(&restored_stamp_path(&backups_root))?;
+    remove_sidecar_strict(&restored_stamp_path(&backups_root, &spec.label))?;
     sync_dir(&backups_root)?;
     sync_dir(&spec.root)?;
 
@@ -2521,18 +2592,19 @@ where
 /// Restore a worker backup like [`restore_backup`]. It binds the verified snapshot and recovery
 /// transaction to [`BackupRole::Worker`], accepts verified empty fresh-install worker snapshots,
 /// removes live worker identity files (`.worker_key`, `.worker_id`, `.node-accounts.db` and its
-/// SQLite sidecars) that the snapshot does not hold, keeps live Docker state records untouched,
+/// SQLite sidecars) that the snapshot does not hold, removes [`WORKER_PIN_FILENAME`], keeps live Docker state records untouched,
 /// and marks the snapshot as restored so the worker's next start takes a fresh snapshot.
 pub fn restore_worker_backup(
     root: &Path,
     backup_name: &str,
 ) -> Result<RestoreReport, PreUpgradeError> {
+    let remove_omitted = [WORKER_IDENTITY_FILENAMES, &[WORKER_PIN_FILENAME]].concat();
     restore_backup_inner(
         root,
         backup_name,
         &[],
         None,
-        WORKER_IDENTITY_FILENAMES,
+        &remove_omitted,
         true,
         false,
         Some(BackupRole::Worker),
@@ -2540,12 +2612,16 @@ pub fn restore_worker_backup(
     )
 }
 
-/// Make the next [`create_pre_upgrade_backup`] of a spec without a schema version keep the
-/// current snapshot under `<label>-<n>` and take a fresh one, as after [`restore_worker_backup`].
+/// Make the next [`create_pre_upgrade_backup`] of `label`, for a spec without a schema version,
+/// keep the current snapshot under `<label>-<n>` and take a fresh one, as after [`restore_worker_backup`].
 /// The worker calls it when its live files changed in a way it did not write itself, such as a
 /// 3.x worker run on the same `/data` without `restore-backup`. Without a `backups` folder there
 /// is no snapshot to replace, and nothing is written.
-pub fn mark_snapshot_stale(root: &Path, lock: &MigrateLock) -> Result<(), PreUpgradeError> {
+pub fn mark_snapshot_stale(
+    root: &Path,
+    label: &str,
+    lock: &MigrateLock,
+) -> Result<(), PreUpgradeError> {
     let canonical_root = resolve_data_root(root)?;
     if !lock.is_for_root(&canonical_root) {
         return Err(PreUpgradeError::CorruptBackup(
@@ -2558,7 +2634,7 @@ pub fn mark_snapshot_stale(root: &Path, lock: &MigrateLock) -> Result<(), PreUpg
             "backups path must be a regular directory, not a symlink".to_owned(),
         )),
         Ok(_) => {
-            atomic_write_synced(&restored_stamp_path(&backups_root), b"", 0o600)?;
+            atomic_write_synced(&restored_stamp_path(&backups_root, label), b"", 0o600)?;
             Ok(())
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -2829,7 +2905,9 @@ fn restore_backup_inner(
     // From here the live data may differ from what ran before, so the worker's next start takes
     // a fresh snapshot instead of trusting this one.
     if stamp_restored {
-        atomic_write_synced(&restored_stamp_path(&root.join("backups")), b"", 0o600)?;
+        for stamp in stamps_after_restore(&root.join("backups"), backup_name) {
+            atomic_write_synced(&stamp, b"", 0o600)?;
+        }
     }
 
     // N1 + N3: Remove SQLite sidecars (-wal, -shm, -journal) strictly (any error except NotFound
@@ -6529,7 +6607,7 @@ mod tests {
             )
             .unwrap();
         }
-        let spec = BackupSpec::custom_database(root, db_name);
+        let spec = BackupSpec::custom_database(root, PRE_4_0_BACKUP_NAME, db_name);
         {
             let lock = MigrateLock::try_acquire(root).unwrap();
             assert!(matches!(
@@ -7057,7 +7135,7 @@ mod tests {
         }
         assert!(!root.join("cashpilot.db").exists());
 
-        let spec = BackupSpec::custom_database(root, db_name);
+        let spec = BackupSpec::custom_database(root, PRE_4_0_BACKUP_NAME, db_name);
         let lock = MigrateLock::try_acquire(root).unwrap();
         let err = create_pre_upgrade_backup(&spec, &lock).expect_err(
             "backup writer must refuse standalone DB named like a known SQLite sidecar",
@@ -7216,7 +7294,7 @@ mod tests {
             conn.execute_batch("PRAGMA user_version = 23; CREATE TABLE items (v TEXT);")
                 .unwrap();
         }
-        let spec = BackupSpec::custom_database(root, db_name);
+        let spec = BackupSpec::custom_database(root, PRE_4_0_BACKUP_NAME, db_name);
         let lock = MigrateLock::try_acquire(root).unwrap();
         let err = create_pre_upgrade_backup(&spec, &lock)
             .expect_err("up-to-date standalone DB named like a sidecar must be refused early");
@@ -7818,7 +7896,11 @@ mod tests {
         let published = dir.join("backups/copy");
         fs::create_dir_all(&published).unwrap();
         fs::write(published.join("keep"), b"keep").unwrap();
-        fs::write(restored_stamp_path(&dir.join("backups")), b"").unwrap();
+        fs::write(
+            restored_stamp_path(&dir.join("backups"), PRE_4_0_BACKUP_NAME),
+            b"",
+        )
+        .unwrap();
 
         let dest = dir.join(".run/work/one");
         fs::create_dir(&dest).unwrap();
@@ -7836,7 +7918,7 @@ mod tests {
         .unwrap();
         assert!(!manifest.files.contains_key(".credential-alt"));
         assert_eq!(fs::read(published.join("keep")).unwrap(), b"keep");
-        assert!(restored_stamp_path(&dir.join("backups")).exists());
+        assert!(restored_stamp_path(&dir.join("backups"), PRE_4_0_BACKUP_NAME).exists());
 
         // The same place is never written twice.
         let before = fs::read(dest.join("backups/copy/manifest.json")).unwrap();

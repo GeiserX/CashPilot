@@ -5,9 +5,10 @@ use std::path::Path;
 use cashpilot_store_server::keys::drift_ignore_key;
 use cashpilot_store_server::{
     BackupError, BackupFault, BackupOutcome, BackupSpec, FERNET_KEY_FILENAME, MANIFEST_FILENAME,
-    MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME, RESTORE_IN_PROGRESS_FILENAME, SCHEMA_VERSION,
-    SERVER_DB_FILENAME, ServerStore, StoreError, create_pre_upgrade_backup,
-    create_pre_upgrade_backup_with_hooks, restore_backup, restore_backup_with_fault,
+    MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME, PRE_4_1_BACKUP_NAME,
+    RESTORE_IN_PROGRESS_FILENAME, SCHEMA_VERSION, SERVER_DB_FILENAME, ServerStore, StoreError,
+    create_pre_upgrade_backup, create_pre_upgrade_backup_with_hooks, restore_backup,
+    restore_backup_with_fault,
 };
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -770,7 +771,7 @@ fn n3_restore_in_progress_blocks_open_until_restore_completes() {
 
 /// N7 + N9:
 /// - Manifest stores `source_db_present` and `source_user_version`.
-/// - Already-v23 DB with no `pre-4.0.0` returns `BackupOutcome::SkippedUpToDate { user_version: 23 }`.
+/// - Up-to-date DB with no `pre-4.0.0` returns `BackupOutcome::SkippedUpToDate`.
 /// - Empty `manifest.files` and `manifest.name != folder` mismatch both refuse with `CorruptBackup`.
 /// - Non-contention `MigrateLock::try_acquire` failure returns `Io`, NOT `LockHeld`.
 #[test]
@@ -2917,6 +2918,8 @@ fn r5_v23_with_plaintext_credentials_takes_pre_conversion_backup() {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(ver, SCHEMA_VERSION);
+        // 4.0.x left it at 23.
+        conn.pragma_update(None, "user_version", 23).unwrap();
         conn.execute(
             "INSERT OR REPLACE INTO config (key, value) VALUES ('earnapp_auth_cookie', 'plain-token-v23')",
             [],
@@ -2942,7 +2945,7 @@ fn r5_v23_with_plaintext_credentials_takes_pre_conversion_backup() {
     let cli_manifest = dir_cli
         .path()
         .join("backups")
-        .join(PRE_4_0_BACKUP_NAME)
+        .join(PRE_4_1_BACKUP_NAME)
         .join(MANIFEST_FILENAME);
     assert!(
         cli_manifest.is_file(),
@@ -2957,7 +2960,7 @@ fn r5_v23_with_plaintext_credentials_takes_pre_conversion_backup() {
         )
         .unwrap();
     assert!(after_cli.starts_with("enc:"));
-    restore_backup(dir_cli.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    restore_backup(dir_cli.path(), PRE_4_1_BACKUP_NAME).unwrap();
     let restored_cli: String = Connection::open(&db_cli)
         .unwrap()
         .query_row(
@@ -3040,7 +3043,8 @@ fn r5_custom_database_upgrade_preserves_default_server_rollback() {
     );
 
     // `other.db` gets its own separate single-file backup label.
-    let custom_label = cashpilot_store_server::custom_database_backup_label("other.db");
+    let custom_label =
+        cashpilot_store_server::custom_database_backup_label(PRE_4_0_BACKUP_NAME, "other.db");
     let custom_dir = dir.path().join("backups").join(&custom_label);
     let custom_manifest_path = custom_dir.join(MANIFEST_FILENAME);
     assert!(
@@ -3327,7 +3331,10 @@ fn r6_upgrade_database_classifies_canonical_by_file_identity() {
             .is_file(),
         "alias with same file identity as cashpilot.db must use standard pre-4.0.0 label"
     );
-    let custom_label = cashpilot_store_server::custom_database_backup_label("ALIAS_CASHPILOT.DB");
+    let custom_label = cashpilot_store_server::custom_database_backup_label(
+        PRE_4_0_BACKUP_NAME,
+        "ALIAS_CASHPILOT.DB",
+    );
     assert!(
         !dir.path().join("backups").join(&custom_label).exists(),
         "alias must not create a custom backup label {custom_label}"
@@ -3346,7 +3353,8 @@ fn r6_upgrade_database_classifies_canonical_by_file_identity() {
     let stdout2 = String::from_utf8_lossy(&out2.stdout);
     let stderr2 = String::from_utf8_lossy(&out2.stderr);
     assert!(out2.status.success(), "other.db upgrade failed: {stderr2}");
-    let other_label = cashpilot_store_server::custom_database_backup_label("other.db");
+    let other_label =
+        cashpilot_store_server::custom_database_backup_label(PRE_4_0_BACKUP_NAME, "other.db");
     assert!(
         stdout2.contains(&other_label),
         "custom DB upgrade must print its backup label '{other_label}', got: {stdout2}"
