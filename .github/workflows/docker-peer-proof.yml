@@ -1,0 +1,30 @@
+name: docker-peer proof
+on:
+  push:
+    branches: ["proof/docker-peer-**"]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [fixed, broken]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Run it
+        working-directory: rust
+        env:
+          CODE: ${{ matrix.code }}
+        run: |
+          uname -r; docker version --format '{{.Server.Version}}'
+          if [ "$CODE" = broken ]; then git checkout 2b5cc5010eb21f2da5431b2717ddd2b28196919a -- crates/docker-peer Cargo.lock; fi
+          cargo build --locked --release -p cashpilot-docker-peer --example peer
+          rc=0; bash packaging/docker/docker-peer.sh target/release/examples/peer || rc=$?
+          echo "rc=$rc"
+          if [ "$CODE" = fixed ]; then [ "$rc" = 0 ]; else [ "$rc" = 2 ]; fi
