@@ -345,24 +345,25 @@ fn admit_own_key_at(
     now: DateTime<Utc>,
     uptime: Duration,
 ) -> rusqlite::Result<Admitted> {
-    let (links, admitted, changed) = store.with_connection_mut(|conn| {
+    let (links, admitted) = store.with_connection_mut(|conn| {
         let links = links_of(conn);
         let (admitted, changed) =
             immediate(conn, |conn| own_key(conn, worker_id, caller, now, uptime))?;
-        Ok::<_, rusqlite::Error>((links, admitted, changed))
+        // Before the store is free again: a removal that comes next must find this connection.
+        if let Some(peer) = caller.peer.filter(|_| admitted.is_ok()) {
+            if changed {
+                let peers = peer.connection.list();
+                peers.close_others(&owner(worker_id), &peer.connection);
+                links.out.close(&owner(worker_id));
+            }
+            links.list_peer(worker_id, peer);
+        }
+        Ok::<_, rusqlite::Error>((links, admitted))
     })?;
     if admitted == Err(Refusal::PinnedOnly) {
         lock(&links.plain_refused).insert(worker_id, now);
     } else if admitted.is_ok() {
         lock(&links.plain_refused).remove(&worker_id);
-    }
-    if let Some(peer) = caller.peer.filter(|_| admitted.is_ok()) {
-        let peers = peer.connection.list();
-        if changed {
-            peers.close_others(&owner(worker_id), &peer.connection);
-            links.out.close(&owner(worker_id));
-        }
-        links.list_peer(worker_id, peer);
     }
     if admitted == Ok(Some("pinned")) {
         links.plain_streams.close(&owner(worker_id));
@@ -1083,6 +1084,34 @@ mod tests {
         assert_eq!(fleet.beat("two", "away", 730), Ok(Some("pinned")));
         assert_eq!(fleet.beat("two", "away", 790), Ok(Some("pinned")));
         assert!(!fleet.warned());
+    }
+
+    /// Else a removal between the two finds no connection to end, and this one stays open.
+    #[test]
+    fn a_connection_gets_its_worker_before_the_store_is_free_again() {
+        let fleet = Fleet::new("one");
+        let links = links(&fleet.store);
+        // The heartbeat cannot finish its listing while this is held.
+        let held = lock(&links.peers);
+        std::thread::scope(|threads| {
+            let beat = threads.spawn(|| fleet.beat("two", "home", 600));
+            let (tell, told) = std::sync::mpsc::channel();
+            let store = &fleet.store;
+            threads.spawn(move || {
+                let admitted = || {
+                    let row = store.with_connection(|conn| Row::read(conn, 1)).unwrap();
+                    row.run.as_deref() == Some("two")
+                };
+                while !admitted() {
+                    std::thread::yield_now();
+                }
+                let _ = tell.send(());
+            });
+            let early = told.recv_timeout(std::time::Duration::from_secs(1));
+            drop(held);
+            assert_eq!(beat.join().unwrap(), Ok(Some("pinned")));
+            assert!(early.is_err(), "the store was free before the listing");
+        });
     }
 
     #[test]
