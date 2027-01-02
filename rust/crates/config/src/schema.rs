@@ -1183,21 +1183,21 @@ static KEYS: &[Key] = &[
         )
     },
     Key {
-        platforms: platform::NONE,
-        doc: "The dashboard's fleet identity, printed on the Fleet page. Android pins it. The Docker worker does not read it.",
-        example: "ui-key-example",
+        invalid: Invalid::Refuse,
+        platforms: platform::COMPOSE | platform::UNRAID,
+        doc: "The dashboard's public key, 64 hex characters, from Add a box on the Fleet page. Set, this worker asks that dashboard to pair and then talks to it over pinned TLS only. Unset, it reports to `CASHPILOT_UI_URL` as before.",
+        example: "5a2fe1db0c4e7304ea22ec6fa22b1b4b9ed2c1f0a3b4c5d6e7f8091a2b3cb223",
         ..key_("CASHPILOT_UI_KEY", "Dashboard identity", Worker, Type::Text)
     },
     Key {
-        status: Status::Removed("nothing reads it"),
-        platforms: platform::NONE,
-        doc: "No longer used.",
-        example: "https://ui.example:8443",
+        platforms: platform::COMPOSE | platform::UNRAID,
+        doc: "The dashboard's fleet port, used with `CASHPILOT_UI_KEY`. Pairing needs both.",
+        example: "https://192.168.1.10:8443",
         ..key_(
             "CASHPILOT_UI_FLEET_URL",
             "Fleet address",
             Worker,
-            Type::Text,
+            Type::Url(&["https"]),
         )
     },
     Key {
