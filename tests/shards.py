@@ -24,12 +24,11 @@ from pathlib import Path
 SHARD_ENV = "CASHPILOT_TEST_SHARD"
 REPORT_ENV = "CASHPILOT_TEST_SHARD_REPORT"
 
-# The split counts tests, and a usual test takes about 0.06 s in CI. These
-# modules take about 11 and 9 minutes with far fewer tests, so each counts as
-# many usual tests. Without this, both can land in one shard, which then
-# reaches the time limit of its job.
+# The split counts tests, and a usual test takes about 0.06 s in CI. This
+# module takes about 9 minutes with far fewer tests, so it counts as many usual
+# tests. Without this, its shard also gets a full share of the others and can
+# reach the time limit of its job.
 SLOW = {
-    "tests/test_cashpilot_vm.py": 10_000,
     "tests/test_desktop_publish.py": 8_000,
 }
 

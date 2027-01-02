@@ -482,7 +482,8 @@ fn server_mode_seeds_the_guest_as_before(bumped: bool) {
         false => script_text(),
     };
     std::fs::write(&copy, &text).unwrap();
-    let golden = read(&root().join("tests/fixtures/cashpilot_vm/server_seed.golden"));
+    let golden =
+        read(&root().join("rust/crates/vm-script-tests/tests/vm_script/golden/server_seed.golden"));
     assert_eq!(golden.matches("@COMPOSE_SHA256@").count(), 2);
     let golden = golden.replace("@COMPOSE_SHA256@", &pin_in("COMPOSE_SHA256", &text));
     assert_eq!(bash(&seed_body(), &copy, &[], &[]), golden);

@@ -425,7 +425,11 @@ fn server_mode_renders_the_fence_and_host_rules_as_before() {
 }
 
 fn golden(name: &str) -> String {
-    read(&root().join("tests/fixtures/cashpilot_vm").join(name))
+    read(
+        &root()
+            .join("rust/crates/vm-script-tests/tests/vm_script/golden")
+            .join(name),
+    )
 }
 
 #[test]
