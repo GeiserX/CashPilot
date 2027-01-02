@@ -38,7 +38,7 @@ kryptex-tari-cuckaroo29 8781bbd21290c23b
 kryptex-tari-randomx 49384b426d103ee7
 kryptex-xelis 78c4f912ef912f8d
 kryptex-xmr f8b9781efba7d28a
-mysterium e87658f41d8c8ab0
+mysterium 79a7eecda4573c4d
 network3 11d141eab3604e99
 nodepay 11d141eab3604e99
 noderr 11d141eab3604e99

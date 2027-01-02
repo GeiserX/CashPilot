@@ -16,6 +16,10 @@ const RELEASED_PINS: &[(&str, &str)] = &[
         "mysterium",
         "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
     ),
+    (
+        "mysterium",
+        "mysteriumnetwork/myst:1.43.10-alpine@sha256:ab89c632767a79be984f95ffe5d64aeada9465737b8b8845b4843a0de9202f63",
+    ),
 ];
 
 fn problems(slug: &str, docker: &Value, released: &[(&str, &str)]) -> Vec<String> {

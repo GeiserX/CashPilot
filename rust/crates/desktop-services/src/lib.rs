@@ -5108,7 +5108,7 @@ requirements:
             Some("sha256:newbuild".to_owned()),
         );
         h.runtime.set_digests(
-            "mysteriumnetwork/myst:1.42.0-alpine",
+            "mysteriumnetwork/myst:1.43.10-alpine",
             None,
             Some("sha256:newmyst".to_owned()),
         );
