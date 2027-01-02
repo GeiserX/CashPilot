@@ -1119,6 +1119,59 @@ async fn proxied_only_refuses_start_and_stop_uses_catalog_timeout() {
     );
 }
 
+/// An earner that shares a network shares it with one of this worker's tunnels, or it does not
+/// start: a stranger's container is not a route.
+#[tokio::test]
+async fn an_earner_joined_to_something_else_than_a_tunnel_is_not_started() {
+    for (labels, allowed) in [
+        (json!({"cashpilot.role": "tunnel"}), true),
+        (json!({}), false),
+        (
+            json!({"cashpilot.role": "tunnel", "cashpilot.version": "1"}),
+            false,
+        ),
+        (
+            json!({"cashpilot.role": "tunnel", "cashpilot.managed": "false"}),
+            false,
+        ),
+        (Value::Null, false),
+    ] {
+        let mut fake = FakeDockerState::default();
+        if !labels.is_null() {
+            fake.containers.insert(
+                "other".into(),
+                managed("honeygain", "other", "id-other", labels.clone(), json!({})),
+            );
+        }
+        fake.containers.insert(
+            "cashpilot-honeygain".into(),
+            managed(
+                "honeygain",
+                "cashpilot-honeygain",
+                "id-hg",
+                json!({}),
+                json!({"NetworkMode": "container:other"}),
+            ),
+        );
+        let h = harness(fake, |_| {}).await;
+        let (status, body) = send(
+            &h.app,
+            Method::POST,
+            "/api/containers/honeygain/start",
+            TOK,
+            None,
+        )
+        .await;
+        if allowed {
+            assert_eq!(status, StatusCode::OK, "{labels}: {body}");
+            continue;
+        }
+        assert_eq!(status, StatusCode::FORBIDDEN, "{labels}: {body}");
+        assert_eq!(body["detail"]["error"], "route_not_tunnel", "{labels}");
+        assert_docker_untouched(&h.fake);
+    }
+}
+
 /// B3: a delete with its data refuses the catalog's critical volumes unless the owner's
 /// approval names exactly the reviewed set, and `only_if_restore_unfinished` removes nothing
 /// when no restore is unfinished.
@@ -2087,6 +2140,47 @@ async fn w2b_gvisor_down_or_bad_engine_is_unavailable_without_creation() {
         let engine = engine.lock().unwrap();
         assert_eq!(engine.requests[0], "GET /_ping");
         assert!(engine.created.is_empty() && engine.removed.is_empty());
+    }
+}
+
+/// The socket proxy answers 403 for a container without the worker's owner label. The worker of
+/// the Home Assistant add-on is one, so its check runs from `CASHPILOT_HELPER_IMAGE`.
+#[tokio::test]
+async fn gvisor_check_runs_from_the_named_image_when_the_proxy_hides_the_worker() {
+    let pinned = format!(
+        "drumsergio/cashpilot-worker:3.6.0@sha256:{}",
+        "a".repeat(64)
+    );
+    for helper_image in [Some(pinned), None] {
+        let mut fake = gvisor_engine();
+        fake.replies.insert(
+            "GET /containers/cashpilot-worker/json".into(),
+            (
+                StatusCode::FORBIDDEN,
+                br#"{"message":"owner policy denied access to containers"}"#.to_vec(),
+            ),
+        );
+        let docker = Arc::new(Mutex::new(fake));
+        let mut state = WorkerState::new(default_auth(), spawn_fake_docker(docker.clone()).await);
+        state.hostname = "cashpilot-worker".into();
+        state.container_network = Some("earners".into());
+        state.helper_image = helper_image.clone();
+        let app = build_worker_router_with_state(Arc::new(state));
+        let (status, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let engine = docker.lock().unwrap();
+        if let Some(image) = helper_image {
+            assert_eq!(body["state"], "green", "{body}");
+            assert_probe_cleaned(&engine);
+            assert_eq!(engine.created[0]["Image"], image);
+        } else {
+            assert_eq!(body["state"], "red", "{body}");
+            assert_eq!(
+                body["message"],
+                "The worker could not find its own image to run the probe from."
+            );
+            assert!(engine.created.is_empty());
+        }
     }
 }
 

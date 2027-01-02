@@ -1914,3 +1914,33 @@ async fn windowed_signals_post_stop_sweep_with_stale_inventory_does_not_restart_
         "fresh heartbeat newer than stop must allow legitimate auto-restarts on both direct and routed copies"
     );
 }
+
+/// The owner or the traffic cap stopped it and keeps it stopped, so it is not a container that
+/// went down.
+#[tokio::test]
+async fn a_held_routed_copy_raises_no_container_alert() {
+    let now = Utc.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap();
+    for (held, alerts) in [(true, 0), (false, 1)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+        let info = json!({
+            "docker_available": true, "containers_listed": true, "features": ["proxy_tunnel"],
+            "proxied": [{"slug": "honeygain", "proxy_id": 3, "routed": true, "status": "exited",
+                         "held": held, "finished_at": "2026-06-15T06:00:00+00:00"}]
+        });
+        let heartbeat = "2026-06-15 12:00:00";
+        insert_worker(
+            &store,
+            "box",
+            "box",
+            "online",
+            heartbeat,
+            "[]",
+            &info.to_string(),
+            None,
+        );
+        assert_eq!(run_health_check_at(&jobs, now).await, Outcome::Success);
+        let down = store.list_alerts_by_kind("container", 10).unwrap();
+        assert_eq!(down.len(), alerts, "held: {held}");
+    }
+}

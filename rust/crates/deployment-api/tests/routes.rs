@@ -566,3 +566,108 @@ async fn preflight_gpu_refusals_use_cashpilotclub_brand() {
         "expected CashPilotClub brand in missing GPU preflight response: {text}"
     );
 }
+
+/// The account-limit finding of a deploy on worker 7, or null.
+async fn account_limit(slug: &str, f: &Value, query: &str) -> Value {
+    let path = format!("/api/services/{slug}/preflight?{query}");
+    let body = call(&routes(), &path, "viewer", f, None, 200).await;
+    body["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| {
+            finding["message"]
+                .as_str()
+                .unwrap()
+                .contains("devices per account")
+        })
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Worker 7 without the service, and `peers` other online workers that run it, each behind its
+/// own address.
+fn fleet(slug: &str, peers: i64) -> Value {
+    let mut workers = vec![json!({"id":7,"name":"Lab","status":"online",
+        "system_info":{"egress_ip":"exit-7","arch":"amd64","docker_available":true}})];
+    for n in 0..peers {
+        workers.push(
+            json!({"id":100 + n,"name":format!("Box {n}"),"status":"online",
+            "system_info":{"egress_ip":format!("exit-{}", 100 + n)},
+            "containers":[{"service":slug,"status":"running"}]}),
+        );
+    }
+    json!({"workers": workers})
+}
+
+#[tokio::test]
+async fn preflight_warns_near_the_account_limit_and_says_what_goes_past_it() {
+    // Honeygain allows 10 devices per account.
+    for peers in [0, 7] {
+        let found = account_limit("honeygain", &fleet("honeygain", peers), "worker_id=7").await;
+        assert_eq!(found, Value::Null, "{peers} peers: {found}");
+    }
+    for (peers, total) in [(8, 9), (9, 10)] {
+        let found = account_limit("honeygain", &fleet("honeygain", peers), "worker_id=7").await;
+        assert_eq!(found["verdict"], "check_these", "{found}");
+        assert_eq!(
+            found["message"],
+            format!(
+                "Honeygain allows at most 10 devices per account; this deploy brings your fleet to {total} of 10."
+            )
+        );
+    }
+    let over = account_limit("honeygain", &fleet("honeygain", 10), "worker_id=7").await;
+    assert_eq!(over["verdict"], "will_earn_nothing");
+    assert_eq!(
+        over["message"],
+        "Honeygain allows at most 10 devices per account, and this deploy would bring your fleet to 11. Extra devices can be rejected or put the account at risk."
+    );
+}
+
+#[tokio::test]
+async fn the_account_limit_counts_planned_servers_once_and_offline_ones_never() {
+    let mut f = fleet("honeygain", 9);
+    // Nine run it, and worker 7 is the tenth: naming it or a running one as planned adds nothing.
+    let found = account_limit("honeygain", &f, "worker_id=7&planned=7,100,101").await;
+    assert_eq!(found["verdict"], "check_these", "{found}");
+    // A server in the same batch that does not run it yet is one more device.
+    f["workers"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":8,"name":"New","status":"online","system_info":{"egress_ip":"exit-8"}}));
+    let found = account_limit("honeygain", &f, "worker_id=7&planned=7,8").await;
+    assert_eq!(found["verdict"], "will_earn_nothing", "{found}");
+    // One that is offline is not counted, planned or not.
+    f["workers"].as_array_mut().unwrap().last_mut().unwrap()["status"] = json!("offline");
+    f["workers"][1]["status"] = json!("offline");
+    let found = account_limit("honeygain", &f, "worker_id=7&planned=7,8").await;
+    assert_eq!(found["verdict"], "check_these", "{found}");
+    assert!(found["message"].as_str().unwrap().contains("9 of 10"));
+}
+
+#[tokio::test]
+async fn replacing_a_device_does_not_count_it_twice() {
+    let mut f = fleet("honeygain", 9);
+    f["workers"][0]["containers"] = json!([{"service":"honeygain","status":"running"}]);
+    f["deployments"] = json!([{"slug":"honeygain","worker_id":7,"spec":{"env":{}}}]);
+    // Ten devices before and after the redeploy of worker 7.
+    let found = account_limit("honeygain", &f, "worker_id=7").await;
+    assert!(
+        found["message"].as_str().unwrap().contains("10 of 10"),
+        "{found}"
+    );
+    // A second copy on worker 7 is the eleventh.
+    f["deployments"][0]["spec"]["instances"] = json!(2);
+    let found = account_limit("honeygain", &f, "worker_id=7").await;
+    assert_eq!(found["verdict"], "will_earn_nothing", "{found}");
+}
+
+#[tokio::test]
+async fn a_service_without_an_account_limit_is_never_near_one() {
+    // EarnApp says there is no limit (0), Traffmonetizer says nothing.
+    for slug in ["earnapp", "traffmonetizer"] {
+        let found = account_limit(slug, &fleet(slug, 30), "worker_id=7").await;
+        assert_eq!(found, Value::Null, "{slug}: {found}");
+    }
+}

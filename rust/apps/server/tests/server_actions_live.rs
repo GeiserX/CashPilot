@@ -1426,3 +1426,12 @@ mod disconnect_and_proxy_flows;
 
 #[path = "server_actions_live/status_after_action.rs"]
 mod status_after_action;
+
+#[path = "server_actions_live/secure_vm_commands.rs"]
+mod secure_vm_commands;
+
+#[path = "server_actions_live/proxy_exits.rs"]
+mod proxy_exits;
+
+#[path = "server_actions_live/route_refusals.rs"]
+mod route_refusals;

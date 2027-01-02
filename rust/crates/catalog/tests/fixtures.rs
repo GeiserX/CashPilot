@@ -599,3 +599,33 @@ fn a_link_that_is_not_a_web_address_goes_and_its_service_stays() {
         assert_eq!(catalog.diagnostics().len(), usize::from(!stays), "{url}");
     }
 }
+
+#[test]
+fn a_device_limit_is_a_whole_number_from_zero_or_the_entry_is_rejected() {
+    let dir = tempdir().unwrap();
+    for key in ["devices_per_account", "devices_per_ip"] {
+        for (value, valid) in [
+            ("0", true),
+            ("5", true),
+            ("null", true),
+            ("-1", false),
+            ("true", false),
+            ("'5'", false),
+            ("1.5", false),
+        ] {
+            let extra = format!("requirements: {{{key}: {value}}}");
+            write(
+                dir.path(),
+                "example.yml",
+                &service("example", "active", &extra),
+            );
+            let catalog = Catalog::load(dir.path()).unwrap();
+            assert_eq!(
+                catalog.get("example").is_some(),
+                valid,
+                "{key}: {value} {:?}",
+                catalog.diagnostics()
+            );
+        }
+    }
+}
