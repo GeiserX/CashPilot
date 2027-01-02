@@ -19,4 +19,5 @@ Go Desktop 2.4.0's `internal/store.Open` and `internal/store.Close` at pinned
 
 The Rust migration tests open a copy of this database. They check the
 obligation clocks and pending sweep, then reject copies with either one
-damaged. Run `cargo test -p cashpilot-store-desktop --test migration go_240`.
+damaged. From the root of the repository, run
+`cargo test --manifest-path rust/Cargo.toml -p cashpilot-store-desktop --test migration go_240`.

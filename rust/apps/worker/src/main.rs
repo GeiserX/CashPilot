@@ -150,12 +150,26 @@ fn main() -> ExitCode {
         .enable_all()
         .build()
         .expect("start the runtime");
-    runtime.block_on(run_serve(
-        move || WorkerRuntime::start(settings, &docker_host),
-        &data_dir,
-        proxy_digest_override.as_deref(),
-        cashpilot_worker::bind(&env, http_settings, bind_ip, port),
-    ))
+    run_to_end(
+        runtime,
+        run_serve(
+            move || WorkerRuntime::start(settings, &docker_host),
+            &data_dir,
+            proxy_digest_override.as_deref(),
+            cashpilot_worker::bind(&env, http_settings, bind_ip, port),
+        ),
+    )
+}
+
+/// As in the server: a name lookup that gets no answer goes on after its request gave up, and a
+/// plain drop of the runtime waits for it without a limit. Docker kills the worker after 10 s.
+/// A write on a blocking thread holds a cleanup task, so `run_serve` has waited for it already.
+const RUNTIME_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(750);
+
+fn run_to_end<T>(runtime: tokio::runtime::Runtime, work: impl Future<Output = T>) -> T {
+    let done = runtime.block_on(work);
+    runtime.shutdown_timeout(RUNTIME_SHUTDOWN_TIMEOUT);
+    done
 }
 
 /// Ignore SIGHUP on Unix so `kill -HUP` does not terminate the worker under `init: true`.
@@ -1040,16 +1054,21 @@ fn gvisor_probe() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Every unit test in this binary holds this. One of them sends SIGTERM to the whole process, and
+/// that may not reach a test that runs beside it.
+#[cfg(all(test, unix))]
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::process::Command;
 
-    // NOTE: This test sends SIGTERM to the entire test process (`std::process::id()`) and therefore
-    // MUST remain the only unit test in this binary so it cannot kill sibling tests running in
-    // parallel. Both scenarios run in it, one after the other.
+    // NOTE: This test sends SIGTERM to the entire test process (`std::process::id()`). All
+    // scenarios run in it, one after the other.
     #[test]
     fn sigterm_is_never_lost_during_startup_or_the_http_handoff() {
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().join("data");
         std::fs::create_dir_all(&data_dir).unwrap();
@@ -1113,6 +1132,24 @@ mod tests {
             elapsed < std::time::Duration::from_secs(10),
             "a SIGTERM during the HTTP handoff was lost: the worker stopped only after {elapsed:?}"
         );
+
+        // Third scenario: a name lookup still hangs on a blocking thread when the work is done.
+        let (started, running) = std::sync::mpsc::channel();
+        let ended = std::time::Instant::now();
+        let code = run_to_end(runtime, async move {
+            tokio::task::spawn_blocking(move || {
+                started.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_secs(20));
+            });
+            running.recv().unwrap();
+            ExitCode::SUCCESS
+        });
+        assert_eq!(code, ExitCode::SUCCESS);
+        let waited = ended.elapsed();
+        assert!(
+            waited < std::time::Duration::from_secs(5),
+            "the worker waited {waited:?} for a name lookup that gets no answer"
+        );
     }
 
     fn send_sigterm_to_self() {
@@ -1121,5 +1158,53 @@ mod tests {
             .status()
             .expect("send SIGTERM to self");
         assert!(status.success());
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod diag_dump_tests {
+    use super::{ONE_AT_A_TIME, platform_diag_dump};
+    use cashpilot_worker::procnet::{AF_INET_NUM, SocketRow};
+    use std::net::TcpListener;
+
+    /// The ports of this test that the kernel's own dump has, and whether it was cut.
+    fn dump(
+        ports: &[u16],
+        cap: usize,
+        mut keep: impl FnMut(&SocketRow) -> bool,
+    ) -> (Vec<u16>, bool) {
+        let (found, cut) =
+            platform_diag_dump("tcp", AF_INET_NUM, 6, &mut |s| keep(s), cap).unwrap();
+        assert!(found.len() <= cap);
+        let mut mine: Vec<u16> = found.iter().map(|s| s.lport).collect();
+        mine.retain(|p| ports.contains(p));
+        mine.sort_unstable();
+        (mine, cut)
+    }
+
+    /// A dump that reached its limit says that it is cut, and one that did not is whole. The
+    /// limit counts what was read, not what was kept.
+    #[test]
+    fn a_dump_that_reached_its_limit_is_cut() {
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let open: Vec<TcpListener> = (0..3)
+            .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
+            .collect();
+        let mut ports: Vec<u16> = open
+            .iter()
+            .map(|l| l.local_addr().unwrap().port())
+            .collect();
+        ports.sort_unstable();
+
+        let (_, cut) = dump(&ports, 2, |_| true);
+        assert!(cut);
+        let (_, cut) = dump(&ports, 2, |_| false);
+        assert!(cut);
+
+        // The kernel marks a dump when its table changed meanwhile, so one try may not be enough.
+        let whole = (0..50).any(|_| dump(&ports, 200_000, |_| true) == (ports.clone(), false));
+        assert!(whole);
+        let one = |s: &SocketRow| s.lport == ports[0];
+        assert_eq!(dump(&ports, 200_000, one).0, [ports[0]]);
     }
 }

@@ -95,12 +95,21 @@ pub trait FenceIo: Send + Sync {
     /// Pull the pinned image if needed, run the one-shot helper for at most
     /// [`FENCE_HELPER_TIMEOUT`] and remove it by ID even on error. The pull is not part of that
     /// time: on a slow line it takes minutes. Return its stdout for parse_fence_result.
-    fn helper(&self, spec: HelperSpec) -> BoxFuture<'_, Result<String, String>>;
+    fn helper(&self, spec: HelperSpec) -> BoxFuture<'_, Result<String, HelperError>>;
     fn lookup_egress(&self) -> BoxFuture<'_, String>;
     fn other_exits(&self) -> (Vec<String>, bool);
     /// The services the catalog marks fence-gated, deployed or not.
     fn gated_services(&self) -> Vec<String>;
     fn tunnel_entries(&self) -> BoxFuture<'_, Vec<String>>;
+}
+
+/// Why there is no answer of the helper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelperError {
+    /// It can have run, so nobody knows what it left. `false`: the rules are as they were, as
+    /// after a download that failed.
+    pub ran: bool,
+    pub why: String,
 }
 
 pub trait GuardJobs: Send + Sync {
@@ -186,6 +195,7 @@ pub struct Reconciler<D: Docker> {
     fence: Arc<FenceLock>,
     egress: Mutex<Cached>,
     shown: Mutex<Shown>,
+    applied: Mutex<Option<hold::Applied>>,
 }
 
 impl<D: Docker> Reconciler<D> {
@@ -196,6 +206,7 @@ impl<D: Docker> Reconciler<D> {
             fence,
             egress: Mutex::default(),
             shown: Mutex::default(),
+            applied: Mutex::default(),
         }
     }
     /// The fence for one check or change. An error: nothing was changed.
@@ -346,7 +357,7 @@ impl<D: Docker> Reconciler<D> {
         }
         let spec = fence_helper_spec("apply", subnet, &exits, filtered);
         self.forget_filtered();
-        parse_fence_result(&self.io.helper(spec).await?)
+        self.helped(spec, &net.id, filtered).await
     }
 
     fn gated(&self, c: &Summary) -> bool {
@@ -457,13 +468,18 @@ impl<D: Docker> Reconciler<D> {
     }
 
     /// Apply the filter and stop every fence-gated earner it does not hold: all of them when
-    /// it could not be applied, since the table may be gone.
+    /// it could not be applied, since the table may be gone. The other earners are stopped then
+    /// too, unless the rules are proven to be in place, and come back once they are.
     async fn enforce(&self) -> Result<FilteredNetwork, String> {
         let applied = self.apply().await;
         self.append(
             self.stop_gated(applied.as_ref().ok().map(FilteredNetwork::id))
                 .await,
         );
+        match &applied {
+            Ok(net) => self.append(self.release(Some(net.id())).await),
+            Err(_) => self.hold().await,
+        }
         applied
     }
 
@@ -656,11 +672,10 @@ impl<D: Docker> Reconciler<D> {
                         s.network_id.clear();
                         s.error = kept(e);
                     }
-                    Ok(()) => {
-                        if let Err(e) = self.reduce(net).await {
-                            self.record("failed", String::new(), e)
-                        }
-                    }
+                    Ok(()) => match self.reduce(net).await {
+                        Ok(()) => self.append(self.release(None).await),
+                        Err(e) => self.record("failed", String::new(), e),
+                    },
                 },
                 _ => {
                     if mode == FENCE_MODE_UNSUPPORTED {
@@ -673,6 +688,7 @@ impl<D: Docker> Reconciler<D> {
                         self.record("n/a", String::new(), String::new())
                     }
                     self.append(stop);
+                    self.append(self.release(None).await);
                 }
             }
         }
@@ -820,7 +836,7 @@ impl<D: Docker> LanFence for Reconciler<D> {
         cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<(), FirewallError>> {
         cancellable(cancel, async {
-            if self.gated.guard().await {
+            if self.gated.guard().await || self.wants_hold().await {
                 let checked = self.check(FENCE_GUARD_WAIT).await;
                 checked.map_err(FirewallError::Failed)?;
             }
@@ -843,5 +859,6 @@ impl<D: Docker> LanFence for Reconciler<D> {
         s.state == "applied" && !s.network_id.is_empty() && s.network_id == net.id()
     }
 }
+mod hold;
 #[cfg(test)]
 mod tests;

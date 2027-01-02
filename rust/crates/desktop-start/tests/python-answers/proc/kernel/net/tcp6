@@ -1,0 +1,2 @@
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0000000000000000FFFF000003001DAC:D21C 0000000000000000FFFF000002001DAC:1F90 01 00000000:00000000 00:00000000 00000000     0        0 14971574 2 0000000000000000 20 0 0 10 -1

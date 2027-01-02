@@ -73,7 +73,7 @@ tab_to() {
 }
 
 # The page, an answer of Rust and the style. Every text here is there with and without a
-# working Docker (tests/test_desktop_screens.py).
+# working Docker (tests/desktop/screens.test.ts).
 launch_window
 expect_text 'welcome to cashpilotclub'
 bash "$(dirname "${BASH_SOURCE[0]}")/linux/page.sh" "$scratch/view.png"
@@ -144,7 +144,7 @@ cp "$unit" "$scratch/unit"
 timeout 30s "$other" --check > "$scratch/check" || true
 grep -qF 'copy the data folder into backups/' "$scratch/check" || { cat "$scratch/check" >&2; exit 1; }
 launch_window
-expect_text 'start another copy of CashPilotClub'
+expect_text 'start another copy of CashPilot Club'
 expect_text 'not available yet'
 if ! compgen -G "$data/backups/handover-*/config.json" > /dev/null || [[ ! -s "$data/data/.client_id" ]]; then
     echo "The start did not copy and update the earlier settings" >&2

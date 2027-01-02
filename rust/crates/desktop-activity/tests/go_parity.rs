@@ -170,6 +170,7 @@ fn joinable_runtimes_and_probe_config_and_sweep_rules() {
         assert_eq!(cfg.tmpfs["/data"], "size=64k");
         assert_eq!(cfg.log_driver, "json-file");
         assert_eq!(cfg.image, HELPER_IMAGE);
+        assert_eq!(cfg.entrypoint, ["/app/cashpilot-worker", "activity-probe"]);
         assert!(cfg.image.contains("@sha256:"));
         assert_eq!(cfg.labels[PROBE_LABEL], PROBE_KIND);
         assert_eq!(cfg.labels[WORKER_LABEL], "desktop-1");

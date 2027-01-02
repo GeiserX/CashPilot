@@ -6242,7 +6242,7 @@ mod tests {
         set_hook(None);
         assert_eq!(std::fs::read_to_string(&config).unwrap(), old);
         let why = refused.unwrap_err();
-        assert!(why.contains("Open CashPilotClub again"), "{why}");
+        assert!(why.contains("Open CashPilot Club again"), "{why}");
     }
 
     /// Settings that appear between the decision and the save were not looked at.
@@ -6264,7 +6264,7 @@ mod tests {
         set_hook(None);
         assert_eq!(std::fs::read_to_string(&config).unwrap(), other);
         let why = refused.unwrap_err();
-        assert!(why.contains("Open CashPilotClub again"), "{why}");
+        assert!(why.contains("Open CashPilot Club again"), "{why}");
     }
 
     /// A backup of an older config.json comes back between the decision and the recovery of an
@@ -6311,7 +6311,7 @@ mod tests {
             );
             assert_eq!(others(), before, "{what}");
             let why = refused.unwrap_err();
-            assert!(why.contains("Open CashPilotClub again"), "{what}: {why}");
+            assert!(why.contains("Open CashPilot Club again"), "{what}: {why}");
         }
     }
 

@@ -1464,6 +1464,7 @@ dependencies = [
  "cashpilot-desktop-native",
  "cashpilot-desktop-runtime",
  "chrono",
+ "futures-util",
  "regex",
  "reqwest",
  "rusqlite",
