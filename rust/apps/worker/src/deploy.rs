@@ -3448,20 +3448,27 @@ async fn deploy_raw_inner(
             .await;
         state.record_docker_result(&stop_res);
         match stop_res {
-            Ok(false) if start && spec.only_if_running => {
+            Ok(false) if start && (spec.settle_seconds > 0.0 || spec.only_if_running) => {
                 crate::lan_fence::restore_identity(
                     state,
                     &name,
                     identity_before.as_deref(),
                     held_before,
                 );
+                let msg = format!(
+                    "{name} was stopped after the check, and an update would start it. Nothing changed."
+                );
+                if spec.settle_seconds > 0.0 {
+                    return Err(DeployError::Runtime {
+                        status: StatusCode::CONFLICT,
+                        message: msg,
+                    });
+                }
                 return Err(DeployError::Response(detail(
                     StatusCode::CONFLICT,
                     json!({
                         "error": "container_stopped",
-                        "message": format!(
-                            "{name} was stopped after the check, and an update would start it. Nothing changed."
-                        ),
+                        "message": msg,
                     }),
                 )));
             }

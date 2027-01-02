@@ -2031,3 +2031,102 @@ async fn only_if_running_stop_304_refuses_replacement_and_restores_identity() {
         "mismatch_held entry cleared during preparation must be restored"
     );
 }
+
+#[tokio::test]
+async fn image_update_stop_304_refuses_replacement_and_restores_identity() {
+    let mut m = base_mock();
+    m.containers.push(old_mysterium(true));
+    m.exec_outputs.insert(
+        "old-myst".into(),
+        (
+            0,
+            r#"{"id":"0x1111111111111111111111111111111111111111"}"#.into(),
+        ),
+    );
+    m.stop_304 = true;
+    let h = Harness::new(m, |s| s.isolation_env = "on".into()).await;
+
+    let id_dir = h.dir.path().join(".fence_gated_identity");
+    std::fs::create_dir_all(&id_dir).unwrap();
+    let id_path = id_dir.join("cashpilot-mysterium");
+    let before_record = "MISMATCH previous hold";
+    std::fs::write(&id_path, before_record).unwrap();
+    h.state.fence.mismatch_held.lock().unwrap().insert(
+        "cashpilot-mysterium".into(),
+        cashpilot_worker::state::HeldReason {
+            text: "held before deploy".into(),
+            wire: None,
+        },
+    );
+
+    let before_mysterium: Vec<(String, String)> = h
+        .mock
+        .lock()
+        .unwrap()
+        .containers
+        .iter()
+        .filter(|c| cname(c).contains("mysterium"))
+        .map(|c| (cname(c), c["Id"].as_str().unwrap_or("").to_owned()))
+        .collect();
+    assert_eq!(
+        before_mysterium,
+        vec![("cashpilot-mysterium".to_owned(), "old-myst".to_owned())]
+    );
+
+    // Image update sets settle_seconds > 0 without only_if_running.
+    let mut body = replace_mysterium_body();
+    body["settle_seconds"] = json!(1.0);
+    let (status, val) = post_api(&h.state, MYST_DEPLOY, body).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{val}");
+    assert_eq!(
+        val["detail"],
+        "cashpilot-mysterium was stopped after the check, and an update would start it. Nothing changed.",
+        "{val}"
+    );
+
+    // Old container was neither renamed nor removed; nothing was created or started for mysterium.
+    assert!(
+        !h.log().iter().any(|l| {
+            (l.starts_with("rename ")
+                || l.starts_with("create ")
+                || l.starts_with("start ")
+                || l.starts_with("delete "))
+                && l.contains("cashpilot-mysterium")
+        }),
+        "304 already-stopped on image update must not rename/remove/create/start cashpilot-mysterium: {:?}",
+        h.log()
+    );
+    let after_mysterium: Vec<(String, String)> = h
+        .mock
+        .lock()
+        .unwrap()
+        .containers
+        .iter()
+        .filter(|c| cname(c).contains("mysterium"))
+        .map(|c| (cname(c), c["Id"].as_str().unwrap_or("").to_owned()))
+        .collect();
+    assert_eq!(
+        after_mysterium, before_mysterium,
+        "exactly one mysterium container must remain with the same name and id"
+    );
+
+    // Identity record and mismatch_held state changed during preparation must be restored.
+    assert_eq!(
+        std::fs::read_to_string(&id_path).unwrap(),
+        before_record,
+        "identity snapshot on disk must be restored after 304 stop refusal on image update"
+    );
+    let held = h
+        .state
+        .fence
+        .mismatch_held
+        .lock()
+        .unwrap()
+        .get("cashpilot-mysterium")
+        .map(|r| r.text.clone());
+    assert_eq!(
+        held.as_deref(),
+        Some("held before deploy"),
+        "mismatch_held entry cleared during preparation must be restored"
+    );
+}

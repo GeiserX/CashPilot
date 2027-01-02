@@ -1182,3 +1182,65 @@ async fn earner_stop_error_after_stopping_continues_under_only_if_running() {
         "replacement must keep password out of Docker config"
     );
 }
+
+#[tokio::test]
+async fn normal_deploy_with_stop_304_still_replaces_container() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(SecretFakeDocker {
+        omit_config_in_list: true,
+        stop_already_stopped: true,
+        ..Default::default()
+    }));
+    let cid = "4444444444444444444444444444444444444444444444444444444444444444";
+    fake.lock().unwrap().containers.insert(
+        cid.into(),
+        container_record(
+            cid,
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            &["HONEYGAIN_EMAIL=a@b.c", "HONEYGAIN_PASSWORD=legacy-pw"],
+            false,
+            None,
+        ),
+    );
+    let docker = spawn_secret_docker(fake.clone()).await;
+    let state = Arc::new(make_state(docker, dir.path()));
+    secret_env::switch_to_file(&state).unwrap();
+    let router = build_worker_router_with_state(state);
+
+    // Normal deploy (no settle_seconds, no only_if_running): HTTP 304 on stop must still replace.
+    let (_cred, mut payload) = honeygain_deploy_body(10);
+    payload["replace_existing"] = json!(true);
+    payload["expected_container"] = json!(cid);
+    let resp = router
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "normal deploy without settle_seconds or only_if_running must proceed after 304 stop, got {status}: {body}"
+    );
+
+    let guard = fake.lock().unwrap();
+    assert_eq!(guard.created.len(), 1, "replacement must be created");
+    assert_eq!(guard.started.len(), 1, "replacement must be started");
+    let new_id = &guard.started[0];
+    assert_eq!(guard.containers[new_id]["State"]["Status"], "running");
+    assert!(
+        !guard.containers.contains_key(cid),
+        "old container must be removed after replacement"
+    );
+}
