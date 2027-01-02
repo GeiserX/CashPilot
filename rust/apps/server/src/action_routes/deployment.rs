@@ -278,18 +278,8 @@ pub(super) fn shared(
     lang: &str,
 ) -> Result<(), ApiError> {
     for (key, value) in identifiers(svc, env, true) {
-        let names=store.with_connection(|c|->rusqlite::Result<_>{
-            let mut stmt=c.prepare("SELECT d.worker_id,d.value_encrypted,w.name FROM device_identities d LEFT JOIN workers w ON w.id=d.worker_id WHERE d.slug=? AND d.worker_id!=? AND d.kind='env' AND d.status='active' AND d.name=? ORDER BY d.worker_id")?;
-            let mut query=stmt.query(params![slug,id,key])?;
-            let mut found=BTreeMap::new();
-            while let Some(row)=query.next()?{
-                let other=row.get::<_,i64>(0)?;
-                if store.fernet().decrypt_value(&row.get::<_,String>(1)?).is_ok_and(|s|s==value){
-                    found.insert(other,row.get::<_,Option<String>>(2)?.unwrap_or_else(||format!("a removed worker (#{other})")));
-                }
-            }
-            Ok(found.into_values().collect::<Vec<_>>())
-        }).map_err(internal)?;
+        let names = crate::identities_routes::boxes_using(store, slug, &key, &value, id)
+            .map_err(internal)?;
         if !names.is_empty() {
             let label = rows(&svc["docker"]["env"])
                 .iter()
@@ -312,6 +302,18 @@ pub(super) fn shared(
         }
     }
     Ok(())
+}
+
+/// `copy` is the later copy that stopped a deploy whose first copies already run, or "none".
+pub(super) fn ids_not_recorded(lang: &str, copy: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        tr(
+            lang,
+            "api.device_ids_deploy_sends_could",
+            json!({ "copy": copy }),
+        ),
+    )
 }
 
 pub(super) struct Hold<'a> {
@@ -387,7 +389,7 @@ impl<'a> Hold<'a> {
             };
             tx.commit()?;
             Ok(slot)
-        }).map_err(|_|ApiError::new(StatusCode::SERVICE_UNAVAILABLE,tr(lang,"api.device_ids_deploy_sends_could",json!({"copy":"none"}))))?;
+        }).map_err(|_|ids_not_recorded(lang,"none"))?;
         hold.slot = Some(slot);
         Ok(hold)
     }
@@ -460,7 +462,7 @@ pub(super) fn refusal(
         | "proxied_only"),
     ) = err.error_code()
     {
-        let _ = audit(
+        audit_done(
             store,
             actor,
             "deploy",

@@ -1683,6 +1683,68 @@ async fn s6b2_identity_shared_then_confirmed() {
     seen.empty();
 }
 
+/// The id is changed by then: an error would make the owner change it again, and stopping
+/// there left the proxied copies on the old id.
+#[test]
+fn an_identity_change_succeeds_when_only_its_audit_row_cannot_be_written() {
+    const NAME: &str =
+        "worker_api::an_identity_change_succeeds_when_only_its_audit_row_cannot_be_written";
+    const CHILD: &str = "CASHPILOT_TEST_AUDIT_REFUSED";
+    if std::env::var_os(CHILD).is_some() {
+        return tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(change_without_audit_row());
+    }
+    // The server writes its log to stderr, so a child process is what makes it readable.
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NAME, "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&child.stderr);
+    let ran = String::from_utf8_lossy(&child.stdout);
+    assert!(child.status.success(), "{log}");
+    assert!(ran.contains("1 passed"), "{ran}");
+    let lines: Vec<_> = log.lines().filter(|l| l.contains("audit row")).collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(
+        lines[0].contains("identity_change \"honeygain|HONEYGAIN_DEVICE_NAME|copy 1\" changed"),
+        "{log}"
+    );
+    for private in ["new-box", "fresh-name", &runtime_pw()] {
+        assert!(!log.contains(private), "the log shows a private value");
+    }
+}
+
+async fn change_without_audit_row() {
+    let (env, seen) = setup().await;
+    copy_fixture(&env);
+    let old = env.store.fernet().encrypt_value("new-box").unwrap();
+    env.store.with_connection(|c| {
+        c.execute("INSERT INTO device_identities(slug,worker_id,instance,kind,name,value_encrypted,source) VALUES('honeygain',1,'1','env','HONEYGAIN_DEVICE_NAME',?,'deploy')", [old]).unwrap();
+        c.execute_batch("CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'refused'); END;").unwrap();
+    });
+    let (code, reply) = call(
+        &env,
+        Method::POST,
+        "/api/identities/1/change",
+        json!({"value":"fresh-name","expected_containers":{"1":"none","p1":"a".repeat(64)}}),
+    )
+    .await;
+    assert_eq!(code, 200, "{reply}");
+    let deploy = "/api/containers/honeygain/deploy-checked";
+    seen.take(Method::GET, &format!("{deploy}?instance=1"));
+    let sent = seen.take(Method::POST, deploy).body;
+    assert_eq!(sent["env"]["HONEYGAIN_DEVICE_NAME"], "fresh-name");
+    seen.take(Method::GET, SEND);
+    let copy = seen.take(Method::POST, SEND).body;
+    assert_eq!(
+        copy["earner"]["env"]["HONEYGAIN_DEVICE_NAME"],
+        "fresh-name-p1"
+    );
+    assert_eq!(count(&env, "SELECT count(*) FROM audit_events"), 0);
+}
+
 #[tokio::test]
 async fn s6b2_malformed_identity_reply_does_not_retire_or_audit() {
     let (env, seen) = setup().await;

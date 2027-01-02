@@ -151,21 +151,25 @@ async fn shipped_catalogs_match_the_current_english_message_order() {
 }
 
 #[tokio::test]
-#[ignore = "requires CASHPILOT_SERVER_REFERENCE at c3c833f4"]
+#[ignore = "CI checks out the 4.0.7 translation inputs"]
 async fn pinned_catalogs_match_python_utf8_script_bytes() {
-    let root =
-        PathBuf::from(std::env::var_os("CASHPILOT_SERVER_REFERENCE").unwrap()).join("app/i18n");
+    let root = PathBuf::from(
+        std::env::var_os("CASHPILOT_407_ASSETS")
+            .expect("set CASHPILOT_407_ASSETS to the 4.0.7 checkout"),
+    )
+    .join("app/i18n");
+    assert!(root.is_dir(), "missing 4.0.7 app/i18n");
     let mut catalogs = json!({});
     for locale in ["en", "es", "ar"] {
         let raw = fs::read(root.join(format!("{locale}.json"))).unwrap();
         catalogs[locale] = serde_json::from_slice(&raw).unwrap();
     }
     let fixture = json!({"catalogs": catalogs});
-    // Python bundle_js at c3c833f4, all 3,544 keys in source order.
+    // Python bundle_js at 93dda27bb, all keys in source order.
     for (path, length, tag) in [
-        ("/i18n/en.js", 316206, "\"0dcc5a34822ecc42\""),
-        ("/i18n/es.js", 357448, "\"a95c7b4ec4a04691\""),
-        ("/i18n/ar.js", 460574, "\"965d7576c8fad8f0\""),
+        ("/i18n/en.js", 329371, "\"7ca3bc759b80670c\""),
+        ("/i18n/es.js", 372255, "\"ed29a1b4c8f6fd20\""),
+        ("/i18n/ar.js", 478968, "\"6a7a5a4d873fe71f\""),
     ] {
         let (status, h, body) = send("GET", path, fixture.clone(), &[]).await;
         assert_eq!(status, 200, "{path}");

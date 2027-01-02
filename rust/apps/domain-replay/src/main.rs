@@ -87,8 +87,7 @@ fn schedule() -> Vec<Value> {
     jobs
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (kinds, cases): (Vec<String>, Cases) = serde_json::from_reader(io::stdin().lock())?;
+fn replay((kinds, cases): (Vec<String>, Cases)) -> Result<Value, Box<dyn std::error::Error>> {
     let mut observations = json!({});
     for (name, (raw, time)) in cases {
         let now = time
@@ -96,7 +95,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .transpose()?;
         observations[name.as_str()] = policy(&raw, now, &kinds);
     }
-    let output = json!({"jobs": schedule(), "policy": observations});
+    Ok(json!({"jobs": schedule(), "policy": observations}))
+}
+
+#[cfg(test)]
+fn compare_recording(change: impl FnOnce(&mut Value)) {
+    let inputs = serde_json::from_str(include_str!("../../../compat/domain/inputs.json")).unwrap();
+    type PolicyGroup = (Vec<String>, Value);
+    let (jobs, groups): (Vec<Value>, Vec<PolicyGroup>) =
+        serde_json::from_str(include_str!("../../../compat/domain/expected.json")).unwrap();
+    let mut expected = BTreeMap::new();
+    for (names, decision) in groups {
+        for name in names {
+            assert!(expected.insert(name, decision.clone()).is_none());
+        }
+    }
+    assert_eq!(jobs.len(), 19);
+    assert_eq!(expected.len(), 18);
+    let mut actual = replay(inputs).unwrap();
+    change(&mut actual);
+    assert!(actual["jobs"] == json!(jobs), "job registration changed");
+    assert!(
+        actual["policy"] == json!(expected),
+        "notification policy changed"
+    );
+}
+
+#[test]
+fn recorded_jobs_and_policy() {
+    compare_recording(|_| {});
+}
+
+#[test]
+#[should_panic(expected = "job registration changed")]
+fn rejects_changed_interval() {
+    compare_recording(|reply| reply["jobs"][0]["interval_s"] = json!(1));
+}
+
+#[test]
+#[should_panic(expected = "notification policy changed")]
+fn rejects_changed_push_decision() {
+    compare_recording(|reply| {
+        reply["policy"]["no-clock"]["kinds"]["collector"]["normal"] = json!("defer")
+    });
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let output = replay(serde_json::from_reader(io::stdin().lock())?)?;
     serde_json::to_writer(io::stdout().lock(), &output)?;
     Ok(())
 }

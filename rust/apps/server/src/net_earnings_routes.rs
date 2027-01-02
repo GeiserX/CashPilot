@@ -88,6 +88,23 @@ pub(crate) fn add_audit_event(
     })
 }
 
+/// 3.x `app/main.py:_audit`: one row for something that already happened, or a log line
+/// when it cannot be written. An action that must not go on without its row uses
+/// `add_audit_event`. The log leaves `detail` out: it can quote a worker's answer.
+pub(crate) fn audit_done(
+    store: &ServerStore,
+    actor: Option<&Principal>,
+    action: &str,
+    target: &str,
+    outcome: &str,
+    worker_id: Option<i64>,
+    detail: &str,
+) {
+    if let Err(err) = add_audit_event(store, action, target, outcome, actor, worker_id, detail) {
+        eprintln!("Could not write the audit row {action} {target:?} {outcome}: {err}");
+    }
+}
+
 fn now_utc(fixed_now: Option<DateTime<Utc>>) -> DateTime<Utc> {
     fixed_now.unwrap_or_else(Utc::now)
 }

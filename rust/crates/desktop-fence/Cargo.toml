@@ -10,6 +10,7 @@ default = []
 fakes = []
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }

@@ -108,6 +108,10 @@ hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 rcgen = "0.13"
 rustls-pki-types = "1"
+rusqlite = { version = "0.37", features = ["hooks"] }
 tempfile = "3"
 tokio = { version = "1", features = ["test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

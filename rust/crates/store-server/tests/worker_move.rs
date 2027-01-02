@@ -480,3 +480,23 @@ fn move_on_a_schema_21_connection_is_refused_before_any_write() {
         MoveWorkerOutcome::Moved
     );
 }
+
+#[test]
+fn an_old_id_with_a_wildcard_moves_only_its_own_settings() {
+    let (_dir, store) = open_test_store();
+    let new = "0123456789abcdef0123456789abcde3";
+    let wid = insert_worker(&store, "p%", "p%", "android");
+    store.set_config("worker_p%_watts", "1").unwrap();
+    store.set_config("worker_px_watts", "2").unwrap();
+    assert_eq!(
+        store
+            .move_worker_client_id(wid, "p%", new, "android")
+            .unwrap(),
+        MoveWorkerOutcome::Moved
+    );
+    let moved = config_value(&store, &format!("worker_{new}_watts"));
+    assert_eq!(moved.as_deref(), Some("1"));
+    assert_eq!(config_value(&store, "worker_p%_watts"), None);
+    let other = config_value(&store, "worker_px_watts");
+    assert_eq!(other.as_deref(), Some("2"));
+}

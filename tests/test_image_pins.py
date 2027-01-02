@@ -39,6 +39,18 @@ ALLOWED_MULTI_TAG_REPOS: dict[str, str] = {
     "traffmonetizer/cli_v2": "separate per-architecture tags (latest, arm64v8, arm32v7)",
 }
 
+# One pin in one file may stay behind: the Secure VM script still runs the Python helper of this
+# worker. Another file, another tag or another digest is a drift as before.
+ALLOWED_PINS: frozenset[tuple[str, str, str]] = frozenset(
+    {
+        (
+            "scripts/cashpilot-vm",
+            "drumsergio/cashpilot-worker:3.7.0",
+            "sha256:19a4f7df51e4f6ae5acb0a9c5156a7ee0a8c6c607312d03b4d7e5318f907719d",
+        ),
+    }
+)
+
 PIN_RE = re.compile(
     r"(?<![A-Za-z0-9._/@:-])"
     r"((?:[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?::[0-9]+)?/)*[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*)"
@@ -116,6 +128,8 @@ def find_pin_drifts(
     )
 
     for occ in occurrences:
+        if (occ.file, f"{occ.repo}:{occ.tag}", occ.digest) in ALLOWED_PINS:
+            continue
         by_repo_tag[(occ.repo, occ.tag)][occ.digest].append(occ.location)
         by_repo[occ.repo][(occ.tag, occ.digest)].append(occ.location)
 
@@ -174,6 +188,18 @@ def test_planted_fault_catches_stale_tag_copy():
     assert "example/daemon" in drifts[0]
     assert ":1.0.0@" in drifts[0]
     assert ":1.0.1@" in drifts[0]
+
+
+def test_only_the_named_file_and_digest_may_stay_behind():
+    ((file, image, digest),) = ALLOWED_PINS
+    old = f"{image}@{digest}"
+    now = scan_text(f"image: drumsergio/cashpilot-worker:9.9.9@sha256:{'a' * 64}\n", "rust/helper.rs")
+    other = old[:-1] + ("0" if old[-1] != "0" else "1")
+    assert find_pin_drifts([*now, *scan_text(f"X={old}\n", file)]) == []
+    for where, pin in [("scripts/other.sh", old), (file, other), (file, old.replace(":3.7.0@", ":3.7.1@"))]:
+        assert len(find_pin_drifts([*now, *scan_text(f"X={pin}\n", where)])) == 1, (where, pin)
+    # An exception that nobody needs any more goes.
+    assert any(f"{o.repo}:{o.tag}@{o.digest}" == old for o in scan_repo() if o.file == file)
 
 
 def test_matching_digests_pass_cleanly():

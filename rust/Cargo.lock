@@ -1453,6 +1453,7 @@ dependencies = [
  "cashpilot-desktop-native",
  "cashpilot-desktop-runtime",
  "chrono",
+ "futures-util",
  "regex",
  "reqwest",
  "rusqlite",
@@ -2606,6 +2607,7 @@ dependencies = [
  "hyper-util",
  "ipnet",
  "jiff 1.1.1",
+ "libc",
  "num-bigint",
  "rcgen",
  "regex",
@@ -2984,6 +2986,18 @@ dependencies = [
 [[package]]
 name = "cashpilot-viewer-frames"
 version = "4.0.1"
+
+[[package]]
+name = "cashpilot-vm-script-tests"
+version = "4.0.1"
+dependencies = [
+ "ipnet",
+ "regex",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.11.3",
+ "tempfile",
+]
 
 [[package]]
 name = "cashpilot-wallet-seed"

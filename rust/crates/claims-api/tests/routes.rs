@@ -65,14 +65,22 @@ async fn send_raw(
 
 #[tokio::test]
 async fn pinned_handler_sequence() {
+    compare_handlers(false).await;
+}
+
+#[tokio::test]
+#[should_panic(expected = "step 0 response changed")]
+async fn rejects_a_changed_claim_response() {
+    compare_handlers(true).await;
+}
+
+async fn compare_handlers(change_first_response: bool) {
     let app = routes();
     let case = scenario();
-    let oracle: Option<Value> = std::env::var_os("CASHPILOT_CLAIMS_ORACLE")
-        .map(|file| serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap());
+    let rows: Vec<Value> = serde_json::from_str(include_str!("responses.json")).unwrap();
     let steps = case["requests"].as_array().unwrap();
-    if let Some(rows) = &oracle {
-        assert_eq!(rows.as_array().unwrap().len(), steps.len())
-    }
+    assert_eq!(steps.len(), 17);
+    assert_eq!(rows.len(), steps.len());
     for (n, step) in steps.iter().enumerate() {
         let status = step[4].as_u64().unwrap() as u16;
         let (body, _) = send(
@@ -90,9 +98,11 @@ async fn pinned_handler_sequence() {
             Some(&step[6]),
             "step {n} {body}"
         );
-        if let Some(rows) = &oracle {
-            assert_eq!(json!([status, body]), rows[n], "step {n}")
+        let mut response = json!([status, body]);
+        if change_first_response && n == 0 {
+            response[1]["evaluated_at"] = Value::Null;
         }
+        assert_eq!(response, rows[n], "step {n} response changed");
     }
 }
 

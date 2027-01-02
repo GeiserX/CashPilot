@@ -369,6 +369,8 @@ impl HttpUpstreamTransport {
             .of(&endpoint)
             .post(&endpoint)
             .bearer_auth(token)
+            // `explain_status` knows the English texts of a server.
+            .header(reqwest::header::ACCEPT_LANGUAGE, "en")
             .json(sent)
             .send();
 
@@ -813,7 +815,7 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
         };
     }
     let says = |sentence: &str| lower.contains(&sentence.to_ascii_lowercase());
-    // The last two are the words of a 3.x server.
+    // The constants are the words of a 4.0 server, the last two those of a 3.x or 4.1 server.
     if code == 401
         && (says(refusal::WORKER_KEY)
             || says(refusal::ENROLLMENT)
@@ -1059,7 +1061,7 @@ mod tests {
             // 4.0
             "Invalid or missing per-worker API key",
             "Enrollment never completed; worker shared key is no longer accepted",
-            // 3.x
+            // 3.x and 4.1
             "Invalid or missing per-worker key",
             "Enrollment was never completed for this worker and the shared key is no longer \
              accepted for it.",
@@ -1107,6 +1109,86 @@ mod tests {
         assert_eq!(told, explain_address("not allowed"));
         let unknown = beat(to(&[&[]]), &url).await;
         assert!(matches!(unknown, TransportError::Dns(_)), "{unknown:?}");
+    }
+
+    /// The texts of 3.x and 4.1, then those of 4.0. A key that is wrong stays another answer.
+    #[test]
+    fn a_server_that_knows_this_desktop_is_not_taken_for_a_wrong_key() {
+        for (detail, code) in [
+            ("Invalid or missing per-worker key", "already-joined"),
+            (
+                "Enrollment was never completed for this worker and the shared key is no longer \
+                 accepted for it.",
+                "already-joined",
+            ),
+            ("Invalid or missing per-worker API key", "already-joined"),
+            (
+                "Enrollment never completed; worker shared key is no longer accepted",
+                "already-joined",
+            ),
+            ("Invalid API key", "key-refused"),
+        ] {
+            let refused = TransportError::Status {
+                code: 401,
+                body: serde_json::json!({ "detail": detail }).to_string(),
+                is_json: true,
+            };
+            let told = explain_error(&refused, "nas", "me");
+            assert_eq!(told.code, code, "{detail}");
+            assert_eq!(
+                told.message
+                    .contains("me is already enrolled on that server"),
+                code == "already-joined",
+                "{detail}"
+            );
+        }
+    }
+
+    /// A server answers in the language that it is asked for, and Desktop knows the English text.
+    #[tokio::test]
+    async fn a_server_is_asked_for_english_texts() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (mut asked, mut chunk) = (String::new(), [0; 4096]);
+            loop {
+                let n = stream.read(&mut chunk).unwrap();
+                assert!(n > 0, "{asked}");
+                asked.push_str(&String::from_utf8_lossy(&chunk[..n]).to_ascii_lowercase());
+                let Some((head, body)) = asked.split_once("\r\n\r\n") else {
+                    continue;
+                };
+                let length = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: "))
+                    .unwrap();
+                if body.len() >= length.parse().unwrap() {
+                    break;
+                }
+            }
+            let detail = if asked.contains("\r\naccept-language: en\r\n") {
+                "Invalid or missing per-worker key"
+            } else {
+                "Ungültiger oder fehlender Worker-Schlüssel"
+            };
+            let body = serde_json::json!({ "detail": detail }).to_string();
+            let head = format!(
+                "HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all((head + &body).as_bytes()).unwrap();
+        });
+        let payload = HeartbeatPayload::default();
+        let sent = HttpUpstreamTransport::new()
+            .send_heartbeat(&url, "k", &payload, CancellationToken::new())
+            .await;
+        server.join().unwrap();
+        let told = explain_error(&sent.err().unwrap(), "nas", "me");
+        assert_eq!(told.code, "already-joined");
     }
 
     /// The history goes out with the key too. The client for `https://` knows a way to the

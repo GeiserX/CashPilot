@@ -1,0 +1,652 @@
+{
+ "auto-full": {
+  "answer": {
+   "backend": "nft",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-8.8.4.4": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=auto",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "nft": "table ip cashpilot {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.30.0.0/16 oifname != \"cp-isolated\" counter packets 0 bytes 0 masquerade comment \"masquerade-172.30.0.0/16\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"forward-reply\"\n\t\tiifname \"cp-isolated\" ip daddr 10.0.0.0/8 counter packets 0 bytes 0 drop comment \"rfc1918-10\"\n\t\tiifname \"cp-isolated\" ip daddr 172.16.0.0/12 counter packets 0 bytes 0 drop comment \"rfc1918-172\"\n\t\tiifname \"cp-isolated\" ip daddr 192.168.0.0/16 counter packets 0 bytes 0 drop comment \"rfc1918-192\"\n\t\tiifname \"cp-isolated\" ip daddr 100.64.0.0/10 counter packets 0 bytes 0 drop comment \"cgnat\"\n\t\tiifname \"cp-isolated\" ip daddr 169.254.0.0/16 counter packets 0 bytes 0 drop comment \"link-local\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.32.0/24 counter packets 0 bytes 0 drop comment \"connected-8.8.32.0/24\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.4.4 counter packets 0 bytes 0 drop comment \"egress-8.8.4.4\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"input-reply\"\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"host\"\n\t}\n}\ntable ip6 cashpilot {\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-forward\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-host\"\n\t}\n}\n"
+  }
+ },
+ "legacy-fewer-exits": {
+  "answer": {
+   "backend": "legacy",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-8.8.4.4": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "before": "legacy-full",
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=legacy",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "v4": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-FWD - [0:0]\n:CP-IN - [0:0]\n-A INPUT -i cp-isolated -j CP-IN\n-A FORWARD -i cp-isolated -j CP-FWD\n-A CP-FWD -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment forward-reply -j RETURN\n-A CP-FWD -d 10.0.0.0/8 -m comment --comment rfc1918-10 -j DROP\n-A CP-FWD -d 172.16.0.0/12 -m comment --comment rfc1918-172 -j DROP\n-A CP-FWD -d 192.168.0.0/16 -m comment --comment rfc1918-192 -j DROP\n-A CP-FWD -d 100.64.0.0/10 -m comment --comment cgnat -j DROP\n-A CP-FWD -d 169.254.0.0/16 -m comment --comment link-local -j DROP\n-A CP-FWD -d 8.8.32.0/24 -m comment --comment \"connected-8.8.32.0/24\" -j DROP\n-A CP-FWD -d 8.8.4.4/32 -m comment --comment \"egress-8.8.4.4\" -j DROP\n-A CP-IN -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment input-reply -j RETURN\n-A CP-IN -m comment --comment host -j DROP\nCOMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-POST - [0:0]\n-A POSTROUTING -s 172.30.0.0/16 -j CP-POST\n-A CP-POST ! -o cp-isolated -m comment --comment \"masquerade-172.30.0.0/16\" -j MASQUERADE\nCOMMIT\n",
+   "v6": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP6-FWD - [0:0]\n:CP6-IN - [0:0]\n-A INPUT -i cp-isolated -j CP6-IN\n-A FORWARD -i cp-isolated -j CP6-FWD\n-A CP6-FWD -m comment --comment ipv6-forward -j DROP\n-A CP6-IN -m comment --comment ipv6-host -j DROP\nCOMMIT\n"
+  }
+ },
+ "legacy-full": {
+  "answer": {
+   "backend": "legacy",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-1.0.0.1": 0,
+    "egress-8.8.4.4": 0,
+    "egress-9.9.9.9": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0,
+    "tunnel-172.30.0.5-1.0.0.1-udp": 0,
+    "tunnel-172.30.0.5-8.8.4.4-udp": 0,
+    "tunnel-172.30.0.5-9.9.9.9-udp": 0,
+    "tunnel-172.30.0.6-9.9.9.9-tcp1080": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "1.0.0.1",
+    "8.8.4.4",
+    "9.9.9.9"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=legacy",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=9.9.9.9,1.0.0.1",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=172.30.0.5:udp,172.30.0.6:tcp:9.9.9.9:1080",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "v4": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-FWD - [0:0]\n:CP-IN - [0:0]\n-A INPUT -i cp-isolated -j CP-IN\n-A FORWARD -i cp-isolated -j CP-FWD\n-A CP-FWD -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment forward-reply -j RETURN\n-A CP-FWD -d 10.0.0.0/8 -m comment --comment rfc1918-10 -j DROP\n-A CP-FWD -d 172.16.0.0/12 -m comment --comment rfc1918-172 -j DROP\n-A CP-FWD -d 192.168.0.0/16 -m comment --comment rfc1918-192 -j DROP\n-A CP-FWD -d 100.64.0.0/10 -m comment --comment cgnat -j DROP\n-A CP-FWD -d 169.254.0.0/16 -m comment --comment link-local -j DROP\n-A CP-FWD -d 8.8.32.0/24 -m comment --comment \"connected-8.8.32.0/24\" -j DROP\n-A CP-FWD -s 172.30.0.5/32 -d 1.0.0.1/32 -p udp -m comment --comment \"tunnel-172.30.0.5-1.0.0.1-udp\" -j RETURN\n-A CP-FWD -s 172.30.0.5/32 -d 8.8.4.4/32 -p udp -m comment --comment \"tunnel-172.30.0.5-8.8.4.4-udp\" -j RETURN\n-A CP-FWD -s 172.30.0.5/32 -d 9.9.9.9/32 -p udp -m comment --comment \"tunnel-172.30.0.5-9.9.9.9-udp\" -j RETURN\n-A CP-FWD -s 172.30.0.6/32 -d 9.9.9.9/32 -p tcp -m tcp --dport 1080 -m comment --comment \"tunnel-172.30.0.6-9.9.9.9-tcp1080\" -j RETURN\n-A CP-FWD -d 1.0.0.1/32 -m comment --comment \"egress-1.0.0.1\" -j DROP\n-A CP-FWD -d 8.8.4.4/32 -m comment --comment \"egress-8.8.4.4\" -j DROP\n-A CP-FWD -d 9.9.9.9/32 -m comment --comment \"egress-9.9.9.9\" -j DROP\n-A CP-IN -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment input-reply -j RETURN\n-A CP-IN -m comment --comment host -j DROP\nCOMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-POST - [0:0]\n-A POSTROUTING -s 172.30.0.0/16 -j CP-POST\n-A CP-POST ! -o cp-isolated -m comment --comment \"masquerade-172.30.0.0/16\" -j MASQUERADE\nCOMMIT\n",
+   "v6": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP6-FWD - [0:0]\n:CP6-IN - [0:0]\n-A INPUT -i cp-isolated -j CP6-IN\n-A FORWARD -i cp-isolated -j CP6-FWD\n-A CP6-FWD -m comment --comment ipv6-forward -j DROP\n-A CP6-IN -m comment --comment ipv6-host -j DROP\nCOMMIT\n"
+  }
+ },
+ "legacy-no-ipv6": {
+  "answer": {
+   "backend": "legacy",
+   "bridge_ipv6": null,
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-8.8.4.4": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": false,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=legacy",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_IPV6=/none",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "v4": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-FWD - [0:0]\n:CP-IN - [0:0]\n-A INPUT -i cp-isolated -j CP-IN\n-A FORWARD -i cp-isolated -j CP-FWD\n-A CP-FWD -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment forward-reply -j RETURN\n-A CP-FWD -d 10.0.0.0/8 -m comment --comment rfc1918-10 -j DROP\n-A CP-FWD -d 172.16.0.0/12 -m comment --comment rfc1918-172 -j DROP\n-A CP-FWD -d 192.168.0.0/16 -m comment --comment rfc1918-192 -j DROP\n-A CP-FWD -d 100.64.0.0/10 -m comment --comment cgnat -j DROP\n-A CP-FWD -d 169.254.0.0/16 -m comment --comment link-local -j DROP\n-A CP-FWD -d 8.8.32.0/24 -m comment --comment \"connected-8.8.32.0/24\" -j DROP\n-A CP-FWD -d 8.8.4.4/32 -m comment --comment \"egress-8.8.4.4\" -j DROP\n-A CP-IN -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment input-reply -j RETURN\n-A CP-IN -m comment --comment host -j DROP\nCOMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-POST - [0:0]\n-A POSTROUTING -s 172.30.0.0/16 -j CP-POST\n-A CP-POST ! -o cp-isolated -m comment --comment \"masquerade-172.30.0.0/16\" -j MASQUERADE\nCOMMIT\n"
+  }
+ },
+ "legacy-no-routes": {
+  "answer": {
+   "backend": "legacy",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": false,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-1.0.0.1": 0,
+    "egress-8.8.4.4": 0,
+    "egress-9.9.9.9": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0,
+    "tunnel-172.30.0.5-1.0.0.1-udp": 0,
+    "tunnel-172.30.0.5-8.8.4.4-udp": 0,
+    "tunnel-172.30.0.5-9.9.9.9-udp": 0,
+    "tunnel-172.30.0.6-9.9.9.9-tcp1080": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "could not read the host's routes ([Errno 2] No such file or directory: '/none'); the table was not changed",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [],
+   "ipv6": true,
+   "matches": false,
+   "ok": false,
+   "present": true
+  },
+  "before": "legacy-full",
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=legacy",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_ROUTE=/none"
+  ],
+  "tables": {
+   "v4": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-FWD - [0:0]\n:CP-IN - [0:0]\n-A INPUT -i cp-isolated -j CP-IN\n-A FORWARD -i cp-isolated -j CP-FWD\n-A CP-FWD -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment forward-reply -j RETURN\n-A CP-FWD -d 10.0.0.0/8 -m comment --comment rfc1918-10 -j DROP\n-A CP-FWD -d 172.16.0.0/12 -m comment --comment rfc1918-172 -j DROP\n-A CP-FWD -d 192.168.0.0/16 -m comment --comment rfc1918-192 -j DROP\n-A CP-FWD -d 100.64.0.0/10 -m comment --comment cgnat -j DROP\n-A CP-FWD -d 169.254.0.0/16 -m comment --comment link-local -j DROP\n-A CP-FWD -d 8.8.32.0/24 -m comment --comment \"connected-8.8.32.0/24\" -j DROP\n-A CP-FWD -s 172.30.0.5/32 -d 1.0.0.1/32 -p udp -m comment --comment \"tunnel-172.30.0.5-1.0.0.1-udp\" -j RETURN\n-A CP-FWD -s 172.30.0.5/32 -d 8.8.4.4/32 -p udp -m comment --comment \"tunnel-172.30.0.5-8.8.4.4-udp\" -j RETURN\n-A CP-FWD -s 172.30.0.5/32 -d 9.9.9.9/32 -p udp -m comment --comment \"tunnel-172.30.0.5-9.9.9.9-udp\" -j RETURN\n-A CP-FWD -s 172.30.0.6/32 -d 9.9.9.9/32 -p tcp -m tcp --dport 1080 -m comment --comment \"tunnel-172.30.0.6-9.9.9.9-tcp1080\" -j RETURN\n-A CP-FWD -d 1.0.0.1/32 -m comment --comment \"egress-1.0.0.1\" -j DROP\n-A CP-FWD -d 8.8.4.4/32 -m comment --comment \"egress-8.8.4.4\" -j DROP\n-A CP-FWD -d 9.9.9.9/32 -m comment --comment \"egress-9.9.9.9\" -j DROP\n-A CP-IN -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment input-reply -j RETURN\n-A CP-IN -m comment --comment host -j DROP\nCOMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-POST - [0:0]\n-A POSTROUTING -s 172.30.0.0/16 -j CP-POST\n-A CP-POST ! -o cp-isolated -m comment --comment \"masquerade-172.30.0.0/16\" -j MASQUERADE\nCOMMIT\n",
+   "v6": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP6-FWD - [0:0]\n:CP6-IN - [0:0]\n-A INPUT -i cp-isolated -j CP6-IN\n-A FORWARD -i cp-isolated -j CP6-FWD\n-A CP6-FWD -m comment --comment ipv6-forward -j DROP\n-A CP6-IN -m comment --comment ipv6-host -j DROP\nCOMMIT\n"
+  }
+ },
+ "legacy-reduced": {
+  "answer": {
+   "backend": "legacy",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "masquerade-172.30.0.0/16": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "before": "legacy-full",
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=legacy",
+   "FENCE_FILTER=0",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "v4": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-FWD - [0:0]\n:CP-IN - [0:0]\n-A INPUT -i cp-isolated -j CP-IN\n-A FORWARD -i cp-isolated -j CP-FWD\nCOMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP-POST - [0:0]\n-A POSTROUTING -s 172.30.0.0/16 -j CP-POST\n-A CP-POST ! -o cp-isolated -m comment --comment \"masquerade-172.30.0.0/16\" -j MASQUERADE\nCOMMIT\n",
+   "v6": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP6-FWD - [0:0]\n:CP6-IN - [0:0]\n-A INPUT -i cp-isolated -j CP6-IN\n-A FORWARD -i cp-isolated -j CP6-FWD\nCOMMIT\n"
+  }
+ },
+ "legacy-unknown-exit": {
+  "answer": {
+   "backend": "legacy",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-1.0.0.1": 0,
+    "egress-8.8.4.4": 0,
+    "egress-9.9.9.9": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0
+   },
+   "egress": null,
+   "error": "",
+   "exits": [
+    "1.0.0.1",
+    "8.8.4.4",
+    "9.9.9.9"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "before": "legacy-full",
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=legacy",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=",
+   "FENCE_EXITS=9.9.9.9",
+   "FENCE_EXITS_COMPLETE=0",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "v4": "*mangle\n:PREROUTING ACCEPT [2:100]\n:INPUT ACCEPT [2:100]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [2:100]\n:POSTROUTING ACCEPT [2:100]\n:CP-FWD - [0:0]\n:CP-IN - [0:0]\n-A INPUT -i cp-isolated -j CP-IN\n-A FORWARD -i cp-isolated -j CP-FWD\n-A CP-FWD -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment forward-reply -j RETURN\n-A CP-FWD -d 10.0.0.0/8 -m comment --comment rfc1918-10 -j DROP\n-A CP-FWD -d 172.16.0.0/12 -m comment --comment rfc1918-172 -j DROP\n-A CP-FWD -d 192.168.0.0/16 -m comment --comment rfc1918-192 -j DROP\n-A CP-FWD -d 100.64.0.0/10 -m comment --comment cgnat -j DROP\n-A CP-FWD -d 169.254.0.0/16 -m comment --comment link-local -j DROP\n-A CP-FWD -d 8.8.32.0/24 -m comment --comment \"connected-8.8.32.0/24\" -j DROP\n-A CP-FWD -d 1.0.0.1/32 -m comment --comment \"egress-1.0.0.1\" -j DROP\n-A CP-FWD -d 8.8.4.4/32 -m comment --comment \"egress-8.8.4.4\" -j DROP\n-A CP-FWD -d 9.9.9.9/32 -m comment --comment \"egress-9.9.9.9\" -j DROP\n-A CP-IN -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment input-reply -j RETURN\n-A CP-IN -m comment --comment host -j DROP\nCOMMIT\n*nat\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:OUTPUT ACCEPT [1:60]\n:POSTROUTING ACCEPT [1:60]\n:CP-POST - [0:0]\n-A POSTROUTING -s 172.30.0.0/16 -j CP-POST\n-A CP-POST ! -o cp-isolated -m comment --comment \"masquerade-172.30.0.0/16\" -j MASQUERADE\nCOMMIT\n",
+   "v6": "*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n:CP6-FWD - [0:0]\n:CP6-IN - [0:0]\n-A INPUT -i cp-isolated -j CP6-IN\n-A FORWARD -i cp-isolated -j CP6-FWD\n-A CP6-FWD -m comment --comment ipv6-forward -j DROP\n-A CP6-IN -m comment --comment ipv6-host -j DROP\nCOMMIT\n"
+  }
+ },
+ "nft-fewer-exits": {
+  "answer": {
+   "backend": "nft",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-8.8.4.4": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "before": "nft-full",
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=nft",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "nft": "table ip cashpilot {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.30.0.0/16 oifname != \"cp-isolated\" counter packets 0 bytes 0 masquerade comment \"masquerade-172.30.0.0/16\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"forward-reply\"\n\t\tiifname \"cp-isolated\" ip daddr 10.0.0.0/8 counter packets 0 bytes 0 drop comment \"rfc1918-10\"\n\t\tiifname \"cp-isolated\" ip daddr 172.16.0.0/12 counter packets 0 bytes 0 drop comment \"rfc1918-172\"\n\t\tiifname \"cp-isolated\" ip daddr 192.168.0.0/16 counter packets 0 bytes 0 drop comment \"rfc1918-192\"\n\t\tiifname \"cp-isolated\" ip daddr 100.64.0.0/10 counter packets 0 bytes 0 drop comment \"cgnat\"\n\t\tiifname \"cp-isolated\" ip daddr 169.254.0.0/16 counter packets 0 bytes 0 drop comment \"link-local\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.32.0/24 counter packets 0 bytes 0 drop comment \"connected-8.8.32.0/24\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.4.4 counter packets 0 bytes 0 drop comment \"egress-8.8.4.4\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"input-reply\"\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"host\"\n\t}\n}\ntable ip6 cashpilot {\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-forward\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-host\"\n\t}\n}\n"
+  }
+ },
+ "nft-full": {
+  "answer": {
+   "backend": "nft",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-1.0.0.1": 0,
+    "egress-8.8.4.4": 0,
+    "egress-9.9.9.9": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0,
+    "tunnel-172.30.0.5-1.0.0.1-udp": 0,
+    "tunnel-172.30.0.5-8.8.4.4-udp": 0,
+    "tunnel-172.30.0.5-9.9.9.9-udp": 0,
+    "tunnel-172.30.0.6-9.9.9.9-tcp1080": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "1.0.0.1",
+    "8.8.4.4",
+    "9.9.9.9"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=nft",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=9.9.9.9,1.0.0.1",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=172.30.0.5:udp,172.30.0.6:tcp:9.9.9.9:1080",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "nft": "table ip cashpilot {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.30.0.0/16 oifname != \"cp-isolated\" counter packets 0 bytes 0 masquerade comment \"masquerade-172.30.0.0/16\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"forward-reply\"\n\t\tiifname \"cp-isolated\" ip daddr 10.0.0.0/8 counter packets 0 bytes 0 drop comment \"rfc1918-10\"\n\t\tiifname \"cp-isolated\" ip daddr 172.16.0.0/12 counter packets 0 bytes 0 drop comment \"rfc1918-172\"\n\t\tiifname \"cp-isolated\" ip daddr 192.168.0.0/16 counter packets 0 bytes 0 drop comment \"rfc1918-192\"\n\t\tiifname \"cp-isolated\" ip daddr 100.64.0.0/10 counter packets 0 bytes 0 drop comment \"cgnat\"\n\t\tiifname \"cp-isolated\" ip daddr 169.254.0.0/16 counter packets 0 bytes 0 drop comment \"link-local\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.32.0/24 counter packets 0 bytes 0 drop comment \"connected-8.8.32.0/24\"\n\t\tiifname \"cp-isolated\" ip saddr 172.30.0.5 ip daddr 1.0.0.1 meta l4proto udp counter packets 0 bytes 0 accept comment \"tunnel-172.30.0.5-1.0.0.1-udp\"\n\t\tiifname \"cp-isolated\" ip saddr 172.30.0.5 ip daddr 8.8.4.4 meta l4proto udp counter packets 0 bytes 0 accept comment \"tunnel-172.30.0.5-8.8.4.4-udp\"\n\t\tiifname \"cp-isolated\" ip saddr 172.30.0.5 ip daddr 9.9.9.9 meta l4proto udp counter packets 0 bytes 0 accept comment \"tunnel-172.30.0.5-9.9.9.9-udp\"\n\t\tiifname \"cp-isolated\" ip saddr 172.30.0.6 ip daddr 9.9.9.9 tcp dport 1080 counter packets 0 bytes 0 accept comment \"tunnel-172.30.0.6-9.9.9.9-tcp1080\"\n\t\tiifname \"cp-isolated\" ip daddr 1.0.0.1 counter packets 0 bytes 0 drop comment \"egress-1.0.0.1\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.4.4 counter packets 0 bytes 0 drop comment \"egress-8.8.4.4\"\n\t\tiifname \"cp-isolated\" ip daddr 9.9.9.9 counter packets 0 bytes 0 drop comment \"egress-9.9.9.9\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"input-reply\"\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"host\"\n\t}\n}\ntable ip6 cashpilot {\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-forward\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-host\"\n\t}\n}\n"
+  }
+ },
+ "nft-no-ipv6": {
+  "answer": {
+   "backend": "nft",
+   "bridge_ipv6": null,
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-8.8.4.4": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": false,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=nft",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_IPV6=/none",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "nft": "table ip cashpilot {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.30.0.0/16 oifname != \"cp-isolated\" counter packets 0 bytes 0 masquerade comment \"masquerade-172.30.0.0/16\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"forward-reply\"\n\t\tiifname \"cp-isolated\" ip daddr 10.0.0.0/8 counter packets 0 bytes 0 drop comment \"rfc1918-10\"\n\t\tiifname \"cp-isolated\" ip daddr 172.16.0.0/12 counter packets 0 bytes 0 drop comment \"rfc1918-172\"\n\t\tiifname \"cp-isolated\" ip daddr 192.168.0.0/16 counter packets 0 bytes 0 drop comment \"rfc1918-192\"\n\t\tiifname \"cp-isolated\" ip daddr 100.64.0.0/10 counter packets 0 bytes 0 drop comment \"cgnat\"\n\t\tiifname \"cp-isolated\" ip daddr 169.254.0.0/16 counter packets 0 bytes 0 drop comment \"link-local\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.32.0/24 counter packets 0 bytes 0 drop comment \"connected-8.8.32.0/24\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.4.4 counter packets 0 bytes 0 drop comment \"egress-8.8.4.4\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"input-reply\"\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"host\"\n\t}\n}\n"
+  }
+ },
+ "nft-no-routes": {
+  "answer": {
+   "backend": "nft",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": false,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-1.0.0.1": 0,
+    "egress-8.8.4.4": 0,
+    "egress-9.9.9.9": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0,
+    "tunnel-172.30.0.5-1.0.0.1-udp": 0,
+    "tunnel-172.30.0.5-8.8.4.4-udp": 0,
+    "tunnel-172.30.0.5-9.9.9.9-udp": 0,
+    "tunnel-172.30.0.6-9.9.9.9-tcp1080": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "could not read the host's routes ([Errno 2] No such file or directory: '/none'); the table was not changed",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [],
+   "ipv6": true,
+   "matches": false,
+   "ok": false,
+   "present": true
+  },
+  "before": "nft-full",
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=nft",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_EXITS=",
+   "FENCE_EXITS_COMPLETE=1",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_ROUTE=/none"
+  ],
+  "tables": {
+   "nft": "table ip cashpilot {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.30.0.0/16 oifname != \"cp-isolated\" counter packets 0 bytes 0 masquerade comment \"masquerade-172.30.0.0/16\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"forward-reply\"\n\t\tiifname \"cp-isolated\" ip daddr 10.0.0.0/8 counter packets 0 bytes 0 drop comment \"rfc1918-10\"\n\t\tiifname \"cp-isolated\" ip daddr 172.16.0.0/12 counter packets 0 bytes 0 drop comment \"rfc1918-172\"\n\t\tiifname \"cp-isolated\" ip daddr 192.168.0.0/16 counter packets 0 bytes 0 drop comment \"rfc1918-192\"\n\t\tiifname \"cp-isolated\" ip daddr 100.64.0.0/10 counter packets 0 bytes 0 drop comment \"cgnat\"\n\t\tiifname \"cp-isolated\" ip daddr 169.254.0.0/16 counter packets 0 bytes 0 drop comment \"link-local\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.32.0/24 counter packets 0 bytes 0 drop comment \"connected-8.8.32.0/24\"\n\t\tiifname \"cp-isolated\" ip saddr 172.30.0.5 ip daddr 1.0.0.1 meta l4proto udp counter packets 0 bytes 0 accept comment \"tunnel-172.30.0.5-1.0.0.1-udp\"\n\t\tiifname \"cp-isolated\" ip saddr 172.30.0.5 ip daddr 8.8.4.4 meta l4proto udp counter packets 0 bytes 0 accept comment \"tunnel-172.30.0.5-8.8.4.4-udp\"\n\t\tiifname \"cp-isolated\" ip saddr 172.30.0.5 ip daddr 9.9.9.9 meta l4proto udp counter packets 0 bytes 0 accept comment \"tunnel-172.30.0.5-9.9.9.9-udp\"\n\t\tiifname \"cp-isolated\" ip saddr 172.30.0.6 ip daddr 9.9.9.9 tcp dport 1080 counter packets 0 bytes 0 accept comment \"tunnel-172.30.0.6-9.9.9.9-tcp1080\"\n\t\tiifname \"cp-isolated\" ip daddr 1.0.0.1 counter packets 0 bytes 0 drop comment \"egress-1.0.0.1\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.4.4 counter packets 0 bytes 0 drop comment \"egress-8.8.4.4\"\n\t\tiifname \"cp-isolated\" ip daddr 9.9.9.9 counter packets 0 bytes 0 drop comment \"egress-9.9.9.9\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"input-reply\"\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"host\"\n\t}\n}\ntable ip6 cashpilot {\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-forward\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-host\"\n\t}\n}\n"
+  }
+ },
+ "nft-reduced": {
+  "answer": {
+   "backend": "nft",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "masquerade-172.30.0.0/16": 0
+   },
+   "egress": "8.8.4.4",
+   "error": "",
+   "exits": [
+    "8.8.4.4"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "before": "nft-full",
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=nft",
+   "FENCE_FILTER=0",
+   "FENCE_EGRESS=8.8.4.4",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "nft": "table ip cashpilot {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.30.0.0/16 oifname != \"cp-isolated\" counter packets 0 bytes 0 masquerade comment \"masquerade-172.30.0.0/16\"\n\t}\n}\n"
+  }
+ },
+ "nft-unknown-exit": {
+  "answer": {
+   "backend": "nft",
+   "bridge_ipv6": "fe80::42:12ff:fe34:abcd",
+   "changed": true,
+   "counters": {
+    "cgnat": 0,
+    "connected-8.8.32.0/24": 0,
+    "egress-1.0.0.1": 0,
+    "egress-8.8.4.4": 0,
+    "egress-9.9.9.9": 0,
+    "forward-reply": 0,
+    "host": 0,
+    "input-reply": 0,
+    "ipv6-forward": 0,
+    "ipv6-host": 0,
+    "link-local": 0,
+    "masquerade-172.30.0.0/16": 0,
+    "rfc1918-10": 0,
+    "rfc1918-172": 0,
+    "rfc1918-192": 0
+   },
+   "egress": null,
+   "error": "",
+   "exits": [
+    "1.0.0.1",
+    "8.8.4.4",
+    "9.9.9.9"
+   ],
+   "extra_subnets": [
+    "8.8.32.0/24"
+   ],
+   "ipv6": true,
+   "matches": true,
+   "ok": true,
+   "present": true
+  },
+  "before": "nft-full",
+  "env": [
+   "FENCE_IFACE=cp-isolated",
+   "FENCE_SUBNET=172.30.0.0/16",
+   "FENCE_PROC_IF_INET6=/fixed/if_inet6",
+   "FENCE_BACKEND=nft",
+   "FENCE_FILTER=1",
+   "FENCE_EGRESS=",
+   "FENCE_EXITS=9.9.9.9",
+   "FENCE_EXITS_COMPLETE=0",
+   "FENCE_TUNNELS=",
+   "FENCE_PROC_ROUTE=/fixed/route"
+  ],
+  "tables": {
+   "nft": "table ip cashpilot {\n\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip saddr 172.30.0.0/16 oifname != \"cp-isolated\" counter packets 0 bytes 0 masquerade comment \"masquerade-172.30.0.0/16\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"forward-reply\"\n\t\tiifname \"cp-isolated\" ip daddr 10.0.0.0/8 counter packets 0 bytes 0 drop comment \"rfc1918-10\"\n\t\tiifname \"cp-isolated\" ip daddr 172.16.0.0/12 counter packets 0 bytes 0 drop comment \"rfc1918-172\"\n\t\tiifname \"cp-isolated\" ip daddr 192.168.0.0/16 counter packets 0 bytes 0 drop comment \"rfc1918-192\"\n\t\tiifname \"cp-isolated\" ip daddr 100.64.0.0/10 counter packets 0 bytes 0 drop comment \"cgnat\"\n\t\tiifname \"cp-isolated\" ip daddr 169.254.0.0/16 counter packets 0 bytes 0 drop comment \"link-local\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.32.0/24 counter packets 0 bytes 0 drop comment \"connected-8.8.32.0/24\"\n\t\tiifname \"cp-isolated\" ip daddr 1.0.0.1 counter packets 0 bytes 0 drop comment \"egress-1.0.0.1\"\n\t\tiifname \"cp-isolated\" ip daddr 8.8.4.4 counter packets 0 bytes 0 drop comment \"egress-8.8.4.4\"\n\t\tiifname \"cp-isolated\" ip daddr 9.9.9.9 counter packets 0 bytes 0 drop comment \"egress-9.9.9.9\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" ct state established,related ct direction reply counter packets 0 bytes 0 accept comment \"input-reply\"\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"host\"\n\t}\n}\ntable ip6 cashpilot {\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-forward\"\n\t}\n\n\tchain input {\n\t\ttype filter hook input priority mangle; policy accept;\n\t\tiifname \"cp-isolated\" counter packets 0 bytes 0 drop comment \"ipv6-host\"\n\t}\n}\n"
+  }
+ }
+}

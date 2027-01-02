@@ -964,12 +964,24 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
 /// (`app/database.py:_report_unpriced`). Points are not money, so they are not a gap.
 fn log_unpriced_readings(jobs: &ServerJobs) {
     let unpriced = jobs.store.with_connection(|db| {
-        // One reading can have a row of the server and one of a desktop: one rate is enough.
+        // As in the earnings report, every source and account counts on its own. Only accounts
+        // that the user linked share one reading a day, and there the server's comes first.
         let mut rows = db.prepare(
-            "SELECT platform, currency FROM earnings
-             WHERE date >= date('now', '-30 days') AND UPPER(currency) != 'USD'
-             GROUP BY platform, account_id, date, UPPER(currency)
-             HAVING MAX(COALESCE(fx_rate_usd, 0)) <= 0",
+            "WITH intervals AS (
+               SELECT *, LEAD(effective) OVER (PARTITION BY stream ORDER BY effective) AS until
+               FROM account_rules
+             ), ranked AS (
+               SELECT e.platform, e.currency, e.fx_rate_usd, ROW_NUMBER() OVER (
+                 PARTITION BY e.platform, COALESCE(r.canonical, a.id), e.date
+                 ORDER BY (e.source='server') DESC, (e.earned IS NOT NULL) DESC,
+                          e.source, e.account_id) AS rn
+               FROM earnings e JOIN source_accounts a USING(platform, source, account_id)
+               LEFT JOIN intervals r ON r.stream = a.id AND r.effective <= e.date
+                 AND (r.until IS NULL OR r.until > e.date)
+               WHERE e.date >= date('now', '-30 days')
+             )
+             SELECT DISTINCT platform, currency FROM ranked
+             WHERE rn = 1 AND UPPER(currency) != 'USD' AND COALESCE(fx_rate_usd, 0) <= 0",
         )?;
         rows.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()

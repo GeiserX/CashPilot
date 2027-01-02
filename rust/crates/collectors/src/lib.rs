@@ -150,7 +150,12 @@ pub fn status_error(status: u16) -> Option<Output> {
     match status {
         200..=299 => None,
         401 | 403 => Some(Output::error(ErrorKind::Auth)),
-        429 | 500..=599 => Some(Output::error(ErrorKind::Transient)),
+        // The number tells a limit on requests from a provider that is down.
+        429 => Some(Output::with_error(
+            ErrorKind::Transient,
+            "temporary provider failure (HTTP 429)",
+        )),
+        500..=599 => Some(Output::error(ErrorKind::Transient)),
         _ => Some(Output::unclassified(format!("HTTP {status}"))),
     }
 }
@@ -280,7 +285,9 @@ pub fn parse(slug: &str, input: Input) -> Result<Output, String> {
     if let Some(error) = input.mismatch.into_inner() {
         return Err(error);
     }
-    if input.cursor.get() != input.responses.len() {
+    // A parser that reports an error stops there, while a live reader goes on with the next
+    // node or device. The answers that are left do not replace that error.
+    if output.state == State::Reading && input.cursor.get() != input.responses.len() {
         return Err(format!(
             "{} unused responses",
             input.responses.len() - input.cursor.get()

@@ -5,7 +5,7 @@
 #   same    the file is the original, byte for byte
 #   edited  the file was changed here; the hash is the original's
 #   new     the file was written here
-# The hash is SHA-256. tests/test_desktop_screens.py checks every line.
+# The hash is SHA-256. tests/desktop/screens.test.ts checks every line.
 
 new - frontend/.gitignore
 same ac84bd2ecb3e55e4d632586f7c2466e38cf7db576d2b04eb30d38f10bc260539 frontend/index.html

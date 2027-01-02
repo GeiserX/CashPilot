@@ -29,7 +29,7 @@ use tauri::{
 
 use crate::{cli, tray};
 
-const TITLE: &str = "CashPilotClub Desktop";
+const TITLE: &str = "CashPilot Club Desktop";
 pub(crate) const WINDOW: &str = "main";
 const INSTANCE_ID: &str = "com.cashpilot.desktop.window";
 
@@ -125,7 +125,7 @@ impl Default for TakeoverUiStatus {
         Self {
             state: "pending".to_owned(),
             reason: "starting".to_owned(),
-            detail: "Checking CashPilotClub Desktop upgrade state...".to_owned(),
+            detail: "Checking CashPilot Club Desktop upgrade state...".to_owned(),
         }
     }
 }
@@ -780,7 +780,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 let progress = TakeoverUiStatus {
                     state: "pending".to_owned(),
                     reason: "in_progress".to_owned(),
-                    detail: "Checking and migrating CashPilotClub Desktop data...".to_owned(),
+                    detail: "Checking and migrating CashPilot Club Desktop data...".to_owned(),
                 };
                 if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
                     *guard = progress.clone();
