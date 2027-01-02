@@ -94,7 +94,7 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_ISOLATION` | `auto` | `auto`, `on`, `off` | warns and uses auto | LAN isolation for earners: `auto`, `on` or `off`. The dashboard also edits it. |
 | `CASHPILOT_FENCE_EXITS` | unset | a comma-separated list | warns and skips the bad entries | Public IPv4 addresses and host names, comma-separated, of your other internet lines. The fence drops the earners' traffic to each of them, as it drops this box's own public address. |
 | `CASHPILOT_PROXIED_ONLY` | `false` | true or false | warns and uses off | Refuse earners that would run without a proxy. |
-| `CASHPILOT_EARNER_SECRETS` | unset | `env`, `file` | warns and uses env | `file` hands earner credentials to containers as files instead of environment variables, so `docker inspect` does not show them. The dashboard also edits it. |
+| `CASHPILOT_EARNER_SECRETS` | unset | `env`, `file` | warns and uses env | `file` hands earner credentials to containers as files instead of environment variables, so `docker inspect` does not show them. `env` keeps them in Docker's config. Unset, a new install uses `file`; an upgraded install keeps `env` while an earner holds a password in Docker's config, until you switch it in Settings. The dashboard also edits it. |
 | `CASHPILOT_PIDS_LIMIT` | `512` | a whole number | warns and uses 512 | The process limit of each earner container. |
 | `CASHPILOT_CONTAINER_NETWORK` | unset | text | warns and uses unset | A Docker network for earners instead of the default. |
 | `CASHPILOT_CONTAINER_DNS` | `1.1.1.1,9.9.9.9` | a comma-separated list | warns; deployments on an isolated network fail | DNS servers, comma-separated, for earners on the isolated network. |

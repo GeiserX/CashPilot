@@ -37,6 +37,11 @@ struct SecretFakeDocker {
     omit_config_in_list: bool,
     /// Optional one-shot gate on `GET /containers/json`: notifies `0` on entry and waits on `1`.
     list_gate: Option<(Arc<Notify>, Arc<Notify>)>,
+    /// When true, `POST /containers/{id}/stop` returns 304 Not Modified (already stopped).
+    stop_already_stopped: bool,
+    /// When true, `POST /containers/{id}/stop` stops the container but returns 500
+    /// (simulating a timed-out/errored stop call after our request stopped the container).
+    stop_error_after_stopping: bool,
     created: Vec<Value>,
     started: Vec<String>,
     archives: Vec<(String, Vec<u8>)>,
@@ -250,7 +255,17 @@ async fn spawn_secret_docker(state: Arc<Mutex<SecretFakeDocker>>) -> DockerClien
                     if let Some(c) = guard.containers.get_mut(&id) {
                         c["State"] = json!({"Status": "exited", "Running": false});
                     }
-                    StatusCode::NO_CONTENT.into_response()
+                    if guard.stop_already_stopped {
+                        StatusCode::NOT_MODIFIED.into_response()
+                    } else if guard.stop_error_after_stopping {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"message": "stop timed out"})),
+                        )
+                            .into_response()
+                    } else {
+                        StatusCode::NO_CONTENT.into_response()
+                    }
                 },
             ),
         )
@@ -1032,4 +1047,138 @@ async fn switch_during_inventory_read_is_not_overwritten_by_stale_legacy_result(
         "stale legacy branch must not overwrite earner_secrets_resolved after switch"
     );
     assert_eq!(secret_env::effective_mode(&state), secret_env::MODE_FILE);
+}
+
+#[tokio::test]
+async fn earner_stopped_between_inspect_and_stop_refuses_replacement() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(SecretFakeDocker {
+        omit_config_in_list: true,
+        stop_already_stopped: true,
+        ..Default::default()
+    }));
+    let cid = "2222222222222222222222222222222222222222222222222222222222222222";
+    fake.lock().unwrap().containers.insert(
+        cid.into(),
+        container_record(
+            cid,
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            &["HONEYGAIN_EMAIL=a@b.c", "HONEYGAIN_PASSWORD=legacy-pw"],
+            false,
+            None,
+        ),
+    );
+    let docker = spawn_secret_docker(fake.clone()).await;
+    let state = Arc::new(make_state(docker, dir.path()));
+    secret_env::switch_to_file(&state).unwrap();
+    let router = build_worker_router_with_state(state);
+
+    // Container is still "running" at the last inspect check, then an external
+    // `docker stop` stops it before our stop call, so Docker answers 304.
+    let (_cred, mut payload) = honeygain_deploy_body(8);
+    payload["replace_existing"] = json!(true);
+    payload["expected_container"] = json!(cid);
+    payload["only_if_running"] = json!(true);
+    let resp = router
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "304 already-stopped on stop must refuse replacement under only_if_running, got {status}: {body}"
+    );
+    assert_eq!(body["detail"]["error"], "container_stopped", "{body}");
+
+    let guard = fake.lock().unwrap();
+    assert!(
+        guard.created.is_empty(),
+        "already-stopped earner must not be replaced: {:?}",
+        guard.created
+    );
+    assert!(
+        guard.started.is_empty(),
+        "already-stopped earner must not be started: {:?}",
+        guard.started
+    );
+    assert_eq!(guard.containers[cid]["Name"], "/cashpilot-honeygain");
+    assert_eq!(guard.containers[cid]["State"]["Status"], "exited");
+}
+
+#[tokio::test]
+async fn earner_stop_error_after_stopping_continues_under_only_if_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(SecretFakeDocker {
+        omit_config_in_list: true,
+        stop_error_after_stopping: true,
+        ..Default::default()
+    }));
+    let cid = "3333333333333333333333333333333333333333333333333333333333333333";
+    fake.lock().unwrap().containers.insert(
+        cid.into(),
+        container_record(
+            cid,
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            &["HONEYGAIN_EMAIL=a@b.c", "HONEYGAIN_PASSWORD=legacy-pw"],
+            false,
+            None,
+        ),
+    );
+    let docker = spawn_secret_docker(fake.clone()).await;
+    let state = Arc::new(make_state(docker, dir.path()));
+    secret_env::switch_to_file(&state).unwrap();
+    let router = build_worker_router_with_state(state);
+
+    // Our own stop request errors (e.g. timeout), yet the container did stop.
+    // Because it was running at the check and our request stopped it (not a 304),
+    // the update must continue and start the replacement container.
+    let (cred, mut payload) = honeygain_deploy_body(9);
+    payload["replace_existing"] = json!(true);
+    payload["expected_container"] = json!(cid);
+    payload["only_if_running"] = json!(true);
+    let resp = router
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "errored stop that stopped the container must continue replacement under only_if_running, got {status}: {body}"
+    );
+
+    let guard = fake.lock().unwrap();
+    assert_eq!(guard.created.len(), 1, "replacement must be created");
+    assert_eq!(guard.started.len(), 1, "replacement must be started");
+    let new_id = &guard.started[0];
+    assert_eq!(guard.containers[new_id]["State"]["Status"], "running");
+    assert!(
+        !guard.created[0].to_string().contains(&cred),
+        "replacement must keep password out of Docker config"
+    );
 }

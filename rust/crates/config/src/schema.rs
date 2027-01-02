@@ -1028,7 +1028,7 @@ static KEYS: &[Key] = &[
     Key {
         kind: Kind::Dashboard,
         invalid: Invalid::Fallback("env"),
-        doc: "`file` hands earner credentials to containers as files instead of environment variables, so `docker inspect` does not show them.",
+        doc: "`file` hands earner credentials to containers as files instead of environment variables, so `docker inspect` does not show them. `env` keeps them in Docker's config. Unset, a new install uses `file`; an upgraded install keeps `env` while an earner holds a password in Docker's config, until you switch it in Settings.",
         example: "file",
         ..key_(
             "CASHPILOT_EARNER_SECRETS",

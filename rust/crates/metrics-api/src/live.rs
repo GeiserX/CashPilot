@@ -134,6 +134,7 @@ const ROUTES_3X: &[&str] = &[
     "/api/deployments/{slug}",
     "/api/disclosure/coverage",
     "/api/docs",
+    "/api/earner-secrets",
     "/api/earnings",
     "/api/earnings/breakdown",
     "/api/earnings/daily",
@@ -257,6 +258,7 @@ const ROUTES_3X: &[&str] = &[
     "/api/workers/retire",
     "/api/workers/{id}",
     "/api/workers/{id}/command",
+    "/api/workers/{id}/earner-secrets",
     "/api/workers/{id}/gvisor-check",
     "/api/workers/{id}/isolation",
     "/api/workers/{id}/isolation-check",
@@ -265,6 +267,7 @@ const ROUTES_3X: &[&str] = &[
     "/api/workers/{id}/secure-vm/selftest",
     "/api/workers/{worker_id}",
     "/api/workers/{worker_id}/command",
+    "/api/workers/{worker_id}/earner-secrets",
     "/api/workers/{worker_id}/gvisor-check",
     "/api/workers/{worker_id}/isolation",
     "/api/workers/{worker_id}/isolation-check",
@@ -526,6 +529,26 @@ mod tests {
         ]});
         refreshed(&fixed, 70.0);
         assert!(exposition(&fixed).contains(&sample("2.0")));
+        reset();
+    }
+
+    #[test]
+    fn earner_secrets_routes_keep_their_path_label_on_non_2xx() {
+        let _serial = serial();
+        reset();
+        http_finished("GET", "/api/earner-secrets", 401, 0.01, 5.0);
+        http_finished("POST", "/api/workers/42/earner-secrets", 403, 0.01, 5.0);
+        let text = exposition(&json!({"created_at": 1.0}));
+        for line in [
+            "cashpilot_http_requests_total{method=\"GET\",path=\"/api/earner-secrets\",status=\"401\"} 1.0\n",
+            "cashpilot_http_requests_total{method=\"POST\",path=\"/api/workers/{id}/earner-secrets\",status=\"403\"} 1.0\n",
+        ] {
+            assert!(text.contains(line), "missing {line:?} in\n{text}");
+        }
+        assert!(
+            !text.contains("path=\"/{other}\""),
+            "known earner-secrets routes must not fold to /{{other}}:\n{text}"
+        );
         reset();
     }
 }
