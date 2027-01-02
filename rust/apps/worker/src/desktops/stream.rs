@@ -8,6 +8,7 @@
 use std::future::Future;
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::extract::Request;
@@ -19,7 +20,7 @@ use cashpilot_desktop_instances::InstanceId;
 use cashpilot_desktop_stream_api::{DisplayIo, DisplayOpener, StreamError, worker_routes};
 use cashpilot_docker_peer::is_container_on_our_network;
 use cashpilot_worker_runtime::DockerError;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Problem, find, is_active};
 use crate::heartbeat::link::LinkPeer;
@@ -27,19 +28,70 @@ use crate::state::WorkerState;
 
 /// `GET /api/desktops/{id}/stream`. The caller puts the key check in front.
 pub(super) fn routes(state: Arc<WorkerState>) -> Router {
-    guarded(
-        worker_routes(Arc::new(Opener(state))),
-        is_container_on_our_network,
-    )
+    let docker = state.clone();
+    let beside_us = move |from: IpAddr| {
+        let state = docker.clone();
+        async move { is_container_on_our_network(from).await && docker_lists(&state, from).await }
+    };
+    guarded(worker_routes(Arc::new(Opener(state))), beside_us)
+}
+
+const DOCKER_WAIT: Duration = Duration::from_secs(5);
+
+/// Whether Docker lists `peer` as a container on a bridge network that this worker is on too. An
+/// overlay network reaches other machines, and a box on the LAN is not in the list. No answer
+/// means no.
+async fn docker_lists(state: &WorkerState, peer: IpAddr) -> bool {
+    let look = async {
+        for own in [state.hostname.as_str(), "cashpilot-worker"] {
+            let Ok(own) = state.docker.inspect_container(own).await else {
+                continue;
+            };
+            // With a hostname of its own choice, the second name can be another worker.
+            if own.pointer("/Config/Hostname").and_then(Value::as_str) != Some(&state.hostname) {
+                continue;
+            }
+            let networks = own.pointer("/NetworkSettings/Networks");
+            for network in networks.and_then(Value::as_object)?.values() {
+                let id = network.get("NetworkID").and_then(Value::as_str);
+                let Some(id) = id.filter(|id| !id.is_empty()) else {
+                    continue;
+                };
+                if let Ok(network) = state.docker.inspect_network(id).await
+                    && is_local_bridge_with(&network, peer)
+                {
+                    return Some(());
+                }
+            }
+            return None;
+        }
+        None
+    };
+    matches!(tokio::time::timeout(DOCKER_WAIT, look).await, Ok(Some(())))
+}
+
+fn is_local_bridge_with(network: &Value, peer: IpAddr) -> bool {
+    let address = |container: &Value| {
+        let text = container.get("IPv4Address")?.as_str()?;
+        text.split('/').next()?.parse::<IpAddr>().ok()
+    };
+    network["Driver"] == "bridge"
+        && network["Scope"] == "local"
+        && network["Containers"].as_object().is_some_and(|all| {
+            all.values()
+                .any(|one| address(one) == Some(peer.to_canonical()))
+        })
 }
 
 /// `beside_us` says whether an address is a container on one of this container's own networks.
-fn guarded<F>(routes: Router, beside_us: fn(IpAddr) -> F) -> Router
+fn guarded<N, F>(routes: Router, beside_us: N) -> Router
 where
+    N: Fn(IpAddr) -> F + Clone + Send + Sync + 'static,
     F: Future<Output = bool> + Send + 'static,
 {
-    routes.layer(middleware::from_fn(
-        move |request: Request, next: Next| async move {
+    routes.layer(middleware::from_fn(move |request: Request, next: Next| {
+        let beside_us = beside_us.clone();
+        async move {
             let private = match request.extensions().get::<LinkPeer>().copied() {
                 Some(LinkPeer::PinnedUi) => true,
                 Some(LinkPeer::Plain(from)) => beside_us(from.ip()).await,
@@ -51,8 +103,8 @@ where
             let detail = "A browser opens only over the pinned link to the server. Pair this \
                           worker on the Fleet page first";
             (StatusCode::FORBIDDEN, Json(json!({ "detail": detail }))).into_response()
-        },
-    ))
+        }
+    }))
 }
 
 struct Opener(Arc<WorkerState>);
@@ -93,9 +145,10 @@ impl DisplayOpener for Opener {
 mod tests {
     use std::net::SocketAddr;
     use std::sync::Mutex;
-    use std::time::Duration;
 
     use axum::Extension;
+    use axum::http::Uri;
+    use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
     use futures_util::{SinkExt, StreamExt};
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex, split};
     use tokio::net::{TcpListener, TcpStream};
@@ -104,6 +157,7 @@ mod tests {
     use tokio_tungstenite::tungstenite::{Error, Message};
 
     use super::*;
+    use crate::state::WorkerAuthConfig;
 
     const KEY: [u8; 8] = [4, 1, 0, 0, 0, 0, 0, 0x61];
     const SOON: Duration = Duration::from_secs(10);
@@ -198,5 +252,104 @@ mod tests {
         // The real check. No test runs as a container beside this address.
         let from = plain("192.0.2.7");
         assert_eq!(watch(from, is_container_on_our_network).await, Err(403));
+    }
+
+    /// A worker whose Docker gives `answers`, and 404 for every other path.
+    async fn beside_docker(answers: Value) -> WorkerState {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app = Router::new().fallback(async move |uri: Uri| {
+            let path = uri.path();
+            let path = path.find("/containers/").or(path.find("/networks/"));
+            let path = path.map_or("", |at| &uri.path()[at..]);
+            match answers.get(path) {
+                Some(answer) => Json(answer.clone()).into_response(),
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        });
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let auth = WorkerAuthConfig {
+            worker_key: None,
+            fleet_key: None,
+            key_pending: false,
+            worker_name: "box".to_owned(),
+            worker_url: "http://127.0.0.1:1".to_owned(),
+        };
+        let host = "127.0.0.1".to_owned();
+        let docker = DockerClient::new(DockerEndpoint::Tcp { host, port });
+        let mut state = WorkerState::new(auth, docker);
+        state.hostname = "4f1c".to_owned();
+        state
+    }
+
+    #[tokio::test]
+    async fn docker_must_list_the_neighbour_on_a_bridge_of_this_machine() {
+        let worker = |hostname: &str| {
+            json!({
+                "Config": {"Hostname": hostname},
+                "NetworkSettings": {"Networks": {"cashpilot-owned": {"NetworkID": "n1"}}},
+            })
+        };
+        let network = |driver: &str, scope: &str| {
+            json!({
+                "Driver": driver,
+                "Scope": scope,
+                "Containers": {"c1": {"Name": "cashpilot-ui", "IPv4Address": "172.18.0.5/16"}},
+            })
+        };
+        let bridge = network("bridge", "local");
+        let (me, by_name) = ("/containers/4f1c/json", "/containers/cashpilot-worker/json");
+        let server = "172.18.0.5";
+        let all = |own: &str, hostname: &str, network: &Value| {
+            let mut all = json!({"/networks/n1": network});
+            all[own] = worker(hostname);
+            all
+        };
+        for (answers, from, near, why) in [
+            (all(me, "4f1c", &bridge), server, true, "the server"),
+            (
+                all(me, "4f1c", &bridge),
+                "::ffff:172.18.0.5",
+                true,
+                "the same",
+            ),
+            (all(by_name, "4f1c", &bridge), server, true, "found by name"),
+            (all(by_name, "77aa", &bridge), server, false, "not us"),
+            (
+                all(me, "4f1c", &bridge),
+                "172.18.0.50",
+                false,
+                "not in the list",
+            ),
+            (
+                all(me, "4f1c", &network("overlay", "swarm")),
+                server,
+                false,
+                "other machines",
+            ),
+            (
+                all(me, "4f1c", &network("macvlan", "local")),
+                server,
+                false,
+                "the LAN",
+            ),
+            (
+                all(me, "4f1c", &network("bridge", "swarm")),
+                server,
+                false,
+                "not local",
+            ),
+            (
+                json!({ me: worker("4f1c") }),
+                server,
+                false,
+                "a hidden network",
+            ),
+            (json!({}), server, false, "a hidden worker"),
+        ] {
+            let state = beside_docker(answers).await;
+            let found = docker_lists(&state, from.parse().unwrap()).await;
+            assert_eq!(found, near, "{why}");
+        }
     }
 }

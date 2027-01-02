@@ -25,8 +25,11 @@ const PTR: u16 = 12;
 /// The bridge's gateway is not one: Docker shows it as the sender of whatever came in through a
 /// published port, so it can stand for any machine.
 ///
-/// One case is not seen: a Docker bridge that the owner gave a real network card as a port. Its
-/// containers look the same from the inside, and its traffic also leaves this machine.
+/// Two cases look the same from the inside: an overlay network, which reaches other machines, and
+/// a bridge with a real network card as a port, where a box on the LAN can have a name in the
+/// LAN's own DNS. So the worker also asks Docker itself. The server has no Docker and cannot
+/// tell. But it sends no picture and no typed character before the worker has accepted it, and
+/// only the owner's fleet key or a token from the Fleet page brings a new worker into its list.
 pub async fn is_container_on_our_network(peer: IpAddr) -> bool {
     let IpAddr::V4(peer) = peer.to_canonical() else {
         return false;
@@ -58,6 +61,7 @@ fn asks_only(resolv_conf: &str, resolver: IpAddr) -> bool {
 }
 
 /// `routes` is `/proc/net/route`. The address must be directly reachable, and not a gateway.
+/// Every route to it must lead to a bridge, because the kernel takes the narrowest one.
 fn on_a_bridge(peer: Ipv4Addr, routes: &str, bridge_link: impl Fn(&str) -> bool) -> bool {
     let peer = u32::from(peer);
     let mut direct = false;
@@ -75,12 +79,14 @@ fn on_a_bridge(peer: Ipv4Addr, routes: &str, bridge_link: impl Fn(&str) -> bool)
         if gateway == peer || (mask != 0 && peer == network.wrapping_add(1)) {
             return false;
         }
-        direct |= gateway == 0
-            && mask != 0
-            && peer & mask == network
-            && peer != network
-            && peer != network | !mask
-            && bridge_link(fields[0]);
+        if mask == 0 || peer & mask != network {
+            continue;
+        }
+        let itself = peer != network && peer != network | !mask;
+        if gateway != 0 || !itself || !bridge_link(fields[0]) {
+            return false;
+        }
+        direct = true;
     }
     direct
 }
@@ -308,6 +314,29 @@ eth1\t0000050A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
         assert!(
             !on_a_bridge(ip("172.20.0.3"), "head\neth0 zz\n", |_| true),
             "a table we cannot read"
+        );
+    }
+
+    /// eth0 is a bridge with `192.168.0.0/16`. The second route is part of it.
+    #[test]
+    fn a_narrower_way_out_of_the_bridge_counts() {
+        let near = |second: &str| {
+            let first = "eth0\t0000A8C0\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0";
+            let routes = format!("head\n{first}\n{second}\n");
+            on_a_bridge(ip("192.168.10.7"), &routes, |name| name != "eth1")
+        };
+        assert!(near(""));
+        assert!(
+            !near("eth1\t000AA8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0"),
+            "a macvlan"
+        );
+        assert!(
+            !near("eth0\t000AA8C0\t0900A8C0\t0003\t0\t0\t0\t00FFFFFF\t0\t0\t0"),
+            "a gateway"
+        );
+        assert!(
+            near("eth1\t0014A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0"),
+            "elsewhere"
         );
     }
 
