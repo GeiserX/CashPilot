@@ -84,12 +84,34 @@ struct FakeDockerInner {
     #[cfg(unix)]
     make_data_dir_readonly_on_get_archive: Option<PathBuf>,
     fence_read_confirmed: bool,
+    /// Requests Docker refuses: the method, a part of the path, the status and the answer.
+    refused: Vec<(Method, &'static str, StatusCode, Value)>,
     next_id: usize,
 }
 
 impl FakeDocker {
     fn calls(&self) -> Vec<String> {
         self.inner.lock().unwrap().calls.clone()
+    }
+}
+
+/// Answers the requests in `refused` before the fake Docker sees them.
+async fn refuse(
+    AxumState(d): AxumState<FakeDocker>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let answer = {
+        let st = d.inner.lock().unwrap();
+        let (method, path) = (request.method(), request.uri().path());
+        st.refused
+            .iter()
+            .find(|(m, part, _, _)| m == method && path.contains(part))
+            .map(|(_, _, status, body)| JsonResp(*status, body.clone()))
+    };
+    match answer {
+        Some(answer) => answer.into_response(),
+        None => next.run(request).await,
     }
 }
 
@@ -774,6 +796,10 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                 },
             ),
         )
+        .layer(axum::middleware::from_fn_with_state(
+            docker.clone(),
+            refuse,
+        ))
         .with_state(docker);
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -795,6 +821,14 @@ impl IntoResponse for JsonResp {
 }
 
 async fn make_worker(docker_host: &str, data_dir: &std::path::Path) -> (Arc<WorkerState>, Router) {
+    make_worker_with(docker_host, data_dir, |_| {}).await
+}
+
+async fn make_worker_with(
+    docker_host: &str,
+    data_dir: &std::path::Path,
+    change: impl FnOnce(&mut WorkerState),
+) -> (Arc<WorkerState>, Router) {
     let auth = WorkerAuthConfig {
         worker_key: Some(Secret::new(WORKER_KEY)),
         fleet_key: None,
@@ -808,6 +842,7 @@ async fn make_worker(docker_host: &str, data_dir: &std::path::Path) -> (Arc<Work
     state.data_dir = data_dir.to_path_buf();
     state.client_id = "worker-test-id".into();
     state.isolation_env = "off".into();
+    change(&mut state);
     let state = Arc::new(state);
     let app = build_worker_router_with_state(state.clone());
     (state, app)
@@ -4222,3 +4257,6 @@ async fn restore_checks_live_worker_key_issued_after_startup() {
     assert_eq!(good_st, StatusCode::OK, "{good_json}");
     assert_eq!(good_json["status"], "restored", "{good_json}");
 }
+
+#[path = "worker_restore_live/refusals.rs"]
+mod refusals;
