@@ -448,7 +448,7 @@ CHANGES = {
         "release-assets.sh: 3 mentions, 2 allowed calls",
     ),
     "a script that is not in the repository": (*_step("sh /tmp/other.sh"), "unknown script"),
-    "a script that uses git": (*_step("bash .github/scripts/site-check.py"), "site-check.py: git"),
+    "a script that uses git": (*_step("bash .github/scripts/desktop-publish.sh"), "desktop-publish.sh: git"),
     "a word the release gate reads": (CHECKOUT, f"{CHECKOUT}          # fetch-tags: true\n", "gate word tags:"),
 }
 
