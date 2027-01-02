@@ -1,0 +1,35 @@
+name: browser fixes proof
+on:
+  push:
+    branches: ["proof/browser-live-**"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {code: fixed, ref: "", want: "400 403 400"}
+          - {code: listed, ref: 90a456529cb904b3cff35cf046b4d47549210b5b, want: "403 403 403"}
+          - {code: before, ref: b9e185d342f7ad7d22c2fb3ebc3cc1bfccef89ba, want: "400 400 400"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Run it
+        env:
+          REF: ${{ matrix.ref }}
+          WANT: ${{ matrix.want }}
+        run: |
+          cp ../tests/e2e/browser_beside.py /tmp/keep.py
+          if [ -n "$REF" ]; then git checkout -q "$REF"; cp /tmp/keep.py ../tests/e2e/browser_beside.py; fi
+          cargo build --locked --release -p cashpilot-server -p cashpilot-worker -p cashpilot-socket-proxy
+          rc=0; python3 -B ../tests/e2e/browser_beside.py target/release | tee /tmp/out || rc=$?
+          got=$(sed -nE 's/^(PASS|FAIL) .*: ([0-9]+), wanted.*/\2/p' /tmp/out | tr '\n' ' ')
+          echo "rc=$rc got=$got"; [ "$got" = "$WANT " ]; [ -n "$REF" ] || [ "$rc" = 0 ]
