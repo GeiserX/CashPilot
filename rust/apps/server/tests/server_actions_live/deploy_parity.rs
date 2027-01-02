@@ -193,6 +193,36 @@ async fn plain_deploy_sends_gvisor_choice() {
 }
 
 #[tokio::test]
+async fn deploy_ignores_an_unsupported_saved_runtime_but_keeps_a_valid_default() {
+    for (saved, expected) in [
+        (json!({"default":"kata","earners":{}}), None),
+        (json!({"earners":{"honeygain":"kata"}}), None),
+        (
+            json!({"default":"runc","earners":{"honeygain":"kata"}}),
+            Some("runc"),
+        ),
+    ] {
+        let info = json!({
+            "os":"Linux", "features":["runtime_choice"],
+            "layers":{"runtimes":[{"name":"runsc","gvisor":true,"hostnet":true}]}
+        });
+        let (env, log, _) = boxed(false, 0, info, json!([])).await;
+        env.store
+            .set_config("worker_box-id_runtime_choice", &saved.to_string())
+            .unwrap();
+        let (code, body) = call(&env, Method::POST, "/api/deploy/honeygain", honey()).await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        let request = posted(&log);
+        assert!(request["image"].is_string(), "missing deploy request");
+        assert_eq!(
+            request.get("runtime_choice").cloned(),
+            expected.map(Value::from),
+            "{saved}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn command_and_import_deploy_send_gvisor_choice() {
     let info = json!({
         "os":"Linux",
@@ -3437,4 +3467,152 @@ async fn a_deploy_through_a_proxy_says_how_to_claim_the_device() {
     .await;
     assert_eq!(code, 200, "{reply}");
     assert_claim_step(&reply, &id, "Add device");
+}
+
+/// A worker from before 3.0: no target check, and every answer in English. Only its "not found"
+/// for this service starts a first deploy; any other error, in either language, stops it.
+#[tokio::test]
+async fn a_first_deploy_from_a_spanish_page_reaches_a_worker_that_answers_in_english() {
+    for (status, answer_text, code, sent) in [
+        (404, "Container for honeygain not found", 200, 1),
+        (404, "No se encontró el contenedor de honeygain", 200, 1),
+        (404, "Container for earnapp not found", 409, 0),
+        (404, "No se encontró el contenedor de earnapp", 409, 0),
+        (404, "Could not reach Docker", 409, 0),
+        (404, "Not Found", 409, 0),
+        (404, "No se encontró", 409, 0),
+        (500, "Container for honeygain not found", 409, 0),
+        (503, "No se encontró el contenedor de honeygain", 409, 0),
+    ] {
+        let env = setup_server();
+        let posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = posts.clone();
+        let app = Router::new().fallback(move |m: Method, uri: axum::http::Uri| {
+            let seen = seen.clone();
+            async move {
+                if m == Method::POST {
+                    seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    return Json(json!({"status": "ok", "container_id": CID})).into_response();
+                }
+                let (status, detail) = if uri.path().ends_with("/logs") {
+                    (StatusCode::from_u16(status).unwrap(), answer_text)
+                } else {
+                    (StatusCode::NOT_FOUND, "Not Found")
+                };
+                (status, Json(json!({"detail": detail}))).into_response()
+            }
+        });
+        let li = TcpListener::bind((local_ip(), 0)).await.unwrap();
+        let url = format!("http://{}", li.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(li, app).await.unwrap() });
+        let key = runtime_secret("wk", 221);
+        let id = insert_worker(&env.store, "old", "Old", &url, "online", Some(&key), "[]");
+
+        let mut request = req(
+            Method::POST,
+            &format!("/api/deploy/honeygain?worker_id={id}"),
+            &env.owner_cookie,
+            Some(
+                json!({"env": {"HONEYGAIN_EMAIL": "a@example.com", "HONEYGAIN_PASSWORD": runtime_pw()}}),
+            ),
+        );
+        request
+            .headers_mut()
+            .insert(header::ACCEPT_LANGUAGE, "es".parse().unwrap());
+        let answer = env.app.clone().oneshot(request).await.unwrap();
+        let got = answer.status().as_u16();
+        let body = to_bytes(answer.into_body(), 2_000_000).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert_eq!(got, code, "{status} {answer_text}: {body}");
+        // The page's own sentence, in its language.
+        assert_eq!(
+            body.contains("no pudo comprobar"),
+            code == 409,
+            "{status} {answer_text}: {body}"
+        );
+        assert_eq!(
+            posts.load(std::sync::atomic::Ordering::SeqCst),
+            sent,
+            "{status} {answer_text}"
+        );
+    }
+}
+
+async fn beat_as(env: &TestEnv, bearer: &str, cid: &str, name: &str) -> Value {
+    let request = Request::post("/api/workers/heartbeat")
+        .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"client_id":cid,"name":name,"url":format!("http://10.0.0.9:8081/{name}"),
+                   "containers":[],"apps":[],"system_info":{}})
+            .to_string(),
+        ))
+        .unwrap();
+    let response = env.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{name}");
+    serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await.unwrap()).unwrap()
+}
+
+/// Docker gives a recreated container a new ID, and a worker with no name set reports it.
+#[tokio::test]
+async fn a_recreated_worker_keeps_its_name() {
+    let env = setup_server();
+    let stored = |cid: &str| -> (String, String) {
+        env.store.with_connection(|c| {
+            c.query_row(
+                "SELECT name, url FROM workers WHERE client_id = ?1",
+                [cid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        })
+    };
+    let name = |cid: &str| stored(cid).0;
+
+    // First contact stores what it gets. The next ones cover each way a heartbeat is
+    // accepted: the key asked for again, the worker's own key, a key that is lost.
+    let cid = "a".repeat(32);
+    beat_as(&env, &env.fleet_key, &cid, "35c04a0f43f5").await;
+    assert_eq!(name(&cid), "35c04a0f43f5");
+    let key = beat_as(&env, &env.fleet_key, &cid, "b69b686b7a2b").await["worker_key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(name(&cid), "35c04a0f43f5", "an ID does not replace an ID");
+    for (reported, want) in [
+        ("charlie", "charlie"),
+        ("0111c4f0efd6", "charlie"),
+        ("new-name", "new-name"),
+        // Only the exact shape of a container ID is held back.
+        ("35c04a0f43f", "35c04a0f43f"),
+        ("35c04a0f43f5a", "35c04a0f43f5a"),
+        ("ABCDEF012345", "ABCDEF012345"),
+        ("my-host-12ab", "my-host-12ab"),
+    ] {
+        beat_as(&env, &key, &cid, reported).await;
+        let (name, url) = stored(&cid);
+        assert_eq!(name, want, "{reported}");
+        assert!(url.ends_with(reported), "the rest is still stored: {url}");
+    }
+    env.store.with_connection(|c| {
+        c.execute("UPDATE workers SET api_key_enc = 'enc:lost'", [])
+            .unwrap()
+    });
+    beat_as(&env, &env.fleet_key, &cid, "35c04a0f43f5").await;
+    assert_eq!(name(&cid), "my-host-12ab", "enrolled again");
+
+    // The same for a worker that enrolled with a one-time token and lost the reply.
+    let cid = "b".repeat(32);
+    let token = cashpilot_enrollment_api::command::new_token().unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('box', ?1, 'manual', datetime('now', '+1 hour'))",
+            [cashpilot_enrollment_api::command::token_hash(&token)],
+        )
+        .unwrap()
+    });
+    beat_as(&env, &token, &cid, "delta").await;
+    beat_as(&env, &token, &cid, "0111c4f0efd6").await;
+    assert_eq!(name(&cid), "delta");
 }

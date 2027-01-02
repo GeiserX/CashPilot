@@ -388,7 +388,7 @@ used a one-time token the first time.
 3. Download the Desktop file for your computer from the release, and check it. On Linux: `sha256sum --ignore-missing -c CashPilot-Desktop-SHA256SUMS`. On macOS, use the macOS commands in [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet): they download the file, check it, and ask the question of step 4. The app that they put in the folder `cashpilot-4` is the one to install. If you downloaded the zip in a browser, run `shasum -a 256` on it. Safari unpacks the zip and moves it to the Trash, where `shasum` answers "Operation not permitted": move the zip out of the Trash first. On Windows, run `(Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe -Algorithm SHA256).Hash` in PowerShell, with the name of your file. Compare the result of `shasum` or PowerShell with the file's line in `CashPilot-Desktop-SHA256SUMS`; upper and lower case do not matter. If you have the GitHub CLI, you can also confirm that this project's release workflow built the file: `gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot --signer-workflow GeiserX/CashPilot/.github/workflows/desktop-release.yml`, with the name of your file. The Desktop files arrive after the server's, and `CashPilot-Desktop-SHA256SUMS` comes last. If it is missing, keep 2.x until it is there.
 4. On Linux, install the packages the app needs. On Debian, Raspberry Pi OS and Ubuntu: `sudo apt install ca-certificates libwebkit2gtk-4.1-0 libayatana-appindicator3-1`. Then, on macOS and Linux, ask the new version whether it can replace yours: [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet) has the commands. On Windows, the setup asks by itself; before you open the app as one file, run `.\CashPilot-Desktop-windows-amd64.exe --check --upgrade | Out-Host; "answer $LASTEXITCODE"` in PowerShell, with the name of your file: the answers mean the same. Then install it over 2.x, and open it with the same data folder. Allow the first start to finish copying and upgrading your data. If it stops, see [If the update stops](#if-the-desktop-update-stops). The first start takes over the 2.x install: it keeps your data folder, settings, keys and pairing. Only if background earning was still on, it also stops the 2.x background helper and starts the 4.0 one in its place. It then says once what 4.0.0 does not have yet.
 5. If you turned off background earning in step 2, turn it on again in **Settings**. Check your settings, history and pairing before you remove the old installer or the copy.
-6. Homebrew users: update the cask `cashpilotclub` as usual once 4.0 is there. There is no package for winget or the AUR.
+6. Homebrew users: update the cask `cashpilotclub` with [the Homebrew steps](#update-cashpilotclub-desktop-within-40). There is no package for winget or the AUR.
 
 #### If the Desktop update stops
 
@@ -506,13 +506,25 @@ Your readings, payouts, settings and saved logins stay, because they are not ins
 3. Drag the new app to **Applications**, and choose **Replace**.
 4. Open it. macOS asks once whether you want to open an app from the Internet. The end of the **Dashboard** page shows the new version.
 
+**macOS with Homebrew**
+
+If you installed the app with Homebrew, quit it from its icon in the menu bar. Then run:
+
+```bash
+brew update
+brew trust --cask geiserx/mcp-upgrade/cashpilotclub
+brew upgrade --cask cashpilotclub
+```
+
+Open the app again. Homebrew does not load a cask from a third-party tap until you trust it, and `--cask` limits the trust to this one app. Without the trust, `brew upgrade` alone skips the app and shows no message. If the window stays open during the update, it keeps running the old version.
+
 **Linux**
 
 1. Quit the app from its icon in the top bar: **Quit CashPilotClub Desktop**.
 2. Unpack the new `.tar.gz` into the same folder as before, so that it replaces the old file.
 3. Open the app again.
 
-**The background helper** changes to the new version by itself, on macOS and Linux. This takes about one minute, and sometimes up to 15 minutes. Until then, **Settings** can say that the installed helper has another version. You do not have to do anything. Earners in Docker run on during the update.
+**The background helper** changes to the new version by itself, on macOS and Linux. This takes about one minute. If you update from 4.0.6 or earlier, it can take up to 15 minutes. Until then, **Settings** can say that the installed helper has another version. You do not have to do anything. Earners in Docker run on during the update.
 
 **Windows**
 
@@ -606,6 +618,22 @@ afterwards.
 - **Home Assistant add-on.** Restore the add-on backup made before the
   update, including its configuration and data.
 
+### API keys with the same value
+
+**Affects you if** two of `CASHPILOT_API_KEY`, `CASHPILOT_ADMIN_API_KEY` and
+`CASHPILOT_READONLY_API_KEY` have the same value. A value from a `_FILE`
+variable counts, and so does the key in `/fleet/.fleet_key` when
+`CASHPILOT_API_KEY` is not set.
+
+**What changes.** 3.x started with two equal keys. 4.0 refuses to start, because
+it cannot tell which of the two a caller sent. `check` and `check --upgrade` name
+the two variables.
+
+**What to do.** Give each key its own value before you upgrade, for example from
+`openssl rand -hex 32`. Leave `CASHPILOT_API_KEY` as it is and change the admin
+or read-only key. Then put the new value into each script, tile or app that
+uses it.
+
 ### Login CAPTCHA
 
 **Affects you if** `CASHPILOT_CAPTCHA_PROVIDER` is set on the server.
@@ -645,6 +673,22 @@ Three things differ from 3.x:
   anyone could add series without limit.
 
 **What to do.** Check any alert or graph that depends on these three points.
+
+### DNS servers of isolated containers
+
+**Affects you if** you set `CASHPILOT_CONTAINER_DNS` empty on a 3.x worker.
+
+**What changes.** In 3.x an empty value gave the isolated containers the Docker
+daemon's DNS servers. In 4.0 empty means unset, so they get `1.1.1.1` and
+`9.9.9.9`. A container keeps its DNS servers until it is next deployed.
+
+**What to do.** Nothing if these two servers are fine. To use your own resolver,
+set `CASHPILOT_CONTAINER_DNS` to its IP address, run `docker compose up -d` so
+that the worker starts again with it, and then redeploy the containers. On
+CashPilotClub's isolated network the fence drops lookups to a private address,
+such as a resolver on your LAN, so name a public one there. A resolver on the
+LAN works only on
+[a bridge of your own with a DNS exception](https://geiserx.github.io/CashPilot/home-network-security/#name-lookups-need-a-resolver-the-rules-allow).
 
 ### Earnings summary and payout progress
 
@@ -732,9 +776,9 @@ recreate any container.
 
 ### Optional: switch existing installs to file-backed earner secrets
 
-On a fresh install the README installer sets `CASHPILOT_EARNER_SECRETS=file` in `.env`. Existing installs keep the 3.x default (`env`) so nothing changes unexpectedly on upgrade.
+With `CASHPILOT_EARNER_SECRETS` unset (or empty), a new install defaults to `file` mode automatically and records the choice in `/data/.earner_secrets_file`. An upgraded install keeps `env` mode while any earner holds a password in Docker's container settings, so nothing restarts or changes unexpectedly on upgrade. Once the last such earner is removed, the worker counts as new and uses `file` mode on its next start or deploy.
 
-To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` (or set **Earner credentials** to `file` in your worker template) and recreate `cashpilot-worker`. Newly deployed or recreated earner containers then receive their credentials via read-only `0400` files instead of container environment variables, so `docker inspect` no longer exposes them.
+To switch an upgraded box right away, use **Switch to file mode** in **Settings > Earner credentials**, or set `CASHPILOT_EARNER_SECRETS=file` in `.env` (or in your worker template) and recreate `cashpilot-worker`. To force the old behaviour explicitly, set `CASHPILOT_EARNER_SECRETS=env`. Newly deployed or recreated earner containers in `file` mode receive their credentials via read-only `0400` files instead of container environment variables, so `docker inspect` no longer exposes them.
 
 ### Docker hosts (`DOCKER_HOST` and TLS variables)
 
@@ -2323,9 +2367,14 @@ next restart. It now refuses to start instead.
 **What breaks if you do nothing.** The container exits at startup with an error
 naming the path.
 
-**What to do.** Fix the mount so `/data` is writable. If a throwaway instance is
-genuinely what you want, set `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` and accept that
-stored credentials will not survive a restart.
+**What to do.** Fix the mount so `/data` is writable. For a throwaway instance,
+mount an empty writable folder or volume at `/data` and delete it afterwards.
+
+**In 4.0,** `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` does not replace a writable
+`/data`. It lets the server start without a stored key only when the database
+still works, an account already exists and no credentials are stored. The server
+then saves no provider credentials. Before you create the first account it does not
+start.
 
 **Back up `/data/.fernet_key`.** Without it, stored credentials cannot be
 decrypted, not by you, and not by us.

@@ -347,7 +347,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         eprintln!("cashpilot-server test: opening store (delay {delay_ms}ms)");
         std::thread::sleep(Duration::from_millis(delay_ms));
     }
-    let (store, _open_report) = match ServerStore::open(&data_dir, opts) {
+    let (store, open_report) = match ServerStore::open(&data_dir, opts) {
         Ok(opened) => opened,
         Err(error) => {
             let msg = error.to_string();
@@ -358,6 +358,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
             return ExitCode::FAILURE;
         }
     };
+    eprintln!("{}", open_report.upgrade);
     let interval_mins = u32::try_from(settings.collect_interval_minutes)
         .ok()
         .and_then(NonZeroU32::new)

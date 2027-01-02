@@ -41,7 +41,7 @@ and older installs separately.
 | `CASHPILOT_PROXY_BIND_MOUNTS` | empty | List exact host paths separated by commas. The [Docker socket proxy](#docker-socket-proxy) lets worker containers bind those paths. For Storj, list `/mnt/user/storj/identity` and `/mnt/user/storj/data` separately. Never include their parent. The worker applies `CASHPILOT_ALLOWED_VOLUME_ROOTS` checks to each entry. |
 | `CASHPILOT_COMPOSE_DIR` | empty | Enables the in-app update to mount the Compose folder. This exposes the folder to worker containers. Leave it unset if you use `docker compose pull && docker compose up -d`. |
 | `CASHPILOT_ALLOWED_VOLUME_ROOTS` | empty | Allows specific service folders past the volume block. System paths stay blocked. |
-| `CASHPILOT_ALLOW_EPHEMERAL_KEY` | off | Allows startup without persisting the encryption key. Credentials encrypted with that temporary key become unreadable on restart. |
+| `CASHPILOT_ALLOW_EPHEMERAL_KEY` | off | In 4.0, allows startup without storing the encryption key, if the database works, an account exists and no credentials are stored. The server then refuses to save provider credentials. In 3.x any install without stored credentials starts, and the server still saves new ones. After the next restart they are unreadable, and the server refuses to start. |
 | `CASHPILOT_CAPTCHA_PROVIDER` | off | Adds a CAPTCHA to the sign-in page. Sign-in then needs JavaScript, and both the browser and the server must reach the provider. See [Protect the sign-in page with a CAPTCHA](#protect-the-sign-in-page-with-a-captcha). |
 | `allow_delete_critical` (per request) | refuses | Requires the owner's password and signed approval for the exact [critical volumes](#irreplaceable-state). Deletion is permanent. |
 | Alert delivery (ntfy / webhook / Telegram) | inert | Nothing is sent anywhere until you configure a target. |
@@ -56,7 +56,7 @@ and older installs separately.
 | The container firewall covers the managed bridge. Other programs on the host have their own routes. | [Set up an earner VLAN](home-network-security.md#1-give-it-its-own-network-segment), [test the router](home-network-security.md#test-the-vlan) and [filter DNS](home-network-security.md#filter-dns). |
 | Standard containers share the host kernel. | Choose [gVisor](#container-runtimes-gvisor-where-it-works) for compatible earners or put the worker in a [Secure VM](secure-vm.md). |
 | Bandwidth sharing uses the connection's public IP. | Where the provider permits it, [route the service through a separate proxy and set a monthly cap](home-network-security.md#choose-an-exit-ip-and-traffic-cap). |
-| A database backup can include the decryption key. Docker can also retain credentials in container settings. | Move the key with [`CASHPILOT_ENCRYPTION_KEY_FILE`](encryption-key.md). Set [`CASHPILOT_EARNER_SECRETS=file`](earner-secrets.md) on the worker for supported services. |
+| A database backup can include the decryption key. Upgraded installs can still hold earner credentials in container settings. | Move the key with [`CASHPILOT_ENCRYPTION_KEY_FILE`](encryption-key.md). New installs keep passwords for supported earners in a file automatically; switch upgraded boxes in Settings or set [`CASHPILOT_EARNER_SECRETS=file`](earner-secrets.md). |
 | A digest identifies image contents. | For CashPilotClub releases, [verify the Cosign signature and build provenance](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md#verify-an-image) and inspect the software bill of materials (SBOM). |
 
 ## Tier 3: preference, no security dimension

@@ -16,7 +16,7 @@ use std::{
 
 use axum::extract::ConnectInfo;
 use cashpilot_config::{
-    Env, ServerSettings,
+    Env, InvalidSetting, ServerSettings,
     secrets::{PLACEHOLDERS, Secret, read_key_file},
 };
 use cashpilot_fleet_tls::listener::FleetListener;
@@ -164,52 +164,78 @@ fn resolve_or_create_secret_key(env: &Env, data_dir: &std::path::Path) -> Result
 }
 
 /// Resolve or generate the shared fleet key (`_FILE` > env > `<fleet_dir>/.fleet_key` > generate).
-fn resolve_or_create_fleet_key(
-    env: &Env,
-    fleet_dir: &std::path::Path,
-) -> Result<Option<Secret>, String> {
+/// The error says what is wrong with the file, and never holds its content.
+fn resolve_or_create_fleet_key(env: &Env, fleet_dir: &std::path::Path) -> Result<Secret, String> {
     if let Some(secret) = read_env_secret(env, "CASHPILOT_API_KEY") {
-        return Ok(Some(secret));
+        return Ok(secret);
     }
     let key_path = fleet_dir.join(".fleet_key");
     if let Ok(content) = read_key_file(&key_path) {
         let v = content.trim();
         if !v.is_empty() {
-            return Ok(Some(Secret::new(v.to_owned())));
+            return Ok(Secret::new(v.to_owned()));
         }
     }
     let mut bytes = [0u8; 32];
     SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
     let generated = hex::encode(bytes);
-    std::fs::create_dir_all(fleet_dir).map_err(|e| format!("create fleet-key directory: {e}"))?;
+    let path = key_path.display();
+    std::fs::create_dir_all(fleet_dir).map_err(|error| {
+        let folder = fleet_dir.display();
+        if fleet_dir.exists() {
+            format!("{folder} is not a folder")
+        } else {
+            format!("the folder {folder} cannot be created ({error})")
+        }
+    })?;
     match persist_new_key_io(&key_path, &generated) {
-        Ok(()) => Ok(Some(Secret::new(generated))),
+        Ok(()) => Ok(Secret::new(generated)),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             // Another container won the create race. Poll exactly as app/fleet_key.py does,
             // because the winner may have created the file before writing its contents.
             for _ in 0..20 {
-                if let Ok(content) = read_key_file(&key_path) {
-                    let value = content.trim();
-                    if !value.is_empty() {
-                        return Ok(Some(Secret::new(value.to_owned())));
-                    }
+                let content = read_key_file(&key_path)
+                    .map_err(|why| format!("{path} exists but cannot be read ({why})"))?;
+                let value = content.trim();
+                if !value.is_empty() {
+                    return Ok(Secret::new(value.to_owned()));
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            Err(format!("create key file {}: {error}", key_path.display()))
+            Err(format!("{path} exists but is empty, so delete it"))
         }
-        Err(error) => Err(format!("create key file {}: {error}", key_path.display())),
+        Err(error) => Err(format!("{path} cannot be read or created ({error})")),
     }
 }
 
-/// Resolve all server Bearer keys from environment/secret files.
-pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> Result<BearerKeys, String> {
-    Ok(BearerKeys {
+/// Say once per cause why there is no shared fleet key: the start resolves the keys twice.
+fn report_missing_fleet_key(cause: &str) {
+    static REPORTED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let mut reported = REPORTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if reported.as_deref() != Some(cause) {
+        eprintln!(
+            "ERROR: No shared fleet key: {cause}. The dashboard works, and servers that already \
+             have their own key stay connected, but no new server can join. Give the user of this \
+             container access to the fleet folder, or set CASHPILOT_API_KEY. Then restart this \
+             container, because the key is read only at the start."
+        );
+        *reported = Some(cause.to_owned());
+    }
+}
+
+/// Resolve all server Bearer keys from environment/secret files. Without a shared fleet key
+/// the server still starts, as 3.x did, and no worker can use that key.
+pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> BearerKeys {
+    BearerKeys {
         readonly: read_env_secret(env, "CASHPILOT_READONLY_API_KEY"),
         admin: read_env_secret(env, "CASHPILOT_ADMIN_API_KEY"),
-        fleet: resolve_or_create_fleet_key(env, fleet_dir)?,
+        fleet: resolve_or_create_fleet_key(env, fleet_dir)
+            .map_err(|cause| report_missing_fleet_key(&cause))
+            .ok(),
         metrics: read_metrics_token(env),
-    })
+    }
 }
 
 /// `CASHPILOT_METRICS_TOKEN` as 3.x reads it (`app/metrics.py:35`): any non-empty value is
@@ -266,14 +292,36 @@ impl hyper::body::Body for GuardedBody {
 }
 
 /// A UI connection that the listener can still close after an upgrade (a WebSocket) moved it
-/// into a handler's own task. Closing ends the reads, so the handler sees the browser leave.
+/// into a handler's own task. Closing ends the reads and fails the writes, so the handler sees
+/// the browser leave, also while it waits to write to a browser that stopped reading.
 struct UiStream {
     tcp: TcpStream,
-    /// Ready once the listener closes the stream.
-    close: oneshot::Receiver<()>,
-    closed: bool,
+    /// One signal for each direction: a signal wakes only the task that polled it last, and a
+    /// handler may read and write in two tasks.
+    close_read: CloseSignal,
+    close_write: CloseSignal,
     /// Dropped with the stream, which tells the listener that it is gone.
     _open: oneshot::Sender<()>,
+}
+
+/// Set once the listener closes the stream.
+struct CloseSignal {
+    signal: oneshot::Receiver<()>,
+    closed: bool,
+}
+
+impl CloseSignal {
+    fn pair() -> (oneshot::Sender<()>, Self) {
+        let (close, signal) = oneshot::channel();
+        let closed = false;
+        (close, Self { signal, closed })
+    }
+
+    /// Whether the stream is closed. If not, closing it wakes the task of `cx`.
+    fn poll_closed(&mut self, cx: &mut Context<'_>) -> bool {
+        self.closed = self.closed || Pin::new(&mut self.signal).poll(cx).is_ready();
+        self.closed
+    }
 }
 
 impl AsyncRead for UiStream {
@@ -282,8 +330,7 @@ impl AsyncRead for UiStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
-        self.closed = self.closed || Pin::new(&mut self.close).poll(cx).is_ready();
-        if self.closed {
+        if self.close_read.poll_closed(cx) {
             return Poll::Ready(Ok(()));
         }
         Pin::new(&mut self.tcp).poll_read(cx, buf)
@@ -296,6 +343,9 @@ impl AsyncWrite for UiStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<std::io::Result<usize>> {
+        if self.close_write.poll_closed(cx) {
+            return Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
         Pin::new(&mut self.tcp).poll_write(cx, buf)
     }
 
@@ -304,6 +354,9 @@ impl AsyncWrite for UiStream {
         cx: &mut Context<'_>,
         bufs: &[std::io::IoSlice<'_>],
     ) -> Poll<std::io::Result<usize>> {
+        if self.close_write.poll_closed(cx) {
+            return Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
         Pin::new(&mut self.tcp).poll_write_vectored(cx, bufs)
     }
 
@@ -375,12 +428,13 @@ impl PreparedServer {
                     let mut rx = conn_shutdown_rx.clone();
                     let header_timeout = self.header_read_timeout;
                     connections.spawn(async move {
-                        let (close, close_rx) = oneshot::channel();
+                        let (close_reads, close_read) = CloseSignal::pair();
+                        let (close_writes, close_write) = CloseSignal::pair();
                         let (open_tx, mut gone) = oneshot::channel::<()>();
                         let io = TokioIo::new(UiStream {
                             tcp: stream,
-                            close: close_rx,
-                            closed: false,
+                            close_read,
+                            close_write,
                             _open: open_tx,
                         });
                         let in_flight = Arc::new(AtomicUsize::new(0));
@@ -435,7 +489,8 @@ impl PreparedServer {
                             _ = async {
                                 let _ = rx.wait_for(|&stopped| stopped).await;
                             } => {
-                                let _ = close.send(());
+                                let _ = close_reads.send(());
+                                let _ = close_writes.send(());
                                 let _ = gone.await;
                             }
                         }
@@ -473,7 +528,7 @@ pub fn bind_worker_caller(
     store: Arc<ServerStore>,
     jobs: &ServerJobs,
 ) -> Result<(), String> {
-    let bearer = resolve_bearer_keys(env, &settings.common.fleet_dir)?;
+    let bearer = resolve_bearer_keys(env, &settings.common.fleet_dir);
     if let Some(secret) = bearer.fleet.as_ref()
         && !secret.expose().is_empty()
     {
@@ -502,8 +557,7 @@ pub async fn prepare_with_store(
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data_dir: {e}"))?;
 
     let secret_key = resolve_or_create_secret_key(env, &data_dir)?;
-    let bearer = resolve_bearer_keys(env, &fleet_dir)?;
-    let fleet_port = settings.fleet_port.clone().ok().flatten();
+    let bearer = resolve_bearer_keys(env, &fleet_dir);
 
     let secure_cookie = match settings.secure_cookie {
         Some(true) => SecureCookiePolicy::Always,
@@ -528,7 +582,7 @@ pub async fn prepare_with_store(
             secure_cookie,
             base_path_proxies: settings.base_path_proxies.clone(),
             metrics_enabled: settings.metrics_enabled,
-            fleet_tls_enabled: fleet_port.is_some(),
+            fleet_tls_enabled: matches!(settings.fleet_port, Ok(Some(_))),
             // Same normalisation as the scheduler in main.rs: an unusable value means 60.
             collect_interval_minutes: u32::try_from(settings.collect_interval_minutes)
                 .ok()
@@ -563,11 +617,11 @@ pub async fn prepare_with_store(
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).
-    let mut fleet_listener = FleetListener::start(
+    let mut fleet_listener = open_fleet_port(
+        &settings.fleet_port,
         &data_dir,
         bind_ip,
-        fleet_port,
-        Some(ui_port),
+        ui_port,
         routers.fleet.layer(axum::Extension(jobs.fleet.clone())),
     )
     .await;
@@ -596,6 +650,28 @@ pub async fn prepare_with_store(
         header_read_timeout: HEADER_READ_TIMEOUT,
         drain_timeout: DRAIN_TIMEOUT,
     })
+}
+
+/// A `CASHPILOT_FLEET_PORT` that is no port is a failure the owner must see, not an "off".
+async fn open_fleet_port(
+    setting: &Result<Option<u16>, InvalidSetting>,
+    data_dir: &std::path::Path,
+    bind_ip: IpAddr,
+    ui_port: u16,
+    app: axum::Router,
+) -> FleetListener {
+    match setting {
+        Ok(port) => FleetListener::start(data_dir, bind_ip, *port, Some(ui_port), app).await,
+        Err(invalid) => {
+            // Without the value: the Fleet page shows this text, and a secret may have been
+            // typed into the wrong setting.
+            let reason = InvalidSetting {
+                got: None,
+                ..invalid.clone()
+            };
+            FleetListener::failed(reason.to_string())
+        }
+    }
 }
 
 struct ServerWorkerCaller {
@@ -805,7 +881,11 @@ mod tests {
         DRAIN_TIMEOUT, FleetListener, HEADER_READ_TIMEOUT, PreparedServer, persist_new_key,
         read_metrics_token, resolve_or_create_fleet_key,
     };
-    use axum::{Router, extract::ws::WebSocketUpgrade, routing::get};
+    use axum::{
+        Router,
+        extract::ws::{Message, WebSocketUpgrade},
+        routing::get,
+    };
     use cashpilot_config::Env;
     use std::{
         net::{IpAddr, Ipv4Addr},
@@ -822,8 +902,8 @@ mod tests {
         task::JoinHandle,
     };
 
-    /// The real accept loop around a router with one echo WebSocket at `/ws`. The returned flag
-    /// is set when the echo handler ends.
+    /// The real accept loop around a router with an echo WebSocket at `/ws` and one at `/flood`
+    /// that only writes. The returned flag is set when a handler ends.
     async fn echo_server() -> (
         TcpStream,
         oneshot::Sender<()>,
@@ -832,20 +912,32 @@ mod tests {
     ) {
         let ended = Arc::new(AtomicBool::new(false));
         let handler_ended = ended.clone();
-        let ui = Router::new().route(
-            "/ws",
-            get(move |ws: WebSocketUpgrade| async move {
-                ws.on_upgrade(move |mut socket| async move {
-                    while let Some(Ok(message)) = socket.recv().await {
-                        if socket.send(message).await.is_err() {
-                            break;
+        let flood_ended = ended.clone();
+        let ui = Router::new()
+            .route(
+                "/ws",
+                get(move |ws: WebSocketUpgrade| async move {
+                    ws.on_upgrade(move |mut socket| async move {
+                        while let Some(Ok(message)) = socket.recv().await {
+                            if socket.send(message).await.is_err() {
+                                break;
+                            }
                         }
-                    }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    handler_ended.store(true, Ordering::SeqCst);
-                })
-            }),
-        );
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        handler_ended.store(true, Ordering::SeqCst);
+                    })
+                }),
+            )
+            .route(
+                "/flood",
+                get(move |ws: WebSocketUpgrade| async move {
+                    ws.on_upgrade(move |mut socket| async move {
+                        let picture = Message::Binary(vec![0; 1 << 20].into());
+                        while socket.send(picture.clone()).await.is_ok() {}
+                        flood_ended.store(true, Ordering::SeqCst);
+                    })
+                }),
+            );
         let dir = tempfile::tempdir().unwrap();
         let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
         let tcp = TcpListener::bind((ip, 0)).await.unwrap();
@@ -866,22 +958,24 @@ mod tests {
         (client, stop, run, ended)
     }
 
-    /// Upgrade `client`, then send one masked text frame and read its echo.
-    async fn upgrade_and_echo(client: &mut TcpStream) {
-        client
-            .write_all(
-                b"GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n\
-                  Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
-                  Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
-            )
-            .await
-            .unwrap();
+    /// Open the WebSocket at `path` and read the answer's head.
+    async fn upgrade(client: &mut TcpStream, path: &str) {
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n\
+             Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        client.write_all(request.as_bytes()).await.unwrap();
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
             head.push(client.read_u8().await.unwrap());
         }
         assert!(head.starts_with(b"HTTP/1.1 101 "));
+    }
 
+    /// Upgrade `client`, then send one masked text frame and read its echo.
+    async fn upgrade_and_echo(client: &mut TcpStream) {
+        upgrade(client, "/ws").await;
         // FIN + text, masked, 5 bytes, and a zero mask that leaves the bytes readable.
         client.write_all(b"\x81\x85\0\0\0\0hello").await.unwrap();
         let mut echo = [0; 7];
@@ -919,6 +1013,26 @@ mod tests {
         assert!(rest.is_empty());
     }
 
+    #[tokio::test]
+    async fn shutdown_ends_a_handler_that_waits_for_a_browser_that_stopped_reading() {
+        let (mut client, stop, run, ended) = echo_server().await;
+        upgrade(&mut client, "/flood").await;
+        // The first byte shows that the handler writes. Then nobody reads, and the socket's
+        // buffers fill up.
+        client.read_u8().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!ended.load(Ordering::SeqCst));
+
+        let start = Instant::now();
+        stop.send(()).unwrap();
+        run.await.unwrap().unwrap();
+        assert!(ended.load(Ordering::SeqCst), "the handler was left behind");
+        assert!(
+            start.elapsed() < DRAIN_TIMEOUT,
+            "waited for the drain limit"
+        );
+    }
+
     #[test]
     fn new_key_file_is_owner_only_and_create_new() {
         let dir = tempfile::tempdir().unwrap();
@@ -950,9 +1064,7 @@ mod tests {
             std::fs::write(writer_path, writer_value).unwrap();
         });
 
-        let resolved = resolve_or_create_fleet_key(&Env::default(), dir.path())
-            .unwrap()
-            .unwrap();
+        let resolved = resolve_or_create_fleet_key(&Env::default(), dir.path()).unwrap();
         writer.join().unwrap();
         assert_eq!(resolved.expose(), value);
     }
@@ -973,12 +1085,48 @@ mod tests {
     }
 
     #[test]
-    fn fleet_key_write_failure_aborts_key_resolution() {
+    fn a_generated_fleet_key_is_kept_for_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let fleet_dir = dir.path().join("fleet");
+        let first = resolve_or_create_fleet_key(&Env::default(), &fleet_dir).unwrap();
+        assert!(first.expose().len() > 20);
+        let again = resolve_or_create_fleet_key(&Env::default(), &fleet_dir).unwrap();
+        assert_eq!(again.expose(), first.expose());
+    }
+
+    #[test]
+    fn a_fleet_key_that_cannot_be_used_leaves_the_server_without_one() {
         let dir = tempfile::tempdir().unwrap();
         let blocked = dir.path().join("fleet-file");
         std::fs::write(&blocked, b"not a directory").unwrap();
-        let error = resolve_or_create_fleet_key(&Env::default(), &blocked).unwrap_err();
-        assert!(error.contains("fleet-key directory"), "{error}");
+        let empty = dir.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::write(empty.join(".fleet_key"), b" \n").unwrap();
+        let mut cases = vec![
+            (blocked.join("fleet"), "cannot be created"),
+            (blocked, "is not a folder"),
+            (empty, "exists but is empty, so delete it"),
+        ];
+        // A folder in place of the file fails to read for every user, root included.
+        if cfg!(unix) {
+            let unreadable = dir.path().join("unreadable");
+            std::fs::create_dir_all(unreadable.join(".fleet_key")).unwrap();
+            cases.push((unreadable, "exists but cannot be read (not a regular file)"));
+        }
+        for (fleet_dir, cause) in cases {
+            let error = resolve_or_create_fleet_key(&Env::default(), &fleet_dir).unwrap_err();
+            assert!(error.contains(cause), "{error}");
+            assert!(!error.contains("File exists"), "{error}");
+
+            let admin = Env::from_pairs([("CASHPILOT_ADMIN_API_KEY", "fixture-admin")]);
+            let keys = super::resolve_bearer_keys(&admin, &fleet_dir);
+            assert!(keys.fleet.is_none(), "{cause}");
+            assert!(keys.admin.is_some(), "the other keys still work");
+
+            let set = Env::from_pairs([("CASHPILOT_API_KEY", "fixture-fleet")]);
+            let keys = super::resolve_bearer_keys(&set, &fleet_dir);
+            assert_eq!(keys.fleet.unwrap().expose(), "fixture-fleet");
+        }
     }
 
     #[test]
@@ -1015,5 +1163,39 @@ mod tests {
             .find(|e| e["key"] == "CASHPILOT_API_KEY")
             .unwrap();
         assert_eq!(entry["set_via_env"], false);
+    }
+
+    #[tokio::test]
+    async fn an_invalid_fleet_port_is_a_failure_not_off() {
+        use cashpilot_fleet_tls::StatusState;
+        let dir = tempfile::tempdir().unwrap();
+        for (raw, state) in [
+            ("hunter2", StatusState::ListenerFailed),
+            ("70000", StatusState::ListenerFailed),
+            ("off", StatusState::Off),
+        ] {
+            let env = Env::from_pairs([
+                ("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap()),
+                ("CASHPILOT_FLEET_PORT", raw),
+            ]);
+            let setting = cashpilot_config::ServerSettings::read(&env)
+                .into_result()
+                .unwrap()
+                .fleet_port;
+            let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+            let port =
+                super::open_fleet_port(&setting, dir.path(), ip, 1, axum::Router::new()).await;
+            let status = port.status();
+            assert_eq!(status.state, state, "{raw}");
+            if state == StatusState::ListenerFailed {
+                let error = status.error.unwrap();
+                assert!(
+                    error.contains("CASHPILOT_FLEET_PORT: expected a port")
+                        && !error.contains(raw)
+                        && !error.ends_with('.'),
+                    "{error}"
+                );
+            }
+        }
     }
 }

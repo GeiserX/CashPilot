@@ -366,3 +366,40 @@ async fn duplicate_activity_window_does_not_re_raise_alert_when_written_is_zero(
         "duplicate activity window with written == 0 must not raise an alert"
     );
 }
+
+#[tokio::test]
+async fn host_cgroup_readings_raise_mail_and_lan_alerts() {
+    let (_dir, store) = test_store();
+    let now = Utc.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap();
+    let mut report = json!({
+        "name":"host-box", "client_id":"host-cid",
+        "system_info":{"os":"linux","containers_listed":true},
+        "containers":[]
+    });
+    let (status, _) = send_heartbeat(&store, now, report.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    store
+        .set_config("worker_host-cid_activity", "true")
+        .unwrap();
+    report["activity"] = json!({
+        "v":1, "window_end":now.timestamp(), "worker_status":"ok", "leftover_probes":[],
+        "samples":[{
+            "container":"cashpilot-honeygain", "members":["cashpilot-honeygain"],
+            "network_mode":"host", "status":"ok", "reason":"host_cgroup", "truncated":false,
+            "opens":null, "in":[],
+            "out":[
+                ["tcp","203.0.113.10",25,"public",1,{"est":1}],
+                ["tcp","192.168.1.5",22,"lan",1,{"syn_sent":2}]
+            ]
+        }]
+    });
+    let (status, body) = send_heartbeat(&store, now, report).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["activity"]["stored"], true);
+    let mut kinds: Vec<_> = stored_alerts(&store)
+        .into_iter()
+        .map(|(kind, _, _)| kind)
+        .collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["activity_lan", "activity_mail"]);
+}

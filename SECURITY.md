@@ -135,8 +135,10 @@ returns it once. After confirmation, heartbeats and commands use that
 worker's key. Keep the shared enrollment credential (`CASHPILOT_API_KEY`)
 separate from the admin key. Prefer [one-time enrollment](docs/fleet.md#add-a-server-with-a-one-time-token).
 
-No in-app password recovery; a reset requires access to the server, by design.
-Run the [recovery commands](docs/faq.md#forgot-password) in the UI container.
+The login page has no password recovery, by design. Since 4.1, an owner can
+reset another account's password under **Settings**, **Users**. When no owner
+can sign in, a reset requires access to the server: run the
+[recovery commands](docs/faq.md#forgot-password) in the UI container.
 
 | Task | 4.0 | 3.x |
 |---|---|---|
@@ -164,7 +166,7 @@ network listener. The default retention period is 400 days, with automatic
 purging.
 
 - The UI encrypts service credentials with Fernet. On first start it generates `/data/.fernet_key` unless you supply a key. Keep [the key outside the data folder](docs/encryption-key.md) with `CASHPILOT_ENCRYPTION_KEY_FILE`. This file takes priority over `/data/.fernet_key` and the restore variable `CASHPILOT_ENCRYPTION_KEY`.
-- A key that decrypts none of the stored credentials stops startup. Failure to persist a new key also stops startup unless you set `CASHPILOT_ALLOW_EPHEMERAL_KEY`. The separate `CASHPILOT_SECRET_KEY` signs sessions.
+- A key that decrypts none of the stored credentials stops startup. Failure to persist a new key also stops startup. In 4.0, `CASHPILOT_ALLOW_EPHEMERAL_KEY` lifts that only for an install that has an account and no stored credentials, and the server then saves no provider credentials. In 3.x it starts any install that has no stored credentials, and the server still saves new ones. After the next restart they are unreadable, and the server refuses to start. The separate `CASHPILOT_SECRET_KEY` signs sessions.
 - On the worker, [`CASHPILOT_EARNER_SECRETS=file`](docs/earner-secrets.md) keeps supported catalog secrets out of `docker inspect`. Check worker logs for fallback warnings. Host root can still read the running process and secret volume.
 
 #### Device IDs
@@ -303,6 +305,7 @@ below in `--certificate-identity` and `--signer-workflow`.
 | Image | Workflow in `--certificate-identity` and `--signer-workflow` |
 |---|---|
 | `drumsergio/cashpilot`, `drumsergio/cashpilot-worker`, `drumsergio/cashpilot-tunnel`, `drumsergio/cashpilot-socket-proxy` | `build.yml` |
+| `drumsergio/cashpilot-browser-chrome` | `browser-image.yml` |
 | `drumsergio/cashpilot-xmrig` | `xmrig-image.yml` |
 | `drumsergio/cashpilot-earnapp` | `earnapp-image.yml` |
 | `drumsergio/cashpilot-anyone` | `anyone-image.yml` |

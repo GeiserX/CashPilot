@@ -2,7 +2,7 @@ name: Action Pins
 
 # Every action this repo uses must exist, and its version comment must be true.
 #
-# `collector-live-check.yml` shipped a pin whose SHA shared sixteen characters
+# The former collector workflow shipped a pin whose SHA shared sixteen characters
 # with a real release commit and then diverged into a commit that never
 # existed, beside a comment naming a tag that was never published. GitHub
 # resolves actions BEFORE the first step, so that job died in "Set up job"
@@ -18,11 +18,13 @@ on:
     paths:
       - ".github/workflows/**"
       - ".github/actions/**"
+      - "rust/tools-release/**"
   push:
     branches: [main]
     paths:
       - ".github/workflows/**"
       - ".github/actions/**"
+      - "rust/tools-release/**"
   # A tag can be deleted or moved AFTER a pin is merged, so the audit is worth
   # repeating on a schedule and not only at review time.
   schedule:
@@ -32,9 +34,10 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces its older run. Every other run has its own group.
+# A new push to a pull request replaces its older run. So does a second manual start on the same
+# branch. Every other run has its own group.
 concurrency:
-  group: action-pins-${{ github.event.pull_request.number || github.run_id }}
+  group: action-pins-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.ref) || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -42,14 +45,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # The ONLY action this job uses. A guard against unresolvable actions
-      # that itself depended on several would be one bad pin away from the
-      # silence it exists to prevent; the checker is stdlib-only Python, and
-      # runners ship python3, so nothing else is needed.
+      # Use only checkout here. A broken third-party pin must not disable the audit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the release tools
+        run: cargo build --locked --manifest-path rust/Cargo.toml -p cashpilot-tools-release
 
       - name: Every action reference resolves, and its version comment is true
         env:
           # Raises the API rate limit. Read-only; a fork PR's token works too.
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/check_action_pins.py
+        run: rust/target/debug/cashpilot-tools-release check-action-pins

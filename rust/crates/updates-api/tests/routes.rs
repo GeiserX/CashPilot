@@ -5,7 +5,7 @@ use axum::{
 };
 use cashpilot_updates_api::{
     Caller, Fixture, Intent,
-    images::{Mode, Target},
+    images::{Mode, Settings, Target},
     release, routes,
 };
 use serde_json::{Value, json};
@@ -643,4 +643,22 @@ fn cr1_env_info_treats_ascii_separators_1c_to_1f_as_blank_for_api_key() {
         .expect("CASHPILOT_API_KEY row");
     assert_eq!(api_key["is_set"], json!(false));
     assert_eq!(api_key["set_via_env"], json!(false));
+}
+
+#[test]
+fn the_most_specific_choice_wins() {
+    let settings = Settings::parse(&json!({
+        "mode": "notify",
+        "workers": {"1": "off"},
+        "services": {"honeygain": "auto"}
+    }));
+    assert_eq!(settings.effective_mode(1, "honeygain"), Mode::Auto);
+    assert_eq!(settings.effective_mode(1, "grass"), Mode::Off);
+    assert_eq!(settings.effective_mode(2, "grass"), Mode::Notify);
+
+    let broken =
+        Settings::parse(&json!({"mode": "auto", "hour": 99, "workers": [], "services": "x"}));
+    assert_eq!(broken.hour, 4);
+    assert_eq!(broken.effective_mode(1, "honeygain"), Mode::Auto);
+    assert_eq!(Settings::parse(&json!("{broken")).mode, Mode::Off);
 }

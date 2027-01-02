@@ -61,7 +61,7 @@ CashPilot server revision `c3c833f` registers the router in `app/main.py`.
 See `app/routers/supporter.py` for method order and responses,
 `app/deps.py` for owner checks, `app/i18n/en.json` for details,
 `app/supporter_key.py` for the public view and name rules, and
-`tests/test_supporter_key.py::TestRoutes` for behavioral cases.
+`rust/apps/server/tests/s1_mounts_parity.rs` for behavioral cases.
 The three method entries in `compat/http/routes.jsonl` identify the route
 and leave response fields opaque.
 

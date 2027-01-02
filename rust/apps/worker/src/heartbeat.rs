@@ -839,6 +839,7 @@ pub fn advertised_features(docker_ok: bool, has_secure_vm: bool) -> Vec<&'static
         features.push("route_at_deploy");
         features.push("proxied_if_running");
         features.push("proxied_isolation");
+        features.push("earner_secrets_switch");
     }
     if has_secure_vm {
         features.push("secure_vm");
@@ -1058,11 +1059,15 @@ async fn build_heartbeat_payload_with_proxied(
     }
     if docker_ok {
         let earner_secrets = if crate::secret_env::shim_available(&state.shim_binary) {
-            state.earner_secrets_mode.as_str()
+            crate::secret_env::effective_mode(state)
         } else {
             "unavailable"
         };
         sys.insert("earner_secrets".into(), json!(earner_secrets));
+        sys.insert(
+            "earner_secrets_source".into(),
+            json!(crate::secret_env::source(state)),
+        );
         sys.insert(
             "gpu_grants".into(),
             Value::Object(crate::gpu::catalog_grants(state)),

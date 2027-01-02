@@ -2,6 +2,7 @@
 //! login-clear coordination (`DELETE /api/config/{slug}`), and fleet economics
 //! pool hashrate + Bitcoin network stats (`GET /api/fleet/economics`).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,14 +10,16 @@ use axum::{
     Json, Router,
     body::Body,
     http::{Method, Request, StatusCode, header},
+    response::IntoResponse,
     routing::get,
 };
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::{Env, ServerSettings, secrets::Secret};
+use cashpilot_pricing::Rates;
 use cashpilot_server::router::{ServerRouterConfig, build_routers_with_live_state};
 use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
 use cashpilot_server_jobs::{
-    LiveBellEntry, ServerJobs, UnlinkedDeviceInfo, jobs::collect::run_collect,
+    LiveBellEntry, LiveRates, ServerJobs, UnlinkedDeviceInfo, jobs::collect::run_collect,
 };
 use cashpilot_store_server::{OpenOptions, ServerStore};
 use serde_json::{Value, json};
@@ -28,16 +31,27 @@ fn build_live_app(
     dir: &std::path::Path,
     overrides: EndpointOverrides,
 ) -> (Arc<ServerStore>, ServerJobs, Router, String) {
+    build_live_app_with_rates(dir, overrides, None)
+}
+
+fn build_live_app_with_rates(
+    dir: &std::path::Path,
+    overrides: EndpointOverrides,
+    rates: Option<LiveRates>,
+) -> (Arc<ServerStore>, ServerJobs, Router, String) {
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
     let (store, _) = ServerStore::open(dir, OpenOptions::default()).unwrap();
     let store = Arc::new(store);
-    let jobs = ServerJobs::new(
+    let mut jobs = ServerJobs::new(
         (*store).clone(),
         settings,
         HttpClient::default().with_retry_backoff(Duration::ZERO),
         overrides,
     );
+    if let Some(rates) = rates {
+        jobs.rates = rates;
+    }
     let admin_key = "test-owner-admin-key-1234567890";
     let routers = build_routers_with_live_state(
         ServerRouterConfig {
@@ -207,66 +221,147 @@ async fn delete_config_slug_drops_in_flight_collection_and_prunes_live_bell() {
     assert_eq!(count, 0);
 }
 
+/// A pool and a bitcoin explorer with the answers recorded for 3.x
+/// (`tests/test_expected_earnings.py`): 1.2 TH/s then earned 0.00001688 BTC in 30 days.
 #[tokio::test]
-async fn fleet_economics_includes_live_pool_hashrate_and_network_stats() {
+async fn a_bitcoin_pool_shows_its_expected_bitcoin() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    const READ_AT: &str = "2026-11-26T10:00:00+00:00";
     let dir = tempfile::tempdir().unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let fake_esplora = Router::new()
+    let asked = Arc::new(AtomicUsize::new(0));
+    let down = Arc::new(AtomicBool::new(false));
+    let (count, fail) = (asked.clone(), down.clone());
+    let explorer = Router::new()
         .route(
             "/v1/mining/hashrate/3d",
-            get(|| async { Json(json!({"currentDifficulty": 80_000_000_000.0})) }),
+            get(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                let down = fail.load(Ordering::SeqCst);
+                async move {
+                    if down {
+                        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                    }
+                    Json(json!({"currentDifficulty": 134_823_837_323_272.7})).into_response()
+                }
+            }),
         )
         .route(
             "/v1/mining/reward-stats/144",
             get(|| async {
                 Json(json!({
-                    "totalReward": 45_000_000_000_i64,
-                    "startBlock": 900_000,
-                    "endBlock": 900_143
+                    "totalReward": "45263587901",
+                    "startBlock": 977_385,
+                    "endBlock": 977_528
                 }))
             }),
         );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
-        let _ = axum::serve(listener, fake_esplora).await;
+        let _ = axum::serve(listener, explorer).await;
     });
 
-    let (_store, jobs, app, admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+    let rates = LiveRates::from_rates(Rates {
+        fiat: BTreeMap::new(),
+        crypto_usd: BTreeMap::from([("BTC".to_owned(), 90_000.0)]),
+    });
+    let (store, jobs, app, admin_key) =
+        build_live_app_with_rates(dir.path(), EndpointOverrides::new(), Some(rates));
     jobs.network_stats
         .set_endpoint_override(Some(format!("http://{addr}")));
-    jobs.network_stats.record_pool_hashrate(
-        "ocean",
-        2_000_000_000_000.0,
-        "2026-12-23T17:00:00+00:00".to_owned(),
-    );
-
-    let resp = app
-        .oneshot(
-            Request::builder()
-                .method(Method::GET)
-                .uri("/api/fleet/economics")
-                .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
+    store.save_deployment("ocean", "", "external").unwrap();
+    store
+        .save_deployment("2miners-etc", "", "external")
         .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-    let body: Value = serde_json::from_slice(
-        &axum::body::to_bytes(resp.into_body(), 1024 * 1024)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    // GET /api/fleet/economics preserves the 3.x top-level shape without extra keys.
-    assert!(body.get("pool_hashrate").is_none());
-    assert!(body.get("network_stats").is_none());
+    store
+        .with_connection(|c| {
+            for (days_ago, balance) in [(3, 0.001), (1, 0.002), (0, 0.003)] {
+                c.execute(
+                    "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source, account_id)
+                     VALUES ('ocean', date('now', ?1), ?2, 'BTC', 90000.0, 'server', '')",
+                    rusqlite::params![format!("-{days_ago} days"), balance],
+                )?;
+            }
+            Ok::<_, rusqlite::Error>(())
+        })
+        .unwrap();
 
-    // NetworkStatsState still computes and caches live Bitcoin network stats directly.
-    let client = cashpilot_collectors_live::HttpClient::default();
-    let stats = jobs.network_stats.bitcoin(&client, "en").await;
-    assert_eq!(stats["state"], json!("known"));
-    assert_eq!(stats["reward_blocks"], json!(144));
+    let row = async |slug: &str| {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::get("/api/fleet/economics")
+                    .header(header::AUTHORIZATION, format!("Bearer {admin_key}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        // The two inputs are not part of the answer.
+        assert!(body.get("pool_hashrate").is_none());
+        assert!(body.get("network_stats").is_none());
+        body["machines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["slug"] == slug)
+            .unwrap_or_else(|| panic!("no row for {slug}: {body}"))
+            .clone()
+    };
+
+    // No hashrate, or only one of a pool that pays another coin: nothing to expect, and the
+    // explorer is not asked.
+    assert!(row("ocean").await["expected"].is_null());
+    jobs.network_stats
+        .record_pool_hashrate("2miners-etc", 1.2e12, READ_AT.to_owned());
+    assert!(row("2miners-etc").await["expected"].is_null());
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+
+    // Both inputs. A second page load uses the stored network figures.
+    jobs.network_stats
+        .record_pool_hashrate("ocean", 1.2e12, READ_AT.to_owned());
+    for _ in 0..2 {
+        let ocean = row("ocean").await;
+        assert_eq!(
+            ocean["expected"],
+            json!({
+                "estimate": true,
+                "state": "known",
+                "source": "127.0.0.1",
+                "currency": "BTC",
+                "hashrate_hs": 1.2e12,
+                "measured_at": READ_AT,
+                "monthly_coin": 0.00001688,
+                "monthly_usd": 1.5196,
+                "credited_days": 3,
+                "credited_days_coin": 0.00000169,
+                "credited_days_usd": 0.152,
+            })
+        );
+        // The credit itself stays what the pool credited.
+        let credited = ocean["monthly_gross"].as_f64().unwrap();
+        assert!((credited - 180.0).abs() < 1e-6, "{ocean}");
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+
+    // The stored network figures are over and the explorer does not answer: no old figure.
+    jobs.network_stats.reset_state();
+    down.store(true, Ordering::SeqCst);
+    let expected = row("ocean").await["expected"].clone();
+    assert_eq!(expected["state"], "unreachable");
+    assert_eq!(expected["hashrate_hs"], 1.2e12);
+    assert!(expected["detail"].is_string(), "{expected}");
+    assert!(expected.get("monthly_coin").is_none(), "{expected}");
+
+    // A failed collection removes the old hashrate, and the estimate with it.
+    jobs.network_stats.clear_pool_hashrate("ocean");
+    assert!(row("ocean").await["expected"].is_null());
 }
 
 #[tokio::test]

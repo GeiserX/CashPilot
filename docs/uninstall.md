@@ -222,7 +222,7 @@ Those containers carry the same `cashpilot.managed=true` label, so step 1 and st
 
 ## Remove CashPilotClub Desktop
 
-This section is for the app from [cashpilot.club/download](https://cashpilot.club/download/). On every system it has two ways: **for a while**, which keeps your data for a later install, and **for good**.
+This section is for the app from [cashpilot.club/download](https://cashpilot.club/download/) or from Homebrew. On every system it has two ways: **for a while**, which keeps your data for a later install, and **for good**.
 
 | What | macOS | Linux | Windows |
 |---|---|---|---|
@@ -238,6 +238,13 @@ This section is for the app from [cashpilot.club/download](https://cashpilot.clu
     This is the case if you use `--data-dir` or `CASHPILOT_DESKTOP_DATA_DIR`, or `XDG_DATA_HOME` on Linux. Add `--data-dir "<your folder>"` to each cleanup command below. Without this option, the command uses the folder in these variables. If the terminal does not have them, it uses the folder in the table, and that can be the data of another copy.
 
 **Leaving for good:** cash out at each provider first. Your balance stays there, not in the app.
+
+**If this computer is joined to a server,** what you do depends on the way you choose:
+
+- **For a while:** stay joined, and keep the row of this computer on the **Fleet** page of the server. The server shows that the computer has stopped reporting. When you install and open the app again, it goes on reporting.
+- **For good:** leave the server first. In **Settings**, under **How this computer runs**, choose **Switch to Run everything here**, and confirm. This works without the server too. Then press **Remove** on the row of this computer on the **Fleet** page, because the row stays there. **Remove** also deletes the Activity history of this computer on the server.
+
+If you left the server and want to join it again later, its old row must be gone first. Until then, the server refuses this computer.
 
 **Earners in Docker:** they are containers, and they run on when you quit or remove the app. Remove each of them in the app first, or use the option `--remove-all-desktop-containers` below. It removes the containers of every CashPilotClub Desktop on this computer's Docker, and no others. Their volumes and images stay, and so do the Docker network `cashpilot-isolated` and its firewall rules.
 
@@ -265,6 +272,23 @@ rm -rf ~/Library/Caches/com.wails.cashpilot-desktop ~/Library/WebKit/com.wails.c
 rm -f ~/Library/Preferences/com.wails.cashpilot-desktop.plist \
   ~/Library/LaunchAgents/.cloud.cashpilot.desktop.helper.registration.lock \
   "$HOME/Library/Application Support/com.cashpilot.desktop.keychain.lock"
+```
+
+**If you installed the app with Homebrew,** do the two steps at the top first. Then run one of these commands instead of dragging the app to the Trash:
+
+```bash
+brew uninstall --cask cashpilotclub        # for a while: your data and the keys stay
+brew uninstall --cask --zap cashpilotclub  # for good: the data folder goes to the Trash
+```
+
+`--zap` knows only the data folder in the table above. If your data are in another folder, do not use `--zap`: your data would stay, and the data of another copy could go to the Trash. Run the command under **For good** with `--data-dir "<your folder>"` instead, and then `brew uninstall --cask cashpilotclub`.
+
+If you set up the Secure VM, remove it on the app's **Security** page before you use `--zap`. After `--zap`, empty the Trash to delete the data. The keys stay in the keychain, and the steps for them are below. Both commands also remove Homebrew's trust for the app. To install it again:
+
+```bash
+brew tap geiserx/mcp-upgrade
+brew trust --cask geiserx/mcp-upgrade/cashpilotclub
+brew install --cask geiserx/mcp-upgrade/cashpilotclub
 ```
 
 **If the app is already in the Trash,** the background helper runs on until you sign out. After that, macOS keeps trying to start the missing app. Put the app back into **Applications**, or [download it again](https://cashpilot.club/download/). Then do the two steps at the top, or run the command for good, and remove the app again.

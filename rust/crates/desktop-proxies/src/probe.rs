@@ -160,8 +160,9 @@ async fn remove(
             id = found.to_owned();
         }
         if !stopped {
-            let path = format!("/containers/{id}/stop?t=2");
-            stopped = send(session, Method::POST, &path, None).await.is_ok();
+            stopped = engine::stop(session, &id, engine::TUNNEL_STOP)
+                .await
+                .is_ok();
         }
         last = engine::delete(session, &id, true).await;
         if last.is_ok() {
@@ -583,7 +584,7 @@ mod engine_test {
                         out.extend_from_slice(line);
                         socket.get_mut().write_all(&out).unwrap();
                         break;
-                    } else if first.contains("/abcd/stop?t=2") {
+                    } else if first.contains("/abcd/stop?t=10") {
                         actions.push("stop")
                     } else if first.starts_with("DELETE /containers/abcd?force=1&v=1") {
                         answer(&mut socket, &response);
@@ -604,6 +605,16 @@ mod engine_test {
                 "create", "settings", "start", "inspect", "ready", "inspect", "stop", "remove"
             ]
         );
+    }
+
+    /// Killed before its logout, a tunnel's device stays in the tailnet.
+    #[test]
+    fn a_tunnel_gets_longer_to_stop_than_its_logout_takes() {
+        let script = include_str!("../../../../tunnel/cp-tunnel");
+        let line = script.lines().find(|l| l.contains(" logout ")).unwrap();
+        let limit = line.trim().strip_prefix("timeout ").unwrap();
+        let logout: u32 = limit.split(' ').next().unwrap().parse().unwrap();
+        assert!(engine::TUNNEL_STOP > logout);
     }
 
     enum Reply {
@@ -866,7 +877,7 @@ mod engine_test {
                 run(&host, &definition, "").await.unwrap_err();
             }
             let gone = [
-                "POST /containers/abcd/stop?t=2",
+                "POST /containers/abcd/stop?t=10",
                 "DELETE /containers/abcd?force=1&v=1",
             ];
             timeout(Duration::from_secs(20), async {

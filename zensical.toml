@@ -21,7 +21,7 @@ extra_javascript = ["javascripts/language.js"]
 # site (/GOAL/ and /AUTOPILOT-WORKLOG/ answered HTTP 200): they published this
 # project's internal planning, quoted the maintainer directly and printed a
 # real Mysterium node identity address. The strict build does not catch a page
-# left out of the nav; .github/scripts/site-check.py does, after the build.
+# left out of the nav; .github/scripts/site-check.ts does, after the build.
 # This list is what keeps these files off the site.
 exclude_docs = """
 # Any name with a capital letter is a repo-facing note, never a page
@@ -42,7 +42,7 @@ DEFERRED-QUESTIONS.md
 # docs/guides/proxybase.md) rather than to the site tree — which is also why
 # --strict fails on them if they are published.
 changelog-0.x-handwritten.md
-# Translations. Each locale is its own build, made by .github/scripts/docs-i18n.py
+# Translations. Each locale is its own build, made by .github/scripts/docs-i18n.ts
 # from docs/ with these pages swapped in; English never publishes them.
 i18n/
 """
@@ -269,7 +269,7 @@ toggle.name = "Switch to dark mode"
 
 # The language switcher in the header. English is this build, at the site root.
 # Every other entry is one more build of the same docs, into site/<lang>/, made by
-# .github/scripts/docs-i18n.py: this list is the list of locales it builds. Each
+# .github/scripts/docs-i18n.ts: this list is the list of locales it builds. Each
 # name is written in its own language. Full URLs, because the theme passes a
 # relative link through its url filter, which would point each locale at itself.
 [project.extra]

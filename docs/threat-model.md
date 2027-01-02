@@ -110,7 +110,7 @@ flowchart TB
 | A deploy binds `/etc`, `/var/run` or another system folder | System folders are blocked. You can open a specific service folder, never a whole root | [app/worker_api.py][volume-roots] |
 | An earner takes the GPU on a host whose default runtime is `nvidia` | Every container without a catalog GPU grant gets `NVIDIA_VISIBLE_DEVICES=void` | [app/gpu.py][gpu-void] |
 | A custom image you add gets extra rights | A custom service can carry no ports, capabilities, devices, network mode or privileged mode | [app/custom_services.py][custom] |
-| An earner's password shows in `docker inspect` | With `CASHPILOT_EARNER_SECRETS=file`, the worker keeps most catalog passwords out of Docker's container config | [app/secret_env.py][secret-env] |
+| An earner's password shows in `docker inspect` | On a new install, and on an upgraded one once switched in Settings, the worker keeps most catalog passwords out of Docker's container config (`CASHPILOT_EARNER_SECRETS` overrides it). Stopped earners, services with a stopped copy, and proxied copies move on their next deploy | [app/secret_env.py][secret-env] |
 | A deploy or delete destroys a wallet or node identity | The worker refuses to delete a critical volume without an approval the UI signs after the owner's password check | [app/worker_api.py][critical] |
 | A provider pushes a broken build under the same tag | The daily image update watches each new container for 2 minutes. If it stops, restarts, turns unhealthy or logs a known failure, the worker starts the old container again, and tells you if that fails too. This does not catch a malicious build that keeps running. Images pinned by digest move only with a CashPilotClub release | [app/image_updates.py][image-updates] |
 
@@ -154,7 +154,7 @@ We list the gaps so that you can decide with all the facts. The details are in [
 - `tests/test_socket_proxy.py` checks the proxy policy against the catalog and fails when it gets looser. `scripts/socket_proxy_live_test.sh` runs the real proxy against a real Docker daemon. Each refused call passes when sent to the raw socket, which proves the refusal is the proxy's.
 - `tests/test_lan_fence.py` checks the firewall table. [Test your isolation](isolation-check.md) runs the same probes from the dashboard, on your own box.
 - `tests/test_proxy_tunnel.py` and `tests/test_proxy_tunnel_real_docker.py` check the tunnel. `scripts/proxy_leak_test.sh` checks that a dead proxy stops the copy, and `scripts/vpn_leak_test.sh` that a dead WireGuard server does.
-- `tests/test_setup_token.py`, `tests/test_cleartext_refusal.py`, `tests/test_custom_services.py`, `tests/test_secret_env.py` and `tests/test_image_updates.py` cover the other rows.
+- `tests/test_setup_token.py`, `tests/test_cleartext_refusal.py`, `tests/test_custom_services.py` and `tests/test_secret_env.py` cover the other rows. Image updates are tested in `rust/apps/worker/tests/worker_deploy_live/` and `rust/apps/server/src/action_routes/images/tests.rs`.
 - `tests/test_beads_batch_69.py` fails if the worker's volume and the UI's `/data` are merged.
 
 To report a gap, see [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md). Do not open a public issue.

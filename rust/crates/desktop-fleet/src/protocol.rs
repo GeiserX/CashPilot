@@ -18,6 +18,7 @@ use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret,
     read_secret, write_secret,
 };
+use cashpilot_fleet::refusal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
@@ -368,6 +369,8 @@ impl HttpUpstreamTransport {
             .of(&endpoint)
             .post(&endpoint)
             .bearer_auth(token)
+            // `explain_status` knows the English texts of a server.
+            .header(reqwest::header::ACCEPT_LANGUAGE, "en")
             .json(sent)
             .send();
 
@@ -811,8 +814,13 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
                 .to_owned(),
         };
     }
+    let says = |sentence: &str| lower.contains(&sentence.to_ascii_lowercase());
+    // The constants are the words of a 4.0 server, the last two those of a 3.x or 4.1 server.
     if code == 401
-        && (lower.contains("per-worker key") || lower.contains("enrollment was never completed"))
+        && (says(refusal::WORKER_KEY)
+            || says(refusal::ENROLLMENT)
+            || says("per-worker key")
+            || says("enrollment was never completed"))
     {
         return FailureExplanation {
             code: "already-joined".to_owned(),
@@ -827,7 +835,7 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
             message: "The server refused the fleet key.".to_owned(),
         };
     }
-    if code == 503 && lower.contains("fleet key not configured") {
+    if code == 503 && says(refusal::NO_FLEET_KEY) {
         return FailureExplanation {
             code: "no-fleet-key".to_owned(),
             message: "The server has no CASHPILOT_API_KEY configured.".to_owned(),
@@ -1032,6 +1040,51 @@ mod tests {
         sent.await.err().unwrap()
     }
 
+    /// What the app says about an answer of the server with this status and `detail`.
+    fn said(code: u16, detail: &str) -> FailureExplanation {
+        let body = serde_json::json!({ "detail": detail }).to_string();
+        let answer = TransportError::Status {
+            code,
+            body,
+            is_json: true,
+        };
+        explain_error(&answer, "nas:8080", "office")
+    }
+
+    /// A computer that left a server keeps its row there. The server then refuses the right fleet
+    /// key, and only the removal of the row helps.
+    #[test]
+    fn a_computer_whose_row_is_still_there_hears_to_remove_it() {
+        for detail in [
+            refusal::WORKER_KEY,
+            refusal::ENROLLMENT,
+            // 4.0
+            "Invalid or missing per-worker API key",
+            "Enrollment never completed; worker shared key is no longer accepted",
+            // 3.x and 4.1
+            "Invalid or missing per-worker key",
+            "Enrollment was never completed for this worker and the shared key is no longer \
+             accepted for it.",
+        ] {
+            let said = said(401, detail);
+            assert_eq!(said.code, "already-joined", "{detail}");
+            assert_eq!(
+                said.message,
+                "office is already enrolled on that server; remove it there before joining again."
+            );
+        }
+    }
+
+    #[test]
+    fn the_other_refusals_keep_their_own_reason() {
+        let wrong_key = said(401, "Invalid API key");
+        assert_eq!(wrong_key.code, "key-refused");
+        assert_eq!(wrong_key.message, "The server refused the fleet key.");
+        for detail in [refusal::NO_FLEET_KEY, "Fleet key not configured"] {
+            assert_eq!(said(503, detail).code, "no-fleet-key");
+        }
+    }
+
     /// The same address is a public computer first and one at home after that.
     #[tokio::test]
     async fn no_heartbeat_leaves_for_a_public_address_on_plain_http() {
@@ -1056,6 +1109,86 @@ mod tests {
         assert_eq!(told, explain_address("not allowed"));
         let unknown = beat(to(&[&[]]), &url).await;
         assert!(matches!(unknown, TransportError::Dns(_)), "{unknown:?}");
+    }
+
+    /// The texts of 3.x and 4.1, then those of 4.0. A key that is wrong stays another answer.
+    #[test]
+    fn a_server_that_knows_this_desktop_is_not_taken_for_a_wrong_key() {
+        for (detail, code) in [
+            ("Invalid or missing per-worker key", "already-joined"),
+            (
+                "Enrollment was never completed for this worker and the shared key is no longer \
+                 accepted for it.",
+                "already-joined",
+            ),
+            ("Invalid or missing per-worker API key", "already-joined"),
+            (
+                "Enrollment never completed; worker shared key is no longer accepted",
+                "already-joined",
+            ),
+            ("Invalid API key", "key-refused"),
+        ] {
+            let refused = TransportError::Status {
+                code: 401,
+                body: serde_json::json!({ "detail": detail }).to_string(),
+                is_json: true,
+            };
+            let told = explain_error(&refused, "nas", "me");
+            assert_eq!(told.code, code, "{detail}");
+            assert_eq!(
+                told.message
+                    .contains("me is already enrolled on that server"),
+                code == "already-joined",
+                "{detail}"
+            );
+        }
+    }
+
+    /// A server answers in the language that it is asked for, and Desktop knows the English text.
+    #[tokio::test]
+    async fn a_server_is_asked_for_english_texts() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (mut asked, mut chunk) = (String::new(), [0; 4096]);
+            loop {
+                let n = stream.read(&mut chunk).unwrap();
+                assert!(n > 0, "{asked}");
+                asked.push_str(&String::from_utf8_lossy(&chunk[..n]).to_ascii_lowercase());
+                let Some((head, body)) = asked.split_once("\r\n\r\n") else {
+                    continue;
+                };
+                let length = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: "))
+                    .unwrap();
+                if body.len() >= length.parse().unwrap() {
+                    break;
+                }
+            }
+            let detail = if asked.contains("\r\naccept-language: en\r\n") {
+                "Invalid or missing per-worker key"
+            } else {
+                "Ungültiger oder fehlender Worker-Schlüssel"
+            };
+            let body = serde_json::json!({ "detail": detail }).to_string();
+            let head = format!(
+                "HTTP/1.1 401 Unauthorized\r\ncontent-type: application/json\r\n\
+                 content-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all((head + &body).as_bytes()).unwrap();
+        });
+        let payload = HeartbeatPayload::default();
+        let sent = HttpUpstreamTransport::new()
+            .send_heartbeat(&url, "k", &payload, CancellationToken::new())
+            .await;
+        server.join().unwrap();
+        let told = explain_error(&sent.err().unwrap(), "nas", "me");
+        assert_eq!(told.code, "already-joined");
     }
 
     /// The history goes out with the key too. The client for `https://` knows a way to the

@@ -4,7 +4,7 @@ This page records how people get on with the CashPilotClub server when they use 
 
 The last run was from 29 December 2026 to 1 January 2027, on the published images of 4.0.1, 4.0.2, 4.0.4 and 4.0.5, and on 3.7.6. It had 17 scored walks with 103 goals. The walkers reached 99 of them. All dates are in UTC.
 
-This page covers the server, its install, its HTTP API and this manual. It does not cover the Desktop app, the website or cashpilot-mcp.
+This page covers the server, its install, its HTTP API and this manual. The Desktop app had its own run, and [its results](#desktop-app) have their own section. The numbers above do not include it. This page does not cover the website or cashpilot-mcp.
 
 ## How the run worked
 
@@ -39,7 +39,7 @@ This page covers the server, its install, its HTTP API and this manual. It does 
 | A second machine | [Multi-node fleet management](fleet.md) | Two throwaway Linux servers with 4.0.1 |
 | HTTP API | [For AI agents](for-ai-agents.md) and [Configuration](configuration.md) | Scripts with `curl` against 4.0.1 |
 | The docs | This manual | The published site |
-| Updates | [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) and the releases page | Servers with running earners and history: 3.7.5 to 4.0.2, 4.0.1 to 4.0.2, 4.0.2 to 4.0.4, 3.7.5 to 3.7.6, and 4.0.4 to 4.0.5 |
+| Updates | [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) and the releases page | Servers with history. With running earners: 3.7.5 to 4.0.2, 4.0.1 to 4.0.2, 4.0.2 to 4.0.4, and 3.7.5 to 3.7.6. Without one: 4.0.4 to 4.0.5 |
 
 All walks used English. One phone goal also switched the dashboard to Spanish and back.
 
@@ -218,6 +218,55 @@ We ran the separate socket proxy step of 4.0.5 on a server with a running Myster
 
 We ran three ways back ourselves, on the same data: 4.0.2 to 4.0.1, 4.0.5 to 4.0.4, and 4.0.2 to 3.7.5 with the steps of the upgrade guide. All three worked.
 
+### Desktop app
+
+Walked between 29 December and 1 January with 4.0.1 to 4.0.6. macOS 26 (Apple silicon) and Ubuntu 24.04 (Arm64) ran in virtual machines. The Mac had no Docker. All logins and readings were made up. A separate scorer judged goals 1 to 7. The second walk of goal 1 and goals 8 to 11 have no separate score: we judged them ourselves, against the pictures and the state of the computer.
+
+| # | Goal | System and version | Done when | Result |
+| --- | --- | --- | --- | --- |
+| 1 | Get the app and open it, new user, twice | Linux, 4.0.1 | The app is open. | **not done**, 16, and **not done**, 20 |
+| 2 | Make it ready for this computer | Linux, 4.0.1 | The app asks nothing more before use. | **not done**, 20 |
+| 3 | Start earning | Linux, 4.0.1 | One service runs, or the person can say what stopped them and what to do. | done, minor issue, 17 |
+| 4 | Come back the next day | Linux, 4.0.1 | One service runs, and still runs after a few minutes. | **not done**, 14 |
+| 5 | Find the money and how to get paid | Linux, 4.0.1 | The person can say where both are. | done, minor issue, 5 |
+| 6 | Stop and remove one service | Linux, 4.0.1 | It is gone and the app is still there. | done, minor issue, 8 |
+| 7 | Update from Desktop 2.3.0 | macOS, 4.0.4 | The new version is open with the same data. | done, minor issue, 37 |
+| 8 | Update within 4.0 | macOS, 4.0.4 to 4.0.5 and 4.0.5 to 4.0.6 | The same. | done, 40, and done, 25 |
+| 9 | Understand the messages on the first page | macOS, 4.0.5 | The person can say what each one means. | done, minor issue, 14 |
+| 10 | Remove the app and come back | macOS, 4.0.5 | The app opens with the earlier data. | done, 39 |
+| 11 | Remove the app for good | macOS, 4.0.5 | Nothing of it is left. | **not done**, 40 |
+
+- Goal 1: both walkers took the x86_64 file on an Arm64 computer. Nothing opened and no message appeared. The download page now explains the two files.
+- Goal 2: the app's command to install Docker failed on a clean Ubuntu. The app now shows all steps of Docker's own guide.
+- Goal 3: no service ran. The person could say what stopped them, and the goal allowed that. Nothing in the app said which services need no account.
+- Goal 4: nothing was started. The person found a service that needs no account, but its risk text put them off.
+- Goal 11: the cache folder stayed, and the person could not open Keychain Access to delete the keys. The removal guide now names both.
+
+We did these steps ourselves, without a walker:
+
+- Update by hand and go back one version, macOS and Linux, 4.0.5 and 4.0.6. Readings, payout, login and settings stayed. The background helper changed by itself. On Linux, the earner's container was not restarted.
+- Install, update and remove with Homebrew, macOS, 4.0.2 to 4.0.6. Homebrew 7 needs a trust command first. Without it, `brew upgrade` alone skips the app and shows no message.
+- Join a server and leave it, Linux, 4.0.6. The earner ran on. Leaving also works when the server is gone.
+- Remove the app for good on Linux, 4.0.6, with and without a keyring.
+
+**Open, Desktop**
+
+| Finding | Severity |
+| --- | --- |
+| After a computer leaves a server, it cannot join again until its old row is removed on the **Fleet** page. The app says only that the server refused the key. | major |
+| Payouts recorded in the app are not copied to the server at a join. Readings are. | major |
+| On Linux without a keyring, the removal command with the option for the keys does not finish. | major |
+| **Off — earners stop when you quit** is not true for earners in Docker. They run on. | major |
+| If the program file is deleted on Linux while background earning is on, the system tries to start it again every 5 seconds. | minor |
+| The update banner has no download link and does not say to quit the app first. | minor |
+
+**Not reached, Desktop**
+
+- Windows, in every goal.
+- Intel Macs and x86_64 Linux.
+- Docker on a Mac, and folders that Docker shares from a Mac.
+- A real provider account.
+
 ## Findings
 
 - A **blocker** stops a basic job or shows a false state.
@@ -253,12 +302,13 @@ We ran three ways back ourselves, on the same data: 4.0.2 to 4.0.1, 4.0.5 to 4.0
 | [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) said that you can go back between the 4.0 releases "up to 4.0.4". It did not name 4.0.5, so the walker did not know whether it could go back. | minor | The upgrade guide ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | The page now covers every 4.0 release. We went from 4.0.5 to 4.0.4, and it worked. |
 | [Backup and restore](backup-restore.md) said that a schema line at startup tells you whether the data changed. The log of 4.0.5 has no such line. | minor | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | The sentence is gone. The page now points to the upgrade guide. |
 | The backup check downloads the 3.7.5 image, and the removal steps left that image. | minor | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | Both pages now give a command that removes it. We did not run it. |
+| The removal guide had no Desktop section (F31). | minor | The manual ([#1660](https://github.com/GeiserX/CashPilot/pull/1660)) | The guide now has one. |
 
 ### Open
 
 | Finding | Severity | State |
 | --- | --- | --- |
-| "This month" leaves out what a provider earned between the last reading before a payout and the first one after it. The month can only be too low. The balance is right. 3.7.5 does the same. | major | Fix in progress |
+| "This month" leaves out what a provider earned between the last reading before a payout and the first one after it. The month can only be too low. The balance is right. 3.7.5 does the same. | major | Changed in 4.0.7 ([#1643](https://github.com/GeiserX/CashPilot/pull/1643)), not replayed yet |
 | No screen or command makes a second person an owner, or removes a person. Only the API can. The page that adds a person is not linked from the dashboard. | major | Needs a new screen |
 | The 3.7.5 dashboard offers only version 4, so a person who stays on 3.7 finds 3.7.6 only in the upgrade guide or on the releases page. | minor | Planned |
 | Remove asks a second question about the data. Its Cancel button keeps the data and goes on with the removal. If you leave at that question, nothing is removed and no message says so. Seen on 4.0.4 and 4.0.5. | minor | Planned |
@@ -298,13 +348,13 @@ The run of 15 and 16 December walked a build of the 3.x server. Its fixes landed
 | Manual | The update steps pulled the images twice. The proxy section did not mention `CASHPILOT_BASE_URL`. | minor |
 | Manual | Wide tables and code blocks were cut off at desktop width, and the ARM table hid its Pi column on a phone (F134). | minor |
 | Manual | Search kept the old query, and it found the proxy option and the access steps badly (F202, F205). | minor |
-| Manual | The optional clean-up table mostly gave checks (F212), and the removal guide had no Desktop section (F31). | minor |
+| Manual | The optional clean-up table mostly gave checks (F212). | minor |
 | Manual | The guide card counted retired services (F35), and the Spanish home page fell back to English (F138). | minor |
 
 ## Unverified areas
 
 - Real provider accounts need a person. No walk used one, so real balances, real payouts and claims were not tested. The balances in the walks were made up.
-- Everything ran on ARM Linux inside a virtual machine. No walk used an x86-64 server.
+- Every server ran on ARM Linux inside a virtual machine. No walk used an x86-64 server.
 - Phones were emulated in Chromium. No real phone and no Safari were used. Firefox was used only for replays of fixes.
 - Of the first-round walks on 4.0.1, only the install was walked again, on 4.0.5. On 4.0.4 and 4.0.5 we walked the update and replayed the fixes that the table names.
 - No running earner was on the server in the walk from 4.0.4 to 4.0.5.
@@ -338,8 +388,15 @@ You can walk these journeys without our test kit.
 
 1. Choose one published version, or one commit. Write it down with the date.
 2. Start a fresh server on a Docker host with nothing of CashPilotClub on it. Use a separate host for the self-hoster journeys, because their removal checks look at the whole host.
-    - For a published version, follow the README Quick Start.
-    - For a commit, build it from source with `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`, and check that the running UI container matches that commit.
+    - For the current version, follow the README Quick Start.
+    - For an earlier 4.0 version, download `docker-compose.yml` and `SHA256SUMS` from [its release](https://github.com/GeiserX/CashPilot/releases) into an empty folder. Open that folder in a terminal.
+        1. Check the downloaded file before editing it. Continue only if the command prints `docker-compose.yml: OK`.
+            - On Linux, run `grep -E '^[0-9a-f]{64} +docker-compose\.yml$' SHA256SUMS | sha256sum -c -`.
+            - On macOS, run `grep -E '^[0-9a-f]{64} +docker-compose\.yml$' SHA256SUMS | shasum -a 256 -c -`.
+        2. The `:4.0` tag follows the newest 4.0 release. In `docker-compose.yml`, change all three `drumsergio/` images to the exact version you chose, such as `:4.0.4`.
+        3. Create a file named `.env` in the same folder with the line `CASHPILOT_EARNER_SECRETS=file`. This matches the README Quick Start on a fresh install. Run `docker compose up -d`.
+    - For either published version, run `docker inspect -f '{{.Name}} {{index .Config.Labels "org.opencontainers.image.version"}}' cashpilot-ui cashpilot-worker cashpilot-socket-proxy` before the tester starts. Each line must end with the version you chose.
+    - For a commit, follow the [source build instructions](https://github.com/GeiserX/CashPilot/blob/main/rust/packaging/docker/README.md#build-from-source-with-compose) on the Linux host. Check that the running UI container matches that commit.
 3. Give the tester, a person or an agent, only the persona, the goal, the starting state, the done condition, the entry point and the budget. The "Sign-in and account recovery" rows have no brief here. Do not give steps, screen names or known issues.
 4. Tell the tester to use made-up logins only, and to run an earner only when it needs no provider account, for a few minutes at most.
 5. For each step, the tester logs the action, what they expected, and what they saw, with the exact text.

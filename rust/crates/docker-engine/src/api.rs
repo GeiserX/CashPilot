@@ -3,6 +3,8 @@
 //! Ownership labels, hardening, device allowlist, pull-stream checking, set-aside rollback,
 //! and copy-volume checks mirror Go `internal/runtime/` (`9aeb83bc`).
 
+pub mod mystnodes;
+
 use crate::drift::normalize_arch_family;
 use crate::drift::{ContainerShape, LABEL_DEPLOYED_BY, cap_names};
 use crate::gpu::{
@@ -42,6 +44,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -2604,6 +2607,12 @@ fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+/// Makes a large future on the heap. The future of a deploy lives on a thread with 2 MiB of stack,
+/// and without this every level of it holds the whole of the next one.
+pub fn on_heap<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
+    Box::pin(make())
+}
+
 pub async fn deploy_container(
     session: &EngineSession,
     spec: &DeploySpec,
@@ -2611,7 +2620,7 @@ pub async fn deploy_container(
     ctx: DeployContext<'_>,
 ) -> Result<ContainerInfo, ContainerError> {
     let mut kept_stopped = String::new();
-    let deployed = deploy_over(session, spec, progress, ctx, &mut kept_stopped).await;
+    let deployed = on_heap(|| deploy_over(session, spec, progress, ctx, &mut kept_stopped)).await;
     match deployed {
         Err(err) if !kept_stopped.is_empty() => {
             Err(refused(err, kept_stopped.trim_end_matches('.')))
@@ -2769,6 +2778,14 @@ async fn deploy_over(
         }
     }
     let gated = runs_behind_fence(&labels, ctx.gate);
+    if spec.restored_volume.is_some()
+        && (!gated
+            || spec.slug != "mysterium"
+            || !matches!(spec.mounts.as_slice(), [m] if m.source == mystnodes::VOLUME
+            && m.target == mystnodes::TARGET && !m.read_only))
+    {
+        return Err(mystnodes::conflict());
+    }
     let fence_id = if gated {
         let net = ctx.gate.fence_network;
         let id = net.map(|net| net.id()).filter(|id| !id.is_empty());
@@ -2906,7 +2923,7 @@ async fn deploy_over(
             &[("name", &name)],
         )));
     }
-    if spec.create_only && existing.is_some() {
+    if (spec.create_only || spec.restored_volume.is_some()) && existing.is_some() {
         return Err(ContainerError::Conflict(say(
             "go.runtime.deploy.restoreExists",
             &[("name", &name)],
@@ -3005,36 +3022,38 @@ async fn deploy_over(
         _ => None,
     };
 
-    replace_container(
-        session,
-        spec,
-        progress,
-        ctx,
-        ReplaceInput {
-            name: &name,
-            inst,
-            is_custom,
-            fence_id,
-            linux_daemon,
-            own_init,
-            env_map,
-            secrets,
-            labels,
-            devices,
-            entrypoint,
-            want_runtime,
-            mem_limit_bytes,
-            mem_reservation_bytes,
-            oom_score_adj,
-            cpu_shares,
-            signals,
-            pulled_id,
-            existing,
-            was_running,
-            gated,
-            wallet: wallet.as_ref(),
-        },
-    )
+    on_heap(|| {
+        replace_container(
+            session,
+            spec,
+            progress,
+            ctx,
+            ReplaceInput {
+                name: &name,
+                inst,
+                is_custom,
+                fence_id,
+                linux_daemon,
+                own_init,
+                env_map,
+                secrets,
+                labels,
+                devices,
+                entrypoint,
+                want_runtime,
+                mem_limit_bytes,
+                mem_reservation_bytes,
+                oom_score_adj,
+                cpu_shares,
+                signals,
+                pulled_id,
+                existing,
+                was_running,
+                gated,
+                wallet: wallet.as_ref(),
+            },
+        )
+    })
     .await
 }
 
@@ -3257,9 +3276,13 @@ async fn replace_container(
         })
         .collect();
 
-    let mut host_config = json!({
-        "Binds": binds,
-    });
+    let mut host_config = if spec.restored_volume.is_some() {
+        // A normal bind can copy defaults from the image into an empty volume.
+        json!({"Mounts": [{"Type": "volume", "Source": mystnodes::VOLUME,
+            "Target": mystnodes::TARGET, "VolumeOptions": {"NoCopy": true}}]})
+    } else {
+        json!({"Binds": binds})
+    };
     if linux_daemon {
         host_config["CapDrop"] = json!(["ALL"]);
         host_config["SecurityOpt"] = json!(["no-new-privileges:true"]);
@@ -3476,6 +3499,12 @@ async fn replace_container(
         }
     }
 
+    if let Some(expected) = &spec.restored_volume
+        && let Err(err) = mystnodes::check(session, spec, expected, None).await
+    {
+        return Err(this.undo(err).await.0);
+    }
+
     // 11. Create the replacement.
     progress(&format!("Creating {name}"));
     let create_path = format!("/containers/create?name={}", encode_seg(name));
@@ -3566,6 +3595,11 @@ async fn replace_container(
             check_filtered(ctx.gate, &made)
         };
         if let Err(err) = fits {
+            return Err(this.undo(err).await.0);
+        }
+        if let Some(expected) = &spec.restored_volume
+            && let Err(err) = mystnodes::check(session, spec, expected, Some(&made)).await
+        {
             return Err(this.undo(err).await.0);
         }
     }
@@ -5352,7 +5386,8 @@ async fn remove_gate(
     if confirmed.is_some_and(|plan| !plan.names(&gate.id)) {
         return;
     }
-    let _ = stop_container_by_name(session, &gate.id, 2).await;
+    // Time for a tunnel's logout from the tailnet, as `TUNNEL_STOP` in desktop-proxies.
+    let _ = stop_container_by_name(session, &gate.id, 10).await;
     let _ = remove_container_by_name(session, &gate.id, true, true).await;
 }
 

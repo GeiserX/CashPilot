@@ -1,4 +1,4 @@
-# Site strings for the nl docs build (.github/scripts/docs-i18n.py).
+# Site strings for the nl docs build (.github/scripts/docs-i18n.ts).
 
 [notices]
 # On an English page shown in this locale because it has no translation yet.
@@ -20,7 +20,7 @@ stale = "De Engelse versie van deze pagina is nieuwer. [Lees de Engelse versie](
 "On-chain payout balances" = "On-chain saldi van uitbetalingen"
 "Income export for taxes" = "Export van inkomsten voor de belasting"
 "FAQ" = "Veelgestelde vragen"
-"How CashPilotClub compares" = "Hoe CashPilotClub zich verhoudt"
+"How CashPilot Club compares" = "Hoe CashPilot Club zich verhoudt"
 "Moving from another tool" = "Overstappen van een andere tool"
 "Service guides" = "Handleidingen per dienst"
 "Overview" = "Overzicht"
@@ -51,7 +51,7 @@ stale = "De Engelse versie van deze pagina is nieuwer. [Lees de Engelse versie](
 "Backing up node identities" = "Back-up van de identiteiten van nodes"
 "Prometheus metrics" = "Prometheus-metrics"
 "Upgrading" = "Bijwerken"
-"Removing CashPilotClub completely" = "CashPilotClub volledig verwijderen"
+"Removing CashPilot Club completely" = "CashPilot Club volledig verwijderen"
 "Reference" = "Referentie"
 "Provider ratings" = "Beoordelingen van aanbieders"
 "Discontinued services" = "Stopgezette diensten"

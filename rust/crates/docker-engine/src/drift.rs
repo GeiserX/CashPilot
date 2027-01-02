@@ -593,6 +593,10 @@ pub fn repo_digest(digests: &[String], reference: &str) -> String {
     own.map(|(_, digest)| digest.to_owned()).unwrap_or_default()
 }
 
+pub(crate) fn same_repository(a: &str, b: &str) -> bool {
+    canonical_repo(split_ref(a).0) == canonical_repo(split_ref(b).0)
+}
+
 /// The full name of a repository, as Docker resolves it (Go `canonicalRepo`).
 fn canonical_repo(name: &str) -> String {
     let (host, path) = match name.split_once('/') {

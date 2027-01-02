@@ -88,10 +88,8 @@ fn compose_arch(value: Option<&str>, lang: &str) -> Result<Option<&'static str>,
     let Some(raw) = value.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
-    match raw.to_ascii_lowercase().as_str() {
-        "amd64" | "x86_64" => Ok(Some("amd64")),
-        "aarch64" | "arm64" | "arm64-v8a" | "armv8l" => Ok(Some("arm64")),
-        "arm" | "armv7l" | "armv6l" | "armhf" | "armeabi-v7a" => Ok(Some("arm")),
+    match cashpilot_catalog::arch_family(raw) {
+        Some(family) => Ok(Some(family)),
         _ => Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             tr(
@@ -278,14 +276,7 @@ fn gpu_render_devices(
 }
 
 fn image_for_arch(docker_conf: &Value, arch: Option<&str>) -> Option<String> {
-    if let Some(family) = arch
-        && let Some(by_arch) = docker_conf.get("image_by_arch").and_then(Value::as_object)
-        && let Some(img) = by_arch
-            .get(family)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-    {
+    if let Some(img) = cashpilot_catalog::image_override(docker_conf, arch) {
         return Some(img.to_owned());
     }
     docker_conf

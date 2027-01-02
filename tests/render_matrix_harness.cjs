@@ -1,5 +1,5 @@
 // Runs the real app/static/js/app.js in a node vm and calls its render functions,
-// for tests/test_referral_render_matrix.py. Everything a call draws is recorded:
+// for tests/test_referral_render_matrix.py and tests/web/lib/draw.ts. Everything a call draws is recorded:
 // its return value, every innerHTML it sets and every insertAdjacentHTML.
 //
 //   node --import scripts/i18n_stub.mjs tests/render_matrix_harness.cjs <app.js> <cases.json> <out.json>

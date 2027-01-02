@@ -331,15 +331,10 @@ pub(super) fn blocker(
             return why("a saved command of it was not deployed yet; redeploy it to apply it");
         }
     }
-    let arch = worker
-        .as_ref()
-        .and_then(WorkerRecord::arch)
-        .unwrap_or_default();
     let wanted = if !custom && !text(&r["custom_image"]).is_empty() {
         text(&r["custom_image"])
     } else {
-        d["image_by_arch"][arch]
-            .as_str()
+        cashpilot_catalog::image_override(d, worker.as_ref().and_then(WorkerRecord::arch))
             .unwrap_or_else(|| text(&d["image"]))
     };
     let running = text(&answer["ref"]);

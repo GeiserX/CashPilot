@@ -348,6 +348,7 @@ def test_publish_requires_a_successful_build_or_registry_evidence(
         pytest.param("cashpilot-worker", False, id="missing-worker"),
         pytest.param("cashpilot-tunnel", False, id="missing-tunnel"),
         pytest.param("cashpilot-socket-proxy", False, id="missing-socket-proxy"),
+        pytest.param("cashpilot-browser-chrome", False, id="missing-browser"),
         pytest.param("", True, id="malformed-digest"),
     ],
 )
@@ -366,7 +367,7 @@ def test_full_rerun_checks_every_exact_image_tag(release, missing, malformed):
     proc = _run(release, _step("publish", id="recovery-images")["run"], TAG="v99.1.0", MISSING=missing, DIGEST=digest)
     assert (proc.returncode == 0) is (not missing and not malformed), proc.stdout + proc.stderr
     probed = (remote / "images").read_text().splitlines()
-    images = ["cashpilot", "cashpilot-worker", "cashpilot-tunnel", "cashpilot-socket-proxy"]
+    images = ["cashpilot", "cashpilot-worker", "cashpilot-tunnel", "cashpilot-socket-proxy", "cashpilot-browser-chrome"]
     if missing:
         images = images[: images.index(missing) + 1]
     if malformed:

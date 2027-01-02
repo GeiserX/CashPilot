@@ -985,6 +985,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-browser-runtime"
+version = "4.0.1"
+dependencies = [
+ "cashpilot-desktop-instances",
+ "cashpilot-socket-policy",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "cashpilot-bundled-assets"
 version = "4.0.1"
 dependencies = [
@@ -1553,6 +1564,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-instances"
+version = "4.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "cashpilot-desktop-native"
 version = "4.0.1"
 dependencies = [
@@ -1681,6 +1701,7 @@ dependencies = [
  "toml",
  "uuid",
  "windows-sys 0.61.2",
+ "zbus",
 ]
 
 [[package]]
@@ -1799,6 +1820,7 @@ dependencies = [
  "bytes",
  "cashpilot-desktop-app",
  "cashpilot-desktop-native",
+ "cashpilot-desktop-runtime",
  "cashpilot-wallet-seed",
  "hex",
  "http",
@@ -2604,6 +2626,7 @@ dependencies = [
  "hyper-util",
  "ipnet",
  "jiff 1.1.1",
+ "libc",
  "num-bigint",
  "rcgen",
  "regex",
@@ -2929,6 +2952,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-tools-docs"
+version = "4.0.1"
+dependencies = [
+ "regex",
+ "toml",
+]
+
+[[package]]
+name = "cashpilot-tools-release"
+version = "4.0.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "data-encoding",
+ "pem",
+ "regex",
+ "ring",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-tunnel-spec"
 version = "4.0.1"
 dependencies = [
@@ -2976,6 +3021,18 @@ dependencies = [
 [[package]]
 name = "cashpilot-viewer-frames"
 version = "4.0.1"
+
+[[package]]
+name = "cashpilot-vm-script-tests"
+version = "4.0.1"
+dependencies = [
+ "ipnet",
+ "regex",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.11.3",
+ "tempfile",
+]
 
 [[package]]
 name = "cashpilot-wallet-seed"

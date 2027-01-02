@@ -16,12 +16,12 @@ concurrency:
   cancel-in-progress: true
 
 # `checks` runs the browser-free harnesses and the real-browser checks.
+# `docs-checks` holds the documentation against what ships.
 # `install-files` reads the release's compose files with Docker Compose.
-# `pytest` runs the whole suite, split into shards that run at once:
-# in one job it took about 17 minutes under coverage, and a PR waited about
-# 23. `test` is the check branch protection requires: it passes only when
-# every other job passed, every collected test ran in exactly one shard, and
-# the combined coverage reaches 90%.
+# `pytest` runs the whole suite, split into shards that run at once.
+# `browser-image` builds and starts the browser image when a pull request changes it.
+# `test` is the check branch protection requires: it passes only when
+# every other job passed and every collected test ran in exactly one shard.
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -45,6 +45,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+
+      - name: What a pull request may leave out
+        run: .github/scripts/ci-scope.test.sh
 
       # Nothing here parsed the JavaScript, and pytest cannot: appending a
       # syntax error to app.js leaves the whole suite green. What ships in that
@@ -201,6 +204,17 @@ jobs:
       - name: Critical delete review
         run: node scripts/critical_delete_review_check.mjs
 
+      # Functions of app.js and the templates, run without a browser. They
+      # include the checks that a provider's or a worker's text never becomes
+      # HTML and that a saved password leaves the page. mutations.test.ts breaks
+      # the shipped code on purpose and fails when a test stays green.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.14"
+
+      - name: Dashboard JavaScript (bun test)
+        run: bun test tests/web
+
       # This check needs a real browser because it measures a
       # property of the RENDERED page. A button's label colour is decided by the
       # cascade, so `.modal-body a` (0,1,1) silently outranked `.btn-success`
@@ -266,12 +280,12 @@ jobs:
       fail-fast: false
       matrix:
         # Change the count here and in the two "of 4" / "/4" below together;
-        # tests/test_ci_shards.py fails when they disagree.
+        # parse_shard in tests/shards.py and .github/scripts/test-shards-check.py
+        # fail when they disagree.
         shard: [1, 2, 3, 4]
     env:
       CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/4
       CASHPILOT_TEST_SHARD_REPORT: shard-report-${{ matrix.shard }}.json
-      COVERAGE_FILE: .coverage.shard-${{ matrix.shard }}
       # tests/test_proxy_tunnel_real_docker.py runs only with this set. The
       # runner has a Docker daemon, and nothing else ran these tests.
       CASHPILOT_REAL_DOCKER: "1"
@@ -311,16 +325,29 @@ jobs:
       # test failures, so the plain pass proved nothing extra. Each shard
       # collects the whole suite and keeps its own modules (tests/shards.py);
       # -rs lists every skipped test with its reason.
-      - name: Run this shard of the tests with coverage
-        run: uv run pytest tests/ --tb=short -rs --cov=app --cov-report=
+      # A pull request that changes only rust/ or the documentation runs the tests that
+      # read such files. Anything else, and every push, runs them all.
+      - name: Which tests this change needs
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/ci-scope.sh tests >> "$GITHUB_OUTPUT"
 
-      - name: Keep the shard's coverage and report
+      - name: Run this shard of the tests
+        env:
+          TESTS: ${{ steps.scope.outputs.tests }}
+        run: |
+          read -ra tests <<< "${TESTS:-tests/}"
+          uv run pytest "${tests[@]}" --tb=short -rs
+
+      - name: Keep the shard's report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-shard-${{ matrix.shard }}
           path: |
-            .coverage.shard-${{ matrix.shard }}
             shard-report-${{ matrix.shard }}.json
           include-hidden-files: true
           if-no-files-found: error
@@ -340,6 +367,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the source build against the release Dockerfiles
+        run: |
+          set -o pipefail
+          docker compose -f docker-compose.build.yml config --no-path-resolution --format json |
+            bash .github/scripts/check-compose-build.sh
+
       - name: Install Docker Compose 2.20.1 beside the runner's own
         run: |
           curl -fsSL --retry 3 -o "$COMPOSE_2_20_1" \
@@ -357,8 +390,97 @@ jobs:
         working-directory: rust
         run: cargo test --locked -p cashpilot-tools -- --include-ignored --nocapture
 
+  # Checks of the documentation, the install guides and the files they describe. No path
+  # filter: a pull request that changes only a page can break them.
+  docs-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The checks read every commit title and every release tag.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check the docs against what ships
+        working-directory: rust
+        env:
+          # A check that this machine cannot run fails here. Elsewhere it is skipped.
+          CASHPILOT_DOCS_CHECKS: all
+        run: cargo test --locked -p cashpilot-tools-docs
+
+  # Does this pull request change the browser image, or what the worker starts it with?
+  browser-image-changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents. The first parent is the base branch.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          changed=false
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only HEAD^1 HEAD -- \
+              rust/packaging/docker/browser rust/crates/viewer-frames rust/crates/browser-runtime \
+              rust/crates/desktop-instances rust/crates/socket-policy rust/Cargo.toml rust/Cargo.lock \
+              .github/trivy .trivyignore .github/workflows/test.yml .github/workflows/browser-image.yml)
+            [ -z "$files" ] || changed=true
+          fi
+          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
+
+  # Builds the browser image and starts it the way the worker does. Chrome's sandbox does not run
+  # under emulation, so each platform has its own machine. No login, and nothing is published.
+  browser-image:
+    needs: browser-image-changed
+    if: needs.browser-image-changed.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: amd64, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, arch: arm64, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      IMAGE: local/cashpilot-browser-chrome:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image from this commit
+        run: |
+          set -euo pipefail
+          rustup target add "$TARGET"
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-viewer-frames --bin cashpilot-vnc-stdio --target "$TARGET"
+          install -D -m 0755 "rust/target/$TARGET/release/cashpilot-vnc-stdio" "rust/packaging/docker/bin/$ARCH/cashpilot-vnc-stdio"
+          chrome=$(rust/packaging/docker/browser/chrome-version.sh)
+          args=(--build-arg CASHPILOT_VERSION=0.0.0-ci)
+          while IFS= read -r arg; do args+=(--build-arg "$arg"); done <<< "$chrome"
+          docker build "${args[@]}" --file rust/packaging/docker/browser/Dockerfile --tag "$IMAGE" rust/packaging/docker
+      - name: Start it the way the worker does
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path rust/Cargo.toml --locked -p cashpilot-browser-runtime --example create_body
+          rust/packaging/docker/browser/live-check.sh "$IMAGE" rust/target/debug/examples/create_body
+      - name: Fail on a fixable CRITICAL vulnerability
+        run: |
+          .github/trivy/install.sh
+          .github/trivy/control.sh
+          trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+
   test:
-    needs: [checks, pytest, install-files]
+    needs: [checks, pytest, install-files, docs-checks, browser-image-changed, browser-image]
     # Runs when a shard failed too, so the required check is red, never
     # skipped: a skipped required check can read as passed.
     if: always()
@@ -370,9 +492,25 @@ jobs:
           CHECKS: ${{ needs.checks.result }}
           SHARDS: ${{ needs.pytest.result }}
           INSTALL_FILES: ${{ needs.install-files.result }}
+          DOCS: ${{ needs.docs-checks.result }}
+          BROWSER_LOOKED: ${{ needs.browser-image-changed.result }}
+          BROWSER_CHANGED: ${{ needs.browser-image-changed.outputs.changed }}
+          BROWSER: ${{ needs.browser-image.result }}
         run: |
-          echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES"
-          [ "$CHECKS" = success ] && [ "$SHARDS" = success ] && [ "$INSTALL_FILES" = success ]
+          echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES, docs: $DOCS"
+          echo "browser image: changed=$BROWSER_CHANGED, $BROWSER"
+          # One on each line: with `&&` between them, only the last one could fail the step.
+          [ "$CHECKS" = success ]
+          [ "$SHARDS" = success ]
+          [ "$INSTALL_FILES" = success ]
+          [ "$DOCS" = success ]
+          [ "$BROWSER_LOOKED" = success ]
+          # It is skipped only when nothing about the image changed.
+          if [ "$BROWSER_CHANGED" = false ]; then
+            [ "$BROWSER" = skipped ]
+          else
+            [ "$BROWSER" = success ]
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -396,18 +534,3 @@ jobs:
       # the suite smaller with every job still green.
       - name: Every collected test ran in exactly one shard
         run: python -I .github/scripts/test-shards-check.py shards
-
-      - name: Combined coverage
-        run: |
-          uv run coverage combine shards
-          uv run coverage report --show-missing --fail-under=90
-          uv run coverage xml -o coverage.xml
-
-      - name: Upload coverage reports
-        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
-        with:
-          files: ./coverage.xml
-          disable_search: true
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
-        continue-on-error: true

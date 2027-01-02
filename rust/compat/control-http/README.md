@@ -21,8 +21,10 @@ The default `--suite ready` and separate `--suite incomplete` both require
 exact agreement. `--suite all` combines them. Filter with `--group claims`
 or another group below. The checker exits nonzero on any discrepancy and
 reports the case index, role, request, first difference and totals per group.
-The counts below describe selected cases and expected statuses. Execution on
-the integrated workspace is pending.
+For the owner's `PUT /api/claims/sample/auto` with `{"enabled":false}` (case
+359), the checker verifies the pinned server's full claim and the shorter
+HTTP 200 reply that later 3.x and Rust return, `{"slug":"sample","auto":{"enabled":false}}`.
+The request to enable auto-claim still checks the HTTP 409 message.
 
 | Group | Ready | Ready 200 | Ready 422 | Incomplete | Coverage |
 | --- | ---: | ---: | ---: | ---: | --- |

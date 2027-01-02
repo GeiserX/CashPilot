@@ -303,6 +303,7 @@ fn shape_entry(
     inspected: &Value,
     deployed_by: &str,
     drift_warnings_enabled: bool,
+    service: Option<&Value>,
 ) -> Option<Value> {
     if !drift_warnings_enabled || !matches!(deployed_by, "worker" | "direct") {
         return None;
@@ -396,6 +397,7 @@ fn shape_entry(
         entrypoint = logical_ep;
         env_key_set.extend(in_file);
     }
+    let secrets_in_config = crate::secret_env::in_config(inspected, service);
     let env_keys: Vec<String> = env_key_set.into_iter().collect();
     let restart_policy = host
         .and_then(|h| h.get("RestartPolicy"))
@@ -428,6 +430,7 @@ fn shape_entry(
         "env_keys": env_keys,
         "entrypoint": entrypoint,
         "secrets_file": secrets_file,
+        "secrets_in_config": secrets_in_config,
         "restart_policy": restart_policy,
         "gpu": gpu,
     }))
@@ -821,7 +824,12 @@ async fn collect_status_inner(state: &Arc<WorkerState>, include_stats: bool) -> 
         entry.insert("instance".into(), json!(instance));
         entry.insert("runtime".into(), json!(runtime));
         entry.insert("network".into(), json!(network));
-        if let Some(shape) = shape_entry(&inspected, deployed_by, state.drift_warnings_enabled) {
+        if let Some(shape) = shape_entry(
+            &inspected,
+            deployed_by,
+            state.drift_warnings_enabled,
+            guards::service_data(state, &slug),
+        ) {
             entry.insert("shape".into(), shape);
         }
         stop_facts(&inspected, status, &mut entry);

@@ -55,6 +55,9 @@ pub struct HealthTracker {
     /// The last `/_ping` failed: only a ping that works ends the outage, never another answer
     /// or a listing. 3.x pings before every Docker call, so there a failed ping stops them all.
     pub docker_ping_failed: bool,
+    /// Docker failed a call in this outage. `docker_unreachable_since` is also set at the start,
+    /// before the first call, and the end of that wait is no recovery.
+    docker_failure_seen: bool,
     /// Since when the fence guard cannot read at least one gated node. A ping or a listing says
     /// nothing about that node, so only a guard pass that read every node ends it.
     pub guard_unread_since: Option<Instant>,
@@ -72,6 +75,7 @@ impl Default for HealthTracker {
             docker_unreachable_since: None,
             docker_listing_failed: None,
             docker_ping_failed: false,
+            docker_failure_seen: false,
             guard_unread_since: None,
             ui_connected: false,
             last_heartbeat: "never".to_owned(),
@@ -79,6 +83,35 @@ impl Default for HealthTracker {
             consecutive_heartbeat_failures: 0,
             last_error: None,
             last_error_text: String::new(),
+        }
+    }
+}
+
+impl HealthTracker {
+    /// Docker failed a call: start the outage, and log it once (`_mark_docker_unavailable`).
+    /// The start already says that Docker does not answer, so a failure there is not repeated.
+    fn docker_failed(&mut self, error: &DockerError) {
+        use std::io::Write;
+        if self.docker_unreachable_since.is_none() {
+            self.docker_unreachable_since = Some(Instant::now());
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Docker became unreachable: {error}. This worker cannot manage its \
+                 containers until Docker answers again."
+            );
+        }
+        self.docker_failure_seen = true;
+    }
+
+    /// The outage is over: log it once (`_mark_docker_available`, `_mark_docker_listed`).
+    fn docker_answers(&mut self) {
+        use std::io::Write;
+        self.docker_unreachable_since = None;
+        if std::mem::take(&mut self.docker_failure_seen) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Docker is reachable again. This worker manages its containers again."
+            );
         }
     }
 }
@@ -364,8 +397,12 @@ pub struct WorkerState {
     pub clock_override_ns: Option<i128>,
     /// Shared background image pulls keyed by image ref (`orchestrator._PULLS`).
     image_pulls: Mutex<HashMap<String, SharedImagePull>>,
-    /// `CASHPILOT_EARNER_SECRETS` (`"file"` or `"env"`).
+    /// Explicit test override for `CASHPILOT_EARNER_SECRETS` (`"file"` or `"env"`, empty when unset).
     pub earner_secrets_mode: String,
+    /// Raw explicit `CASHPILOT_EARNER_SECRETS` env value (`None` when unset so the worker chooses).
+    pub earner_secrets_setting: Option<String>,
+    /// Last mode decided by `secret_env::resolve_for_state` when `CASHPILOT_EARNER_SECRETS` is unset.
+    pub earner_secrets_resolved: Mutex<Option<String>>,
     /// Path to the `cashpilot-env` static shim binary (`CASHPILOT_SHIM_BINARY`).
     pub shim_binary: PathBuf,
     /// `CASHPILOT_PIDS_LIMIT` (default 512).
@@ -580,7 +617,9 @@ impl WorkerState {
             start_wait: Duration::from_secs(20),
             clock_override_ns: None,
             image_pulls: Mutex::new(HashMap::new()),
-            earner_secrets_mode: crate::secret_env::MODE_ENV_VALUE.to_owned(),
+            earner_secrets_mode: String::new(),
+            earner_secrets_setting: None,
+            earner_secrets_resolved: Mutex::new(None),
             shim_binary: crate::secret_env::default_shim_path(),
             pids_limit: 512,
             container_runtime_overrides_raw: String::new(),
@@ -856,19 +895,15 @@ impl WorkerState {
             ) => {
                 // `_mark_docker_available`: an answer does not end a listing or ping outage.
                 if tracker.docker_listing_failed.is_none() && !tracker.docker_ping_failed {
-                    tracker.docker_unreachable_since = None;
+                    tracker.docker_answers();
                 }
             }
             Err(
-                DockerError::Connect(_)
+                error @ (DockerError::Connect(_)
                 | DockerError::Timeout
                 | DockerError::Protocol(_)
-                | DockerError::InvalidEndpoint(_),
-            ) => {
-                tracker
-                    .docker_unreachable_since
-                    .get_or_insert_with(Instant::now);
-            }
+                | DockerError::InvalidEndpoint(_)),
+            ) => tracker.docker_failed(error),
         }
     }
 
@@ -880,7 +915,7 @@ impl WorkerState {
         scope: ListingOutageScope,
     ) {
         let mut tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
-        if res.is_ok() {
+        let Err(error) = res else {
             if scope == ListingOutageScope::Managed
                 && tracker.docker_listing_failed == Some(ListingOutageScope::Status)
             {
@@ -888,16 +923,14 @@ impl WorkerState {
             }
             tracker.docker_listing_failed = None;
             if !tracker.docker_ping_failed {
-                tracker.docker_unreachable_since = None;
+                tracker.docker_answers();
             }
-        } else {
-            if tracker.docker_listing_failed != Some(ListingOutageScope::Status) {
-                tracker.docker_listing_failed = Some(scope);
-            }
-            tracker
-                .docker_unreachable_since
-                .get_or_insert_with(Instant::now);
+            return;
+        };
+        if tracker.docker_listing_failed != Some(ListingOutageScope::Status) {
+            tracker.docker_listing_failed = Some(scope);
         }
+        tracker.docker_failed(error);
     }
 
     /// Convenience wrapper for full `Status`-scoped container listings.
@@ -913,14 +946,10 @@ impl WorkerState {
         match res {
             Ok(_) => {
                 if tracker.docker_listing_failed.is_none() {
-                    tracker.docker_unreachable_since = None;
+                    tracker.docker_answers();
                 }
             }
-            Err(_) => {
-                tracker
-                    .docker_unreachable_since
-                    .get_or_insert_with(Instant::now);
-            }
+            Err(error) => tracker.docker_failed(error),
         }
     }
 

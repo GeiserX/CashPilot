@@ -86,6 +86,11 @@ def test_manual_dispatch_and_auto_release_do_not_share_a_concurrency_group():
     assert "release_build" not in build["on"]["workflow_dispatch"]["inputs"]
     assert release["concurrency"] == {"group": "auto-release-${{ github.ref }}", "cancel-in-progress": "false"}
     assert release["jobs"]["build"]["with"]["release_build"] == "true"
+    # A release calls this one. A rebuild that waits must never push a release out of the queue.
+    assert workflow("browser-image")["concurrency"] == {
+        "group": "browser-image-${{ github.workflow }}-${{ github.ref }}",
+        "cancel-in-progress": "false",
+    }
 
 
 def test_auto_release_checks_the_baked_version_before_promoting():
@@ -747,6 +752,9 @@ def test_prerelease_resolves_only_exact_tags(tmp_path):
         "proxy_tags<<EOF",
         "drumsergio/cashpilot-socket-proxy:1.2.3-rc.2",
         "EOF",
+        "browser_tags<<EOF",
+        "drumsergio/cashpilot-browser-chrome:1.2.3-rc.2",
+        "EOF",
     ]
 
 
@@ -758,6 +766,233 @@ def test_verify_tags_promotes_the_socket_proxy_image():
     assert promotion["env"]["PROXY_TAGS"] == "${{ inputs.build_worker && needs.resolve-tags.outputs.proxy_tags || '' }}"
     promote = next(step["run"] for step in promotion["steps"] if step.get("id") == "promote")
     assert 'drumsergio/cashpilot-socket-proxy "$PROXY_DIGEST" "$PROXY_TAGS" "$VERSION"' in promote
+
+
+def test_the_browser_image_is_started_and_scanned_before_any_tag():
+    promotion = workflow("build")["jobs"]["verify-tags"]
+    assert "build-browser" in promotion["needs"]
+    assert promotion["env"]["BROWSER_DIGEST"] == "${{ needs.build-browser.outputs.digest }}"
+    promote = next(step["run"] for step in promotion["steps"] if step.get("id") == "promote")
+    assert 'drumsergio/cashpilot-browser-chrome "$BROWSER_DIGEST" "$BROWSER_TAGS" "$VERSION"' in promote
+
+    browser = workflow("browser-image")["jobs"]
+    # Emulation cannot run Chrome's sandbox, so each platform starts on its own machine.
+    assert browser["live"]["strategy"]["matrix"]["runner"] == ["ubuntu-latest", "ubuntu-24.04-arm"]
+    assert "live" in browser["publish"]["needs"]
+    names = [step.get("name", "") for step in browser["publish"]["steps"]]
+    order = ["Scan the pushed", "Sign and attest", "Move the series"]
+    found = [next(i for i, name in enumerate(names) if name.startswith(start)) for start in order]
+    assert found == sorted(found)
+    # A release leaves the tags to build.yml.
+    assert browser["publish"]["steps"][found[-1]]["if"] == "needs.plan.outputs.series != ''"
+
+
+def hub(tmp_path, status, body="{}"):
+    """A curl that answers for the browser image as given, and 200 with 7 tags for the rest."""
+    stub(
+        tmp_path,
+        "curl",
+        """while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; http*) url=$1 ;; esac; shift; done
+case "$url" in
+    *cashpilot-browser-chrome*) printf '%s' "$HUB_BODY" >"$out"; printf '%s' "$HUB_STATUS" ;;
+    *) printf '{"count":7}' >"$out"; printf 200 ;;
+esac""",
+    )
+    return {"HUB_STATUS": status, "HUB_BODY": body, "GITHUB_OUTPUT": str(tmp_path / "output")}
+
+
+def test_the_release_names_a_missing_docker_hub_repository(tmp_path):
+    steps = workflow("release")["jobs"]["release"]["steps"]
+    ids = [step.get("id") for step in steps]
+    assert ids.index("repositories") < ids.index("version")
+    check = steps[ids.index("repositories")]["run"]
+    missing = run(tmp_path, check, **hub(tmp_path, "404"))
+    assert missing.returncode != 0
+    assert "Docker Hub has no public repository drumsergio/cashpilot-browser-chrome" in missing.stdout
+    assert run(tmp_path, check, **hub(tmp_path, "200", '{"count":0}')).returncode == 0
+    unclear = run(tmp_path, check, **hub(tmp_path, "503"))
+    assert unclear.returncode != 0
+    assert "answered 503" in unclear.stderr
+
+
+def test_weekly_jobs_skip_the_browser_image_until_its_first_tag(tmp_path):
+    published = workflow("trivy")["jobs"]["published"]
+    first = [image["repo"] for image in published["strategy"]["matrix"]["include"] if "first_release" in image]
+    assert first == ["drumsergio/cashpilot-browser-chrome"]
+    out = next(step for step in published["steps"] if step.get("id") == "out")
+    after = published["steps"][published["steps"].index(out) + 1 :]
+    assert after and all("!steps.out.outputs.skip" in step["if"] for step in after)
+
+    plan = next(step["run"] for step in workflow("browser-image")["jobs"]["plan"]["steps"] if step.get("id") == "plan")
+    stub(tmp_path, "gh", "echo v4.0.5")
+    stub(tmp_path, "docker", "echo unexpected registry read >&2; exit 1")
+    repo = {
+        "REPO": first[0],
+        "FIRST": "4.1.0",
+        "VERSION": "",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REPOSITORY": "x/y",
+    }
+    for status, body in [("404", "{}"), ("200", '{"count":0}')]:
+        for script in (out["run"], plan):
+            (tmp_path / "output").write_text("")
+            result = run(tmp_path, script, **hub(tmp_path, status, body), **repo)
+            assert result.returncode == 0, result.stderr
+            assert "has no image yet" in result.stdout
+            assert (tmp_path / "output").read_text() == ("skip=true\n" if script is out["run"] else "")
+            # Once 4.1.0 is out, a missing image is an error and never a quiet skip.
+            for released in ("v4.1.0", "v4.1.1", "v4.10.0", "v5.0.0"):
+                stub(tmp_path, "gh", f"echo {released}")
+                result = run(tmp_path, script, **hub(tmp_path, status, body), **repo)
+                assert result.returncode != 0, released
+                assert "has no image (answer:" in result.stdout
+            stub(tmp_path, "gh", "echo v4.0.5")
+    # With a tag, or without a clear answer, nothing is skipped.
+    (tmp_path / "output").write_text("")
+    assert run(tmp_path, out["run"], **hub(tmp_path, "200", '{"count":3}'), **repo).returncode == 0
+    assert (tmp_path / "output").read_text() == ""
+    for script in (out["run"], plan):
+        assert run(tmp_path, script, **hub(tmp_path, "503"), **repo).returncode != 0
+
+
+def test_the_required_check_starts_the_browser_image_on_amd64_and_arm64(tmp_path):
+    jobs = workflow("test")["jobs"]
+    job = jobs["browser-image"]
+    assert [row["runner"] for row in job["strategy"]["matrix"]["include"]] == ["ubuntu-latest", "ubuntu-24.04-arm"]
+    assert "secrets." not in str(job)
+    live = next(step for step in job["steps"] if "live-check.sh" in step["run" if "run" in step else "uses"])
+    assert "if" not in live and "continue-on-error" not in live and "continue-on-error" not in job
+
+    gate = jobs["test"]
+    assert gate["if"] == "always()"
+    assert {"browser-image-changed", "browser-image"} <= set(gate["needs"])
+    script = gate["steps"][0]["run"]
+    good = {
+        "CHECKS": "success",
+        "SHARDS": "success",
+        "INSTALL_FILES": "success",
+        "DOCS": "success",
+        "BROWSER_LOOKED": "success",
+    }
+    for looked, changed, browser, passes in [
+        ("success", "true", "success", True),
+        ("success", "false", "skipped", True),
+        ("success", "true", "skipped", False),
+        ("success", "true", "failure", False),
+        ("success", "true", "cancelled", False),
+        ("failure", "", "skipped", False),
+    ]:
+        env = {**good, "BROWSER_LOOKED": looked, "BROWSER_CHANGED": changed, "BROWSER": browser}
+        assert (run(tmp_path, script, **env).returncode == 0) is passes, (looked, changed, browser)
+    for job in good:
+        for result in ("failure", "cancelled", "skipped"):
+            env = {**good, "BROWSER_CHANGED": "false", "BROWSER": "skipped", job: result}
+            assert run(tmp_path, script, **env).returncode != 0, (job, result)
+
+
+def test_a_change_to_the_browser_image_is_seen(tmp_path):
+    look = next(
+        step["run"] for step in workflow("test")["jobs"]["browser-image-changed"]["steps"] if step.get("id") == "diff"
+    )
+    out = tmp_path / "output"
+    repo = tmp_path / "repo"
+
+    def git(*args):
+        who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "-C", repo, *who, *args], check=True, capture_output=True)
+
+    def seen(path, event="pull_request"):
+        """What the step says about a commit that changes only `path`."""
+        target = repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(target.read_text() + "x" if target.exists() else "x")
+        git("add", "-A")
+        git("commit", "-m", path)
+        out.write_text("")
+        result = run(tmp_path, f'cd "$CHECKOUT"\n{look}', EVENT=event, CHECKOUT=str(repo), GITHUB_OUTPUT=str(out))
+        assert result.returncode == 0, result.stderr
+        return out.read_text()
+
+    repo.mkdir()
+    git("init")
+    git("commit", "--allow-empty", "-m", "base")
+    # What the image is built from, started with and scanned with.
+    for path in [
+        "rust/packaging/docker/browser/Dockerfile",
+        "rust/crates/viewer-frames/src/lib.rs",
+        "rust/crates/browser-runtime/src/lib.rs",
+        "rust/crates/desktop-instances/src/lib.rs",
+        "rust/crates/socket-policy/src/lib.rs",
+        "rust/Cargo.toml",
+        "rust/Cargo.lock",
+        ".github/trivy/scan.sh",
+        ".trivyignore",
+        ".github/workflows/test.yml",
+        ".github/workflows/browser-image.yml",
+    ]:
+        assert (ROOT / path).exists(), path
+        assert seen(path) == "changed=true\n", path
+    assert seen("README.md") == "changed=false\n"
+    assert seen("rust/packaging/docker/browser/Dockerfile", event="push") == "changed=false\n"
+    stub(tmp_path, "git", "exit 128")
+    assert run(tmp_path, look, EVENT="pull_request", GITHUB_OUTPUT=str(out)).returncode != 0
+
+
+def test_the_browser_health_check_reads_options_and_not_addresses(tmp_path):
+    proc = tmp_path / "proc"
+    (proc / "net").mkdir(parents=True)
+    (proc / "net" / "tcp").write_text("")
+    (proc / "net" / "tcp6").write_text("")
+    text = (ROOT / "rust/packaging/docker/browser/check.sh").read_text()
+    script = tmp_path / "check.sh"
+    script.write_text(text.replace("/proc/", f"{proc}/"))
+
+    def line(*processes):
+        for old in proc.glob("[0-9]*"):
+            (old / "cmdline").unlink(missing_ok=True)
+            (old / "status").unlink(missing_ok=True)
+            old.rmdir()
+        for number, (cmdline, status) in enumerate(processes, 1):
+            one = proc / str(number)
+            one.mkdir()
+            if cmdline is not None:
+                (one / "cmdline").write_bytes(cmdline)
+            (one / "status").write_text(status)
+        result = subprocess.run(["sh", str(script)], capture_output=True, text=True, timeout=60)
+        # The worker refuses a health answer with anything else in it, and Docker keeps both streams.
+        assert result.stderr == ""
+        return dict(word.split("=") for word in result.stdout.split()[1:])
+
+    def chrome(*options):
+        return b"\0".join(o.encode() for o in ("/usr/bin/google-chrome-stable", *options)) + b"\0", ""
+
+    # A page process writes its options as one text, with spaces.
+    page = b"/opt/google/chrome/chrome --type=renderer --lang=en-US"
+    safe = "NSpid:\t9\t1\nSeccomp:\t2\nSeccomp_filters:\t3\n"
+    address = "https://example.com/?--no-sandbox&--remote-debugging-port=1&--type=renderer"
+    good = {"browser": "1", "renderers": "1", "unsandboxed": "0", "debugging": "0"}
+
+    def counts(*processes):
+        answer = line(*processes)
+        return {name: answer[name] for name in good}
+
+    assert counts(chrome("--no-first-run"), (page, safe)) == good
+    assert counts(chrome("--no-first-run", "--", address), (page, safe)) == good
+    # A process that ended between the list and the read.
+    assert counts((None, ""), chrome("--no-first-run"), (page, safe)) == good
+    for option in (
+        "--no-sandbox",
+        "--no-sandbox=1",  # Chrome takes a value too.
+        "--disable-seccomp-filter-sandbox",
+        "--disable-seccomp-filter-sandbox=1",
+        "--disable-namespace-sandbox",
+        "--disable-namespace-sandbox=1",
+    ):
+        assert counts(chrome(option, "--", address), (page, safe)) == {**good, "unsandboxed": "1"}, option
+        assert counts(chrome("--a", option), (page, safe)) == {**good, "unsandboxed": "1"}, option
+    for option in ("--remote-debugging-port=9222", "--remote-debugging-pipe"):
+        assert counts(chrome(option), (page, safe)) == {**good, "debugging": "1"}, option
+    assert counts(chrome("--a"), (page, safe.replace("filters:\t3", "filters:\t1"))) == {**good, "unsandboxed": "1"}
 
 
 @pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])

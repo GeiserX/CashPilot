@@ -3607,6 +3607,62 @@
     "text": "Bảo vệ các ứng dụng kiếm tiền trên {box}",
     "source": "650912368ca5"
   },
+  "app.es.switch.confirm": {
+    "text": "Chuyển {box} sang chế độ tệp? CashPilot Club sau đó sẽ triển khai lại từng ứng dụng kiếm tiền đang chạy có lưu mật khẩu trong cấu hình Docker, nên mỗi ứng dụng sẽ khởi động lại một lần. Ứng dụng kiếm tiền đã dừng, dịch vụ có bản sao đã dừng và bản sao qua proxy giữ nguyên và sẽ chuyển trong lần triển khai tới. Để quay lại, đặt CASHPILOT_EARNER_SECRETS=env trên worker.",
+    "source": "b08fe1dc7ff6"
+  },
+  "app.es.switch.failed_item": {
+    "text": "{slug}: {error}",
+    "source": "5425364d98cc"
+  },
+  "app.es.switch.later": {
+    "text": "Các mục này sẽ chuyển trong lần triển khai tới: {names}.",
+    "source": "3451257a1def"
+  },
+  "app.es.switch.move": {
+    "text": "Triển khai lại ngay",
+    "source": "599832d255c9"
+  },
+  "app.es.switch.moving": {
+    "text": "Đang triển khai lại {slug} ({i} / {n})…",
+    "source": "7aec055783a5"
+  },
+  "app.es.switch.not_confirmed": {
+    "text": "{slug} đã được triển khai lại, nhưng worker chưa xác nhận: {error}",
+    "source": "0426024ec4a1"
+  },
+  "app.es.switch.offer": {
+    "text": "Máy này đã được nâng cấp nên mật khẩu vẫn ở trong cấu hình Docker. Các bản cài mới lưu chúng trong tệp.",
+    "source": "56ec671ea872"
+  },
+  "app.es.switch.on": {
+    "text": "Chế độ tệp đang bật.",
+    "source": "48175ccdd19f"
+  },
+  "app.es.switch.on_failed": {
+    "text": "Không thể chuyển sang chế độ tệp: {error}",
+    "source": "9135004dae5d"
+  },
+  "app.es.switch.on_moved": {
+    "text": "Chế độ tệp đang bật. Đã triển khai lại: {names}.",
+    "source": "b462dab8c68b"
+  },
+  "app.es.switch.on_partial": {
+    "text": "{done} Chưa xong: {failed}",
+    "source": "743477e07a79"
+  },
+  "app.es.switch.still_in_config": {
+    "text": "{slug} vẫn giữ mật khẩu trong cấu hình Docker vì không thể khởi động từ tệp. Nhật ký worker nêu rõ lý do",
+    "source": "74a4122a6c23"
+  },
+  "app.es.switch.turn_on": {
+    "text": "Chuyển sang chế độ tệp",
+    "source": "18affbbb2153"
+  },
+  "app.es.switch.turning_on": {
+    "text": "Đang chuyển sang chế độ tệp…",
+    "source": "54e51d423946"
+  },
   "app.es.to_redeploy": {
     "text": "{n, plural, other {# ứng dụng kiếm tiền cần triển khai lại sau bước 2}}",
     "source": "987f0a6aa92a"
