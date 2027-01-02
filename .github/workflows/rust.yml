@@ -270,18 +270,6 @@ jobs:
           -p cashpilot-notifications-http-replay
           -p cashpilot-payout-http-replay
 
-      - name: Compare worker heartbeat responses with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/heartbeat-http/check.py --source ../reference --candidate target/debug/cashpilot-heartbeat-http-replay | tee "$RUNNER_TEMP/http-results/heartbeat-http.txt"
-
-      - name: Compare CSV downloads and audit events with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/income-http/check.py --source ../reference --candidate target/debug/cashpilot-income-http-replay | tee "$RUNNER_TEMP/http-results/income-http.txt"
-
       - name: Check out public catalog responses after the earnings estimates were removed
         if: runner.os == 'Linux' && !cancelled()
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -289,37 +277,20 @@ jobs:
           persist-credentials: false
           ref: 7812c7bb63c58851cec1fda2b69435745d28d4ee
           path: catalog-reference
+          sparse-checkout: services
 
-      - name: Compare catalog and fleet views with the existing server
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/server-http/check.py --source ../reference --catalog-source ../catalog-reference --candidate target/debug/cashpilot-server-http-replay --suite all | tee "$RUNNER_TEMP/http-results/server-http.txt"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: "26"
 
-      - name: Compare worker operations with the existing worker
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
+      - name: Replay 1,864 recorded HTTP responses across 14 suites
+        if: runner.os == 'Linux' && !cancelled()
         run: |
           cargo build --locked -p cashpilot-worker-api --example replay
-          ../reference/.venv/bin/python -IB compat/worker-http/check.py --source ../reference | tee "$RUNNER_TEMP/http-results/worker-http.txt"
-
-      - name: Compare service, claims, worker, collection and asset responses
-        if: runner.os == 'Linux' && !cancelled()
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/control-http/check.py --source ../reference --candidate target/debug/cashpilot-control-replay --suite all | tee "$RUNNER_TEMP/http-results/control-http.txt"
-
-      - name: Compare user directory, public settings and worker health
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/settings-http/check.py --source ../reference --candidate target/debug/cashpilot-settings-replay | tee "$RUNNER_TEMP/http-results/settings-http.txt"
-
-      - name: Compare static and translated asset bytes and cache validators
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/assets-http/check.py --source ../reference | tee "$RUNNER_TEMP/http-results/assets-http.txt"
+          cargo build --locked -p cashpilot-pages-replay -p cashpilot-earnings-http-replay -p cashpilot-storage-status-replay
+          node --test compat/http/replay.test.mjs compat/coverage/report.test.mjs
+          node compat/http/replay.mjs "$RUNNER_TEMP/http-results"
 
       - name: Check Prometheus media type and payload against the reference encoder
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
@@ -334,69 +305,12 @@ jobs:
       - name: Check all fixture groups on one application
         run: cargo test --locked -p cashpilot-server-application --all-features
 
-      - name: Compare directory metadata and Compose previews
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/metadata-http/check.py --source ../reference --suite all | tee "$RUNNER_TEMP/http-results/metadata-http.txt"
-
-      - name: Compare preferences, setup and operating mode through ASGI and Tower
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/preferences-http/check.py --source ../reference --candidate target/debug/cashpilot-preferences-http-replay | tee "$RUNNER_TEMP/http-results/preferences-http.txt"
-
-      - name: Compare 19 notification and bell responses through ASGI and Tower
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/notifications-http/check.py --source ../reference --candidate target/debug/cashpilot-notifications-http-replay | tee "$RUNNER_TEMP/http-results/notifications-http.txt"
-
-      # Payout confirmation arms the star note since 3.x #1395, after the shared
-      # pin, so payouts compare with a newer pinned 3.x. pyproject.toml and
-      # uv.lock are unchanged between the two pins, so the reference venv serves both.
-      - name: Check out the pinned Python application for payouts
-        id: payout-reference
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: c6eef498f8992372a1fd7d544fd7b52e05a6845d
-          path: payout-reference
-
-      - name: Compare 37 payout responses through ASGI and Tower
-        if: runner.os == 'Linux' && !cancelled() && steps.payout-reference.outcome == 'success'
-        shell: bash
-        run: |
-          ../reference/.venv/bin/python -IB compat/payout-http/check.py --source ../payout-reference --candidate target/debug/cashpilot-payout-http-replay | tee "$RUNNER_TEMP/http-results/payout-http.txt"
-
-      - name: Compare page decisions separately from localized markup
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        run: |
-          cargo build --locked -p cashpilot-pages-replay
-          ../reference/.venv/bin/python -IB compat/pages-http/check.py --source ../reference
-
-      - name: Compare earnings views through ASGI and Tower
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          cargo build --locked -p cashpilot-earnings-http-replay
-          ../reference/.venv/bin/python -IB compat/earnings-http/check.py --source ../reference --candidate target/debug/cashpilot-earnings-http-replay --strict-order | tee "$RUNNER_TEMP/http-results/earnings-http.txt"
-
-      - name: Compare owner storage metadata and worker coverage with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          cargo build --locked -p cashpilot-storage-status-replay
-          ../reference/.venv/bin/python -IB compat/storage-status-http/check.py --source ../reference --suite all | tee "$RUNNER_TEMP/http-results/storage-status-http.txt"
-
       - name: Report matched routes and complete HTTP comparisons
         if: runner.os == 'Linux' && success()
         shell: bash
         run: |
-          python3 -B -m unittest discover -s compat/coverage
           cargo test --locked -p cashpilot-application-replay --test inventory
-          python3 -IB compat/coverage/report.py --inventory-passed "$RUNNER_TEMP/http-results" >> "$GITHUB_STEP_SUMMARY"
+          node compat/coverage/report.mjs --inventory-passed "$RUNNER_TEMP/http-results" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Replay both ledgers, v22 accounts, imports, views and exports
         if: runner.os == 'Linux' && !cancelled()

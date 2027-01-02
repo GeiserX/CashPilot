@@ -34,7 +34,7 @@ struct TestEnv {
 }
 
 fn setup(seed_users: bool) -> TestEnv {
-    // The pinned 3.x snapshots in compat/pages-http/s5.py use this release.
+    // The pinned 3.x snapshots in compat/pages-http/s5.json use this release.
     cashpilot_server::store_bridge::install_release("0.1.0");
     setup_router(seed_users)
 }
