@@ -10060,8 +10060,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "如果已发布端口 <code>{port}</code>，机器和手机在支持后可以通过 TLS 在该端口上报告。显示这个密钥是为了让它们届时核对。在此之前，它无法阻止其他机器冒充此 UI。",
-    "source": "7e48313eac82"
+    "text": "如果已发布端口 <code>{port}</code>，工作节点可以通过 TLS 在该端口上报告。将此密钥设为 CASHPILOT_UI_KEY 的工作节点，在你于下方完成配对后，只与此服务器通信。Desktop 尚不检查此密钥。",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "机群端口已关闭（CASHPILOT_FLEET_PORT=off）。",
@@ -10234,6 +10234,114 @@
   "fleet.key.unknown": {
     "text": "未知",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "已批准。如果此工作节点在 30 分钟内再次报告，其连接将在那时固定。",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "未固定：端口 {port} 已关闭",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "此服务器的机群端口未打开。本页的“添加机器”会显示原因。在端口打开之前，此工作节点通过未加密的 HTTP 报告。",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "此工作节点无法连接到此服务器的机群端口，因此通过未加密的 HTTP 报告。请在服务器上发布端口 {port}，并在防火墙中放行。",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "位于 {address} 的另一个工作节点使用相同的身份，已被拒绝。它看起来是此工作节点数据文件夹的副本。请为那个工作节点提供一个空的数据文件夹，让它作为独立的工作节点加入。",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "工作节点 ID：",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "旧模式（未固定的 HTTP）",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "此工作节点与此服务器通过未加密的 HTTP 通信，与 4.0 相同。要固定连接，请将“添加机器”中的 CASHPILOT_UI_KEY 和 CASHPILOT_UI_FLEET_URL 两行添加到工作节点容器，然后重新创建容器。其中的服务会继续运行。",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "另一对密钥",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "某个持有此工作节点密钥的程序出示了另一对密钥，服务器已拒绝。如果你为此工作节点更换了新的数据文件夹，请将下方的 ID 与工作节点容器日志中的 ID 进行比较，然后按“配对”。如果没有，则可能有人复制了该工作节点的密钥。",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "未固定：没有密钥对",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "此工作节点无法读取或写入 /data 中的密钥文件，因此通过未加密的 HTTP 报告。原因请查看工作节点容器的日志。",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "配对",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "要使用此 ID 配对 {name} 吗？\n\n{id}\n\n仅当工作节点容器的日志显示相同的 ID 时，才按“配对”。此后，服务器与此工作节点会拒绝彼此的未加密 HTTP。其中的服务会继续运行。",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} 已获批准。其连接将在下次报告时固定。",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "已固定",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "此工作节点与此服务器在每次连接时都会检查对方的密钥。",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "已固定：已拒绝未加密的 HTTP",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "此工作节点的密钥被用于未加密的 HTTP，服务器已拒绝。如果你将工作节点退回到 4.0 或取消了配对，请按“恢复旧模式”。如果没有，则可能有人复制了该工作节点的密钥。",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "这对密钥已属于 {name}。请为此工作节点提供一个空的数据文件夹，让它生成自己的密钥对。",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "仅在工作节点上固定",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "此工作节点的连接已固定，但此服务器并不知道，例如在你恢复备份之后。在你重新配对之前，该工作节点会拒绝此服务器的命令。请将下方的 ID 与工作节点容器日志中的 ID 进行比较，然后按“配对”。",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "恢复旧模式",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "要让 {name} 恢复使用未加密的 HTTP 吗？\n\n它与此服务器的现有连接会立即断开。然后在工作节点的机器上运行：\ndocker exec <your worker container> cashpilot unpair\n\n工作节点会保留其密钥。如果在你配对此工作节点之前有人在你的网络上读取了该密钥，那么该密钥对其将再次有效。要为工作节点更换新密钥，请改为移除它：它会使用新密钥重新加入。",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} 已恢复使用未加密的 HTTP",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "旧模式（HTTP）：尚未配对",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "请将此 ID 与工作节点容器日志中的 ID 进行比较。如果相同，请按“配对”。",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "无法加载机群数据：{error}",

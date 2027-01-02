@@ -2041,6 +2041,7 @@ async fn list_workers(
                     .unwrap_or_default();
                 map.insert("deployed_slugs".to_owned(), json!(slugs));
             }
+            crate::fleet_links::annotate(conn, wid, &mut obj)?;
             out.push(obj);
         }
         Ok(out)
@@ -2082,14 +2083,18 @@ async fn get_worker(
             })
         })?;
         match rows.next() {
-            Some(Ok(row)) => Ok(Some(build_worker_json(
-                row,
-                &BTreeMap::new(),
-                show_pool_user,
-                false,
-                now,
-                None,
-            ))),
+            Some(Ok(row)) => {
+                let mut worker = build_worker_json(
+                    row,
+                    &BTreeMap::new(),
+                    show_pool_user,
+                    false,
+                    now,
+                    None,
+                );
+                crate::fleet_links::annotate(conn, worker_id, &mut worker)?;
+                Ok(Some(worker))
+            }
             Some(Err(e)) => Err(e),
             None => Ok(None),
         }
@@ -2125,7 +2130,10 @@ async fn delete_worker(
         .store
         .delete_worker_with_identities_tx(worker_id, &id_keys)
     {
-        Ok(true) => (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response(),
+        Ok(true) => {
+            crate::fleet_links::close_worker(&state.store, worker_id);
+            (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response()
+        }
         Ok(false) => (
             StatusCode::NOT_FOUND,
             Json(json!({ "detail": "Worker not found" })),
@@ -2151,11 +2159,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // main.rs stays the only store opener in src/ (tests/serve_lock.rs), so migrate the file directly.
         let db_path = dir.path().join(cashpilot_store_server::SERVER_DB_FILENAME);
-        cashpilot_store_server::migrate(
-            &db_path,
-            cashpilot_store_server::CredentialMigration::SkipForCompatibility,
-        )
-        .unwrap();
+        cashpilot_store_server::upgrade_to_v4(&db_path).unwrap();
         let conn = rusqlite::Connection::open(&db_path).unwrap();
         let fernet = FernetKey::generate().unwrap();
         let store = ServerStore::from_connection(conn, fernet, KeySource::Generated, true).unwrap();

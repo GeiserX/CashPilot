@@ -22,10 +22,6 @@ use axum::{
 };
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
-#[allow(deprecated)]
-use rustls::crypto::ring::default_provider;
-use rustls::{ServerConfig, server::NoClientAuth, version::TLS13};
-use rustls_pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use serde_json::json;
 use tokio::{
     net::TcpListener,
@@ -47,41 +43,14 @@ const ACCEPT_BACKOFF_MAX: Duration = Duration::from_secs(1);
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(4);
 
 use crate::{
-    FLEET_ROUTES, Status, StatusState,
-    identity::{Identity, IdentityError, load_identity},
+    FLEET_ROUTES, FleetPeer, Status, StatusState,
+    connections::{Connections, Registered},
+    identity::{IdentityError, load_identity},
+    pinned::{self, Clients},
 };
 
-/// Build a TLS 1.3-only `ServerConfig` with session tickets disabled, ALPN `http/1.1`,
-/// chain `[leaf, identity]`, and no client certificate request.
-///
-/// It uses the key and chain bytes that `load_identity` checked under the folder
-/// lock, so it never reopens the files and always gets one generation of the pair.
-pub fn server_config(identity: &Identity) -> Result<ServerConfig, io::Error> {
-    let certs: Vec<CertificateDer<'static>> =
-        CertificateDer::pem_slice_iter(identity.tls_chain_pem())
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| io::Error::other(format!("load TLS chain: {e}")))?;
-
-    let key = PrivateKeyDer::from_pem_slice(identity.tls_key_pem().as_bytes())
-        .map_err(|e| io::Error::other(format!("load TLS key: {e}")))?;
-
-    #[allow(deprecated)]
-    let provider = Arc::new(default_provider());
-    let mut cfg = ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(&[&TLS13])
-        .map_err(|e| io::Error::other(format!("TLS 1.3 config: {e}")))?
-        .with_client_cert_verifier(Arc::new(NoClientAuth))
-        .with_single_cert(certs, key)
-        .map_err(|e| io::Error::other(format!("TLS cert/key pair: {e}")))?;
-
-    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
-    // Disable TLS 1.3 session tickets (matches app/fleet_tls.py `ctx.num_tickets = 0`).
-    cfg.send_tls13_tickets = 0;
-    Ok(cfg)
-}
-
-/// Filter a fleet-port request: only literal `POST /api/workers/heartbeat` and
-/// `POST /api/workers/earnings-import` reach `app`. Everything else gets 404.
+/// Filter a fleet-port request: only a literal `POST` to one of [`FLEET_ROUTES`] reaches `app`.
+/// Everything else gets 404.
 /// Once `closed` is true, every request gets 503 with `Connection: close`.
 pub async fn handle_fleet_request(
     app: Router,
@@ -113,6 +82,7 @@ pub struct FleetListener {
     shutdown_tx: Option<watch::Sender<bool>>,
     task: Option<JoinHandle<()>>,
     bound_addr: Option<SocketAddr>,
+    peers: Connections,
 }
 
 impl FleetListener {
@@ -217,7 +187,7 @@ impl FleetListener {
         };
         let eid = identity.endpoint_id();
 
-        let tls_cfg = match server_config(&identity) {
+        let tls_cfg = match pinned::server_config(&identity, Clients::AnyIdentity) {
             Ok(cfg) => Arc::new(cfg),
             Err(err) => {
                 return Self::inactive(Status {
@@ -255,6 +225,8 @@ impl FleetListener {
 
         let closed_task = Arc::clone(&closed);
         let status_task = Arc::clone(&status);
+        let peers = Connections::default();
+        let peers_task = peers.clone();
         let task = tokio::spawn(async move {
             let mut accept_backoff = ACCEPT_BACKOFF_INITIAL;
             // Every connection task, so a stop can drain them (app/fleet_tls.py:108).
@@ -268,7 +240,7 @@ impl FleetListener {
                         }
                     }
                     accept = tcp.accept() => {
-                        let Ok((stream, _peer)) = accept else {
+                        let Ok((stream, addr)) = accept else {
                             // Back off on accept errors (e.g. EMFILE) instead of busy-spinning.
                             tokio::select! {
                                 _ = tokio::time::sleep(accept_backoff) => {}
@@ -285,6 +257,7 @@ impl FleetListener {
                         let acceptor = acceptor.clone();
                         let app = app.clone();
                         let closed = Arc::clone(&closed_task);
+                        let connection = Arc::new(peers_task.register(""));
                         connections.spawn(async move {
                             let Ok(Ok(tls_stream)) = tokio::time::timeout(
                                 handshake_timeout,
@@ -294,24 +267,36 @@ impl FleetListener {
                             else {
                                 return;
                             };
+                            let peer = FleetPeer {
+                                endpoint_id: pinned::peer_endpoint_id(
+                                    tls_stream.get_ref().1.peer_certificates(),
+                                ),
+                                addr,
+                                connection: Arc::clone(&connection),
+                            };
                             let io = TokioIo::new(tls_stream);
                             let svc = service_fn(move |req: Request<hyper::body::Incoming>| {
                                 let app = app.clone();
                                 let closed = Arc::clone(&closed);
+                                let peer = peer.clone();
                                 async move {
-                                    let req = req.map(|body| {
+                                    let mut req = req.map(|body| {
                                         Body::new(IdleBody::new(body, header_read_timeout))
                                     });
+                                    req.extensions_mut().insert(peer);
                                     Ok::<_, std::convert::Infallible>(
                                         handle_fleet_request(app, &closed, req).await,
                                     )
                                 }
                             });
-                            let _ = http1::Builder::new()
-                                .timer(TokioTimer::new())
-                                .header_read_timeout(header_read_timeout)
-                                .serve_connection(io, svc)
-                                .await;
+                            let mut http = http1::Builder::new();
+                            http.timer(TokioTimer::new())
+                                .header_read_timeout(header_read_timeout);
+                            tokio::select! {
+                                _ = http.serve_connection(io, svc) => {}
+                                // Its worker was removed or paired with another key.
+                                () = Registered::wait(connection.watch()) => {}
+                            }
                         });
                     }
                 }
@@ -337,6 +322,7 @@ impl FleetListener {
             shutdown_tx: Some(shutdown_tx),
             task: Some(task),
             bound_addr: Some(bound_addr),
+            peers,
         }
     }
 
@@ -360,6 +346,7 @@ impl FleetListener {
             shutdown_tx: None,
             task: None,
             bound_addr: None,
+            peers: Connections::default(),
         }
     }
 
@@ -372,6 +359,11 @@ impl FleetListener {
 
     pub fn bound_addr(&self) -> Option<SocketAddr> {
         self.bound_addr
+    }
+
+    /// The open fleet connections, listed by the owner a request handler gave them.
+    pub fn peers(&self) -> &Connections {
+        &self.peers
     }
 
     /// Close the fleet port: refuse new requests, wait up to 4 s for the ones in

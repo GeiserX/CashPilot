@@ -784,10 +784,18 @@ def test_the_page_shows_the_key_and_adds_it_to_the_block():
     ]
     assert f"CASHPILOT_UI_KEY={eid}" in text
     assert "8443" in text
-    # No box or phone checks the key in this release: the note must not say it stops impostors.
+    # Desktop does not check the key: the note must not say that it protects it.
     note = text.split('id="fleet-port-note">', 1)[1].split("</p>", 1)[0]
-    assert "once they support it" in note and "it does not stop another machine posing as this UI" in note
+    assert "once you paired it below" in note and "Desktop does not check this key yet" in note
     assert "so no other machine can pose" not in note
+
+
+def test_the_page_shows_every_link_state_and_pairs_the_id_it_shows():
+    root = Path(__file__).resolve().parent.parent
+    run = subprocess.run(
+        ["node", "scripts/fleet_link_check.mjs"], cwd=root, capture_output=True, text=True, check=False
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
 
 
 def test_a_port_that_did_not_open_is_not_offered():

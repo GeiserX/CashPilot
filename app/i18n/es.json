@@ -10060,8 +10060,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Si el puerto <code>{port}</code> está publicado, los equipos y los teléfonos podrán informar por TLS en él cuando lo admitan. Esta clave se muestra para que entonces la comprueben. Hasta que lo hagan, no impide que otra máquina se haga pasar por esta UI.",
-    "source": "7e48313eac82"
+    "text": "Si el puerto <code>{port}</code> está publicado, los workers pueden informar por TLS en él. Un worker que tenga esta clave como CASHPILOT_UI_KEY solo habla con este servidor una vez que lo hayas vinculado abajo. Desktop todavía no comprueba esta clave.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "El puerto de la flota está desactivado (CASHPILOT_FLEET_PORT=off).",
@@ -10234,6 +10234,114 @@
   "fleet.key.unknown": {
     "text": "Desconocido",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Aprobado. El enlace de este worker se fijará en su próximo informe, si llega en menos de 30 minutos.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Sin fijar: puerto {port} cerrado",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "El puerto de la flota de este servidor no está abierto. «Añadir un equipo», en esta página, muestra por qué. Hasta que se abra, este worker informa por HTTP sin cifrar.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Este worker no pudo llegar al puerto de la flota de este servidor, así que informa por HTTP sin cifrar. Publica el puerto {port} en el servidor y permítelo en el cortafuegos.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "Un segundo worker en {address} usa la misma identidad y fue rechazado. Parece una copia de la carpeta de datos de este worker. Dale a ese otro una carpeta de datos vacía para que se una como un worker propio.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID del worker:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Modo antiguo (HTTP sin fijar)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Este worker y este servidor se comunican por HTTP sin cifrar, como en la 4.0. Para fijar el enlace, añade a tu contenedor del worker las líneas CASHPILOT_UI_KEY y CASHPILOT_UI_FLEET_URL de «Añadir un equipo» y vuelve a crearlo. Sus servicios siguen funcionando.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Otro par de claves",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Algo que tiene la clave de este worker muestra otro par de claves, y el servidor lo rechazó. Si le diste a este worker una carpeta de datos nueva, compara el ID de abajo con el del registro de tu contenedor del worker y pulsa «Vincular». Si no lo hiciste, es posible que alguien haya copiado la clave del worker.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Sin fijar: no hay par de claves",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Este worker no puede leer o escribir sus archivos de claves en /data, así que informa por HTTP sin cifrar. El registro de tu contenedor del worker dice por qué.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Vincular",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "¿Vincular {name} con este ID?\n\n{id}\n\nPulsa «Vincular» solo si el registro de tu contenedor del worker muestra el mismo ID. Después, el servidor y este worker rechazan entre sí el HTTP sin cifrar. Sus servicios siguen funcionando.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} está aprobado. Su enlace se fijará en su próximo informe.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Enlace fijado",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Este worker y este servidor comprueban la clave del otro en cada conexión.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Enlace fijado: HTTP sin cifrar rechazado",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "La clave de este worker se usó por HTTP sin cifrar y el servidor la rechazó. Si devolviste el worker a la 4.0 o lo desvinculaste, pulsa «Volver al modo antiguo». Si no lo hiciste, es posible que alguien haya copiado la clave del worker.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Este par de claves ya pertenece a {name}. Dale a este worker una carpeta de datos vacía para que cree su propio par de claves.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Fijado solo en el worker",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "Este worker tiene el enlace fijado, pero este servidor no lo sabe, por ejemplo porque restauraste una copia de seguridad. El worker rechaza las órdenes de este servidor hasta que lo vincules de nuevo. Compara el ID de abajo con el del registro de tu contenedor del worker y pulsa «Vincular».",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Volver al modo antiguo",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "¿Devolver {name} a HTTP sin cifrar?\n\nSus conexiones abiertas con este servidor terminan ahora. Después, ejecuta esto en el equipo del worker:\ndocker exec <your worker container> cashpilot unpair\n\nEl worker conserva su clave. Si alguien leyó esa clave en tu red antes de que vincularas este worker, le vuelve a servir. Para darle al worker una clave nueva, quítalo en su lugar: se une otra vez con una nueva.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} vuelve a usar HTTP sin cifrar",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Modo antiguo (HTTP): aún sin vincular",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Compara este ID con el del registro de tu contenedor del worker. Si son iguales, pulsa «Vincular».",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "No se pudieron cargar los datos de la flota: {error}",

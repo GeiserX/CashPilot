@@ -10060,8 +10060,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Jeśli port <code>{port}</code> jest opublikowany, maszyny i telefony będą mogły raportować na nim przez TLS, gdy zaczną to obsługiwać. Ten klucz jest pokazany, aby mogły go wtedy sprawdzać. Do tego czasu nie powstrzymuje on innej maszyny przed podszyciem się pod to UI.",
-    "source": "7e48313eac82"
+    "text": "Jeśli port <code>{port}</code> jest opublikowany, workery mogą raportować na nim przez TLS. Worker, który ma ten klucz jako CASHPILOT_UI_KEY, rozmawia tylko z tym serwerem, gdy już sparujesz go poniżej. Desktop jeszcze nie sprawdza tego klucza.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Port floty jest wyłączony (CASHPILOT_FLEET_PORT=off).",
@@ -10234,6 +10234,114 @@
   "fleet.key.unknown": {
     "text": "Nieznany",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Zatwierdzono. Połączenie tego workera zostanie przypięte przy jego następnym raporcie, jeśli nadejdzie on w ciągu 30 minut.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Nieprzypięte: port {port} zamknięty",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "Port floty tego serwera nie jest otwarty. Sekcja „Dodaj maszynę” na tej stronie pokazuje dlaczego. Dopóki nie będzie otwarty, ten worker raportuje przez nieszyfrowane HTTP.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Ten worker nie mógł połączyć się z portem floty tego serwera, więc raportuje przez nieszyfrowane HTTP. Opublikuj port {port} na serwerze i przepuść go w zaporze.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "Drugi worker pod adresem {address} używa tej samej tożsamości i został odrzucony. Wygląda na kopię folderu danych tego workera. Daj tamtemu pusty folder danych, aby dołączył jako osobny worker.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID workera:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Stary tryb (HTTP, nieprzypięte)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Ten worker i ten serwer komunikują się przez nieszyfrowane HTTP, jak w 4.0. Aby przypiąć połączenie, dodaj do kontenera workera wiersze CASHPILOT_UI_KEY i CASHPILOT_UI_FLEET_URL z sekcji „Dodaj maszynę” i utwórz go ponownie. Jego usługi działają dalej.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Inna para kluczy",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Coś, co ma klucz tego workera, pokazuje inną parę kluczy, a serwer to odrzucił. Jeśli temu workerowi dano nowy folder danych, porównaj ID poniżej z tym w logu kontenera workera, a potem naciśnij „Sparuj”. Jeśli nie, ktoś mógł skopiować klucz workera.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Nieprzypięte: brak pary kluczy",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Ten worker nie może odczytać lub zapisać swoich plików kluczy w /data, więc raportuje przez nieszyfrowane HTTP. Przyczyna jest w logu kontenera workera.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Sparuj",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "Sparować {name} z tym ID?\n\n{id}\n\nNaciśnij „Sparuj” tylko wtedy, gdy log kontenera workera pokazuje to samo ID. Potem serwer i ten worker odrzucają nawzajem swoje nieszyfrowane HTTP. Jego usługi działają dalej.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "Zatwierdzono: {name}. Połączenie zostanie przypięte przy następnym raporcie.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Przypięte",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Ten worker i ten serwer sprawdzają nawzajem swoje klucze przy każdym połączeniu.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Przypięte: nieszyfrowane HTTP odrzucone",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "Klucza tego workera użyto przez nieszyfrowane HTTP, a serwer to odrzucił. Jeśli worker został cofnięty do 4.0 lub rozparowany, naciśnij „Wróć do starego trybu”. Jeśli nie, ktoś mógł skopiować klucz workera.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Ta para kluczy należy już do: {name}. Daj temu workerowi pusty folder danych, aby utworzył własną parę kluczy.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Przypięte tylko na workerze",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "Połączenie tego workera jest przypięte, ale ten serwer o tym nie wie, na przykład po przywróceniu kopii zapasowej. Worker odrzuca polecenia tego serwera, dopóki nie sparujesz go ponownie. Porównaj ID poniżej z tym w logu kontenera workera, a potem naciśnij „Sparuj”.",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Wróć do starego trybu",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "Przywrócić nieszyfrowane HTTP dla {name}?\n\nOtwarte połączenia z tym serwerem zakończą się teraz. Następnie uruchom to na maszynie workera:\ndocker exec <your worker container> cashpilot unpair\n\nWorker zachowuje swój klucz. Jeśli ktoś odczytał ten klucz w Twojej sieci, zanim worker został sparowany, klucz znów będzie dla tej osoby działał. Aby dać workerowi nowy klucz, usuń go zamiast tego: dołączy ponownie z nowym.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} znów używa nieszyfrowanego HTTP",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Stary tryb (HTTP): jeszcze niesparowany",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Porównaj to ID z tym w logu kontenera workera. Jeśli są takie same, naciśnij „Sparuj”.",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Nie udało się wczytać danych floty: {error}",

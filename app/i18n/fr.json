@@ -10060,8 +10060,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Si le port <code>{port}</code> est publié, les machines et les téléphones pourront s'y signaler en TLS dès qu'ils le prendront en charge. Cette clé est affichée pour qu'ils la vérifient alors. D'ici là, elle n'empêche pas une autre machine de se faire passer pour cette interface.",
-    "source": "7e48313eac82"
+    "text": "Si le port <code>{port}</code> est publié, les workers peuvent s'y signaler en TLS. Un worker qui a cette clé dans CASHPILOT_UI_KEY ne parle plus qu'à ce serveur une fois que vous l'avez associé ci-dessous. Desktop ne vérifie pas encore cette clé.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Le port du parc est désactivé (CASHPILOT_FLEET_PORT=off).",
@@ -10234,6 +10234,114 @@
   "fleet.key.unknown": {
     "text": "Inconnue",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Approuvé. La liaison de ce worker sera épinglée à son prochain rapport, s'il arrive dans les 30 minutes.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Non épinglée : port {port} fermé",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "Le port du parc de ce serveur n'est pas ouvert. « Ajouter une machine », sur cette page, indique pourquoi. Tant qu'il n'est pas ouvert, ce worker se signale en HTTP non chiffré.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Ce worker n'a pas pu joindre le port du parc de ce serveur ; il se signale donc en HTTP non chiffré. Publiez le port {port} sur le serveur et autorisez-le dans le pare-feu.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "Un second worker à l'adresse {address} utilise la même identité et a été refusé. Il ressemble à une copie du dossier de données de ce worker. Donnez à ce second worker un dossier de données vide pour qu'il rejoigne le parc sous sa propre identité.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID du worker :",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Ancien mode (HTTP non épinglé)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Ce worker et ce serveur communiquent en HTTP non chiffré, comme en 4.0. Pour épingler la liaison, ajoutez à votre conteneur worker les lignes CASHPILOT_UI_KEY et CASHPILOT_UI_FLEET_URL de « Ajouter une machine », puis recréez-le. Ses services continuent de tourner.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Autre paire de clés",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Quelque chose qui possède la clé de ce worker présente une autre paire de clés, et le serveur l'a refusé. Si vous avez donné un nouveau dossier de données à ce worker, comparez l'ID ci-dessous avec celui du journal de votre conteneur worker, puis appuyez sur « Associer ». Sinon, quelqu'un a peut-être copié la clé du worker.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Non épinglée : pas de paire de clés",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Ce worker ne peut pas lire ou écrire ses fichiers de clés dans /data ; il se signale donc en HTTP non chiffré. Le journal de votre conteneur worker indique pourquoi.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Associer",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "Associer {name} avec cet ID ?\n\n{id}\n\nAppuyez sur « Associer » seulement si le journal de votre conteneur worker affiche le même ID. Ensuite, le serveur et ce worker refusent le HTTP non chiffré l'un de l'autre. Ses services continuent de tourner.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} est approuvé. Sa liaison sera épinglée à son prochain rapport.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Liaison épinglée",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Ce worker et ce serveur vérifient mutuellement leur clé à chaque connexion.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Liaison épinglée : HTTP non chiffré refusé",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "La clé de ce worker a été utilisée en HTTP non chiffré, et le serveur l'a refusée. Si vous avez ramené le worker à la 4.0 ou l'avez dissocié, appuyez sur « Revenir à l'ancien mode ». Sinon, quelqu'un a peut-être copié la clé du worker.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Cette paire de clés appartient déjà à {name}. Donnez à ce worker un dossier de données vide pour qu'il crée sa propre paire de clés.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Épinglée sur le worker seulement",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "La liaison de ce worker est épinglée, mais ce serveur ne le sait pas, par exemple après la restauration d'une sauvegarde. Le worker refuse les commandes de ce serveur tant que vous ne l'avez pas associé de nouveau. Comparez l'ID ci-dessous avec celui du journal de votre conteneur worker, puis appuyez sur « Associer ».",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Revenir à l'ancien mode",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "Ramener {name} au HTTP non chiffré ?\n\nSes connexions ouvertes avec ce serveur se terminent maintenant. Exécutez ensuite ceci sur la machine du worker :\ndocker exec <your worker container> cashpilot unpair\n\nLe worker garde sa clé. Si quelqu'un a lu cette clé sur votre réseau avant que vous n'associiez ce worker, elle fonctionne de nouveau pour cette personne. Pour donner une nouvelle clé au worker, retirez-le plutôt : il rejoindra le parc avec une nouvelle clé.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} utilise de nouveau le HTTP non chiffré",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Ancien mode (HTTP) : pas encore associé",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Comparez cet ID avec celui du journal de votre conteneur worker. S'ils sont identiques, appuyez sur « Associer ».",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Échec du chargement des données du parc : {error}",
