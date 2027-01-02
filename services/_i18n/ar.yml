@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "تعلن واجهة CLI الخاصة بالبائع عن ترخيص MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "يحقق ProxyLite دخلًا من حركة مرورك على الإنترنت بمشاركة عرض النطاق مع مؤسسات موثَّقة. يعمل على الاتصالات المنزلية واتصالات VPS ومراكز البيانات على حد سواء. إعداد بسيط لا يتطلب سوى معرّف المستخدم من لوحة التحكم. يقدّم عمولة إحالة سخية بنسبة 15% مدى الحياة.\n"
-  source: "9d0fe8c60b32"
+  text: "يحقق ProxyLite دخلًا من حركة مرورك على الإنترنت بمشاركة عرض النطاق مع مؤسسات موثَّقة. يعمل على الاتصالات المنزلية واتصالات VPS ومراكز البيانات على حد سواء. إعداد بسيط لا يتطلب سوى معرّف المستخدم من لوحة التحكم. يقدّم عمولة إحالة سخية بنسبة 15% مدى الحياة. تحقق من خيارات السحب قبل التشغيل. ظهرت الطرق المذكورة في حساب واحد تمت معاينته، ولم يتوفر فيه PayPal أو العملات المشفرة. لم يتم التحقق من الحد الأدنى.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "مشاركة عرض النطاق - إحالة بنسبة 15% مدى الحياة، يعمل على VPS"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "تسمح سياسة تطبيق ProxyLite للهاتف المحمول له بجمع سجلات حركة المرور ومعرّفات الجهاز وتفاصيل الحساب مثل تاريخ الميلاد."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "حد أدنى قدره $5، بالعملات المشفرة أو عبر PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "تنشر ProxyLite صورة حاوية Docker، proxylite/proxyservice، وتقبل اتصالات مراكز البيانات بسعر أقل."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "يذكر ProxyLite أن مشغّله هو صاحب المنشأة الفردية المسجّل Ilya Petrov. ويعود تاريخ الشروط إلى 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "يُرجِع موقع ProxyLite بداية الخدمة إلى 2021."
   source: "7faf2830e26d"
 proxyrack.description:

@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "Satıcı CLI'ı MIT lisansını belirtir."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite, bant genişliğini doğrulanmış kuruluşlarla paylaşarak internet trafiğinizden gelir elde etmenizi sağlar. Hem ev hem de VPS/veri merkezi bağlantılarında çalışır. Panodan yalnızca bir kullanıcı kimliği gerektiren basit bir kurulumu vardır. Cömert bir %15 ömür boyu referans komisyonu sunar.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite, bant genişliğini doğrulanmış kuruluşlarla paylaşarak internet trafiğinizden gelir elde etmenizi sağlar. Hem ev hem de VPS/veri merkezi bağlantılarında çalışır. Panodan yalnızca bir kullanıcı kimliği gerektiren basit bir kurulumu vardır. Cömert bir %15 ömür boyu referans komisyonu sunar. Kurulumdan önce para çekme seçeneklerini kontrol edin. Liste, PayPal veya kripto seçeneği sunulmayan tek bir hesaba dayanıyor. Alt limit doğrulanmadı.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Bant genişliği paylaşımı - ömür boyu %15 referans, VPS'te çalışır"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "ProxyLite'ın mobil uygulama politikası, trafik günlüklerini, cihaz tanımlayıcılarını ve doğum tarihi gibi hesap bilgilerini toplamasına izin verir."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Kripto veya PayPal ile $5 minimum."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite bir Docker imajı yayımlar (proxylite/proxyservice) ve veri merkezi bağlantılarını daha düşük bir ücretle kabul eder."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite, işletmecisi olarak kayıtlı şahıs işletmesi sahibi Ilya Petrov'u gösterir. Koşullar 2022 tarihlidir."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "ProxyLite'ın web sitesi, hizmetin başlangıcını 2021 olarak gösterir."
   source: "7faf2830e26d"
 proxyrack.description:

@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI продавця заявляє ліцензію MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite монетизує ваш інтернет-трафік, ділячись ним із перевіреними організаціями. Працює як на домашніх підключеннях, так і на VPS та в дата-центрах. Просте налаштування: потрібен лише User ID з панелі. Пропонує щедру довічну реферальну комісію 15%.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite монетизує ваш інтернет-трафік, ділячись ним із перевіреними організаціями. Працює як на домашніх підключеннях, так і на VPS та в дата-центрах. Просте налаштування: потрібен лише User ID з панелі. Пропонує щедру довічну реферальну комісію 15%. Перед запуском перевірте способи виведення коштів. Список складено за даними одного облікового запису без PayPal і криптовалют. Мінімальну суму не підтверджено.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Обмін трафіком — довічні 15% за рефералів, працює на VPS"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "Політика мобільного застосунку ProxyLite дозволяє йому збирати журнали трафіку, ідентифікатори пристроїв і дані акаунта, як-от дату народження."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Мінімум $5, у криптовалюті або через PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite публікує Docker-образ proxylite/proxyservice і приймає підключення з дата-центрів за нижчою ставкою."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite називає своїм оператором зареєстровану фізичну особу-підприємця Іллю Петрова. Умови датовано 2022 роком."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Вебсайт ProxyLite датує початок роботи сервісу 2021 роком."
   source: "7faf2830e26d"
 proxyrack.description:

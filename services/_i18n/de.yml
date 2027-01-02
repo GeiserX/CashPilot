@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "Die Verkäufer-CLI gibt die MIT-Lizenz an."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite macht deinen Internetverkehr zu Geld, indem es Bandbreite mit geprüften Organisationen teilt. Funktioniert sowohl mit privaten Anschlüssen als auch mit VPS-/Rechenzentrumsanschlüssen. Einfache Einrichtung, nur eine User-ID aus dem Dashboard ist nötig. Bietet eine großzügige lebenslange Empfehlungsprovision von 15%.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite macht deinen Internetverkehr zu Geld, indem es Bandbreite mit geprüften Organisationen teilt. Funktioniert sowohl mit privaten Anschlüssen als auch mit VPS-/Rechenzentrumsanschlüssen. Einfache Einrichtung, nur eine User-ID aus dem Dashboard ist nötig. Bietet eine großzügige lebenslange Empfehlungsprovision von 15%. Prüfe vor dem Start die Auszahlungsoptionen. Die Liste beruht auf einem einzigen Konto. Dort fehlten PayPal und Kryptowährungen. Der Mindestbetrag ist unbestätigt.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Bandbreite teilen - 15% lebenslange Empfehlungsprovision, funktioniert auf VPS"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "Die Richtlinie für die mobile App von ProxyLite erlaubt es, Traffic-Protokolle, Gerätekennungen und Kontoangaben wie das Geburtsdatum zu erfassen."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Ein Minimum von $5, per Krypto oder PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite veröffentlicht ein Docker-Image, proxylite/proxyservice, und akzeptiert Rechenzentrumsanschlüsse zu einem niedrigeren Satz."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite nennt den eingetragenen Einzelunternehmer Ilya Petrov als Betreiber. Die Nutzungsbedingungen stammen aus dem Jahr 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Laut der Website von ProxyLite gibt es den Dienst seit 2021."
   source: "7faf2830e26d"
 proxyrack.description:

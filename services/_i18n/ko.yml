@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "판매자 CLI는 MIT 라이선스를 명시합니다."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite는 인증된 기관과 대역폭을 공유하여 인터넷 트래픽으로 수익을 냅니다. 가정용과 VPS/데이터 센터 연결 모두에서 작동합니다. 대시보드의 사용자 ID만 있으면 되는 간단한 설정입니다. 평생 15%라는 넉넉한 추천 수수료를 제공합니다.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite는 인증된 기관과 대역폭을 공유하여 인터넷 트래픽으로 수익을 냅니다. 가정용과 VPS/데이터 센터 연결 모두에서 작동합니다. 대시보드의 사용자 ID만 있으면 되는 간단한 설정입니다. 평생 15%라는 넉넉한 추천 수수료를 제공합니다. 배포 전에 출금 옵션을 확인하세요. 목록은 한 계정에서 확인한 내용이며 해당 계정에는 PayPal이나 암호화폐 옵션이 없었습니다. 최소 출금액은 확인되지 않았습니다.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "대역폭 공유 - 평생 15% 추천 보상, VPS에서 작동"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "ProxyLite의 모바일 앱 정책에 따르면 트래픽 로그, 기기 식별자, 생년월일 같은 계정 정보를 수집할 수 있습니다."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "최소 $5이며, 암호화폐나 PayPal로 지급합니다."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite는 Docker 이미지 proxylite/proxyservice를 공개하고, 데이터 센터 연결을 더 낮은 요율로 허용합니다."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite는 등록된 개인사업자 Ilya Petrov를 운영자로 명시합니다. 약관은 2022년에 작성되었습니다."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "ProxyLite 웹사이트에 따르면 서비스는 2021년에 시작되었습니다."
   source: "7faf2830e26d"
 proxyrack.description:

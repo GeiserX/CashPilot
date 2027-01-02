@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI สำหรับผู้ขายระบุสัญญาอนุญาต MIT"
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite สร้างรายได้จากทราฟฟิกอินเทอร์เน็ตโดยแชร์แบนด์วิดท์กับองค์กรที่ผ่านการตรวจสอบ ใช้ได้ทั้งการเชื่อมต่อแบบที่อยู่อาศัยและ VPS/ศูนย์ข้อมูล ตั้งค่าง่าย ต้องการเพียง ID ผู้ใช้จากแดชบอร์ด มีค่าคอมมิชชันการแนะนำตลอดชีพ 15%\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite สร้างรายได้จากทราฟฟิกอินเทอร์เน็ตโดยแชร์แบนด์วิดท์กับองค์กรที่ผ่านการตรวจสอบ ใช้ได้ทั้งการเชื่อมต่อแบบที่อยู่อาศัยและ VPS/ศูนย์ข้อมูล ตั้งค่าง่าย ต้องการเพียง ID ผู้ใช้จากแดชบอร์ด มีค่าคอมมิชชันการแนะนำตลอดชีพ 15% ตรวจสอบตัวเลือกการถอนเงินก่อนติดตั้ง รายการนี้อ้างอิงจากบัญชีเดียวซึ่งไม่มีตัวเลือก PayPal หรือคริปโต ยังไม่ได้ยืนยันยอดถอนขั้นต่ำ\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "แชร์แบนด์วิดท์ - ค่าแนะนำตลอดชีพ 15% ใช้บน VPS ได้"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "นโยบายแอปมือถือของ ProxyLite อนุญาตให้เก็บรวบรวมบันทึกทราฟฟิก ตัวระบุอุปกรณ์ และรายละเอียดบัญชี เช่น วันเกิด"
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "ขั้นต่ำ $5 ผ่านคริปโตหรือ PayPal"
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite เผยแพร่อิมเมจ Docker คือ proxylite/proxyservice และรับการเชื่อมต่อจากศูนย์ข้อมูลในอัตราที่ต่ำกว่า"
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite ระบุผู้ประกอบการเจ้าของคนเดียวที่จดทะเบียนชื่อ Ilya Petrov เป็นผู้ดำเนินการ ข้อกำหนดลงวันที่ปี 2022"
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "เว็บไซต์ของ ProxyLite ระบุว่าบริการเริ่มตั้งแต่ปี 2021"
   source: "7faf2830e26d"
 proxyrack.description:

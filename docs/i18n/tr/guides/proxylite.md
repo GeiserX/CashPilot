@@ -17,9 +17,11 @@ ProxyLite, doğrulanmış kuruluşlarla bant genişliği paylaşarak internet tr
 
 | Ölçüt | Değer |
 |--------|-------|
-| Asgari ödeme | $5 |
+| Asgari ödeme | — |
 | Ödeme sıklığı | Talep üzerine |
-| Ödeme yöntemleri | Kripto, PayPal |
+| Ödeme yöntemleri | Sberbank, telefon yüklemesi (Rusya ve belirli BDT ülkeleri), YooMoney, Visa/Mastercard/Belcard (BY) |
+
+> Kurulumdan önce para çekme seçeneklerini kontrol edin. Liste, PayPal veya kripto seçeneği sunulmayan tek bir hesaba dayanıyor. Alt limit doğrulanmadı. Telefon yüklemesi — Rusya ve belirli BDT ülkeleri.
 
 > Konut IP'leri daha fazla kazandırır. VPS/veri merkezi bağlantıları daha düşük ücretlerle kabul edilir.
 

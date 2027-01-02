@@ -17,9 +17,11 @@ ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada
 
 | Metrik | Nilai |
 |--------|-------|
-| Pembayaran minimum | $5 |
+| Pembayaran minimum | — |
 | Frekuensi pembayaran | Atas permintaan |
-| Metode pembayaran | Kripto, PayPal |
+| Metode pembayaran | Sberbank, isi ulang pulsa (Rusia dan beberapa negara CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
+
+> Periksa opsi penarikan sebelum memasang. Daftar ini berasal dari satu akun yang tidak menawarkan PayPal atau kripto. Jumlah minimum belum dikonfirmasi. Isi ulang pulsa — Rusia dan beberapa negara CIS.
 
 > IP residensial menghasilkan lebih banyak. Koneksi VPS/pusat data diterima dengan tarif lebih rendah.
 

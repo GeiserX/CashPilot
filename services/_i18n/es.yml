@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "La CLI de vendedor declara la licencia MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuración sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisión de referido del 15% de por vida.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuración sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisión de referido del 15% de por vida. Comprueba las opciones de retiro antes de instalar. La lista se basa en una sola cuenta, que no ofrecía PayPal ni criptomonedas. El mínimo no está confirmado.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Ancho de banda compartido: 15% de referido de por vida, funciona en VPS"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "La política de la app móvil de ProxyLite le permite recopilar registros de tráfico, identificadores del dispositivo y datos de la cuenta como la fecha de nacimiento."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Un mínimo de $5, en cripto o por PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite publica una imagen de Docker, proxylite/proxyservice, y acepta conexiones de centros de datos con una tarifa más baja."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite nombra como operador a Ilya Petrov, empresario individual registrado. Las condiciones datan de 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "El sitio web de ProxyLite sitúa el inicio del servicio en 2021."
   source: "7faf2830e26d"
 proxyrack.description:

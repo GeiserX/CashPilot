@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI penjual menyatakan lisensi MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada organisasi terverifikasi. Berfungsi di koneksi residensial maupun VPS/pusat data. Penyiapan sederhana, hanya memerlukan user ID dari dasbor. Menawarkan komisi referal seumur hidup yang besar, 15%.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada organisasi terverifikasi. Berfungsi di koneksi residensial maupun VPS/pusat data. Penyiapan sederhana, hanya memerlukan user ID dari dasbor. Menawarkan komisi referal seumur hidup yang besar, 15%. Periksa opsi penarikan sebelum memasang. Daftar ini berasal dari satu akun yang tidak menawarkan PayPal atau kripto. Jumlah minimum belum dikonfirmasi.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Berbagi bandwidth - referal seumur hidup 15%, berfungsi di VPS"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "Kebijakan aplikasi seluler ProxyLite mengizinkannya mengumpulkan log lalu lintas, pengenal perangkat, dan detail akun seperti tanggal lahir."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Minimum $5, melalui kripto atau PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite memublikasikan image Docker, proxylite/proxyservice, dan menerima koneksi pusat data dengan tarif lebih rendah."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite menyebutkan pengusaha perorangan terdaftar Ilya Petrov sebagai operatornya. Ketentuannya berasal dari 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Situs web ProxyLite menyebutkan bahwa layanan ini sudah ada sejak 2021."
   source: "7faf2830e26d"
 proxyrack.description:

@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI sprzedawcy deklaruje licencję MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite zarabia na Twoim ruchu internetowym, udostępniając przepustowość zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na VPS oraz w centrach danych. Prosta konfiguracja, wymaga tylko ID użytkownika z panelu. Oferuje hojną dożywotnią prowizję 15% za polecenia.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite zarabia na Twoim ruchu internetowym, udostępniając przepustowość zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na VPS oraz w centrach danych. Prosta konfiguracja, wymaga tylko ID użytkownika z panelu. Oferuje hojną dożywotnią prowizję 15% za polecenia. Przed wdrożeniem sprawdź opcje wypłaty. Lista pochodzi z jednego konta, na którym nie było opcji PayPal ani kryptowalut. Nie potwierdzono minimalnej kwoty.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Udostępnianie przepustowości - 15% dożywotnio za polecenia, działa na VPS"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "Polityka aplikacji mobilnej ProxyLite pozwala mu zbierać logi ruchu, identyfikatory urządzeń i dane konta, takie jak data urodzenia."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Minimum $5, w kryptowalutach lub przez PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite publikuje obraz Docker, proxylite/proxyservice, i akceptuje łącza z centrów danych po niższej stawce."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite podaje jako operatora zarejestrowanego jednoosobowego przedsiębiorcę Ilyę Petrova. Regulamin pochodzi z 2022 roku."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Strona ProxyLite datuje usługę na 2021 rok."
   source: "7faf2830e26d"
 proxyrack.description:

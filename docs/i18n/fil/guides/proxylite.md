@@ -17,9 +17,11 @@ Binibigyan ka ng ProxyLite ng kita mula sa iyong internet traffic sa pamamagitan
 
 | Sukatan | Halaga |
 |--------|-------|
-| Pinakamababang payout | $5 |
+| Pinakamababang payout | — |
 | Dalas ng payout | Kapag hiniling |
-| Mga paraan ng pagbabayad | Crypto, Paypal |
+| Mga paraan ng pagbabayad | Sberbank, load sa telepono (Russia at ilang bansa lamang sa CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
+
+> Suriin ang Withdrawals bago mag-deploy. Iisang account ang batayan ng listahan. Walang PayPal o crypto sa account na iyon. Hindi pa kumpirmado ang minimum. Load sa telepono — Russia at ilang bansa lamang sa CIS.
 
 > Mas malaki ang kita ng mga residential IP. Tinatanggap ang mga VPS/datacenter connection sa mas mababang rate.
 

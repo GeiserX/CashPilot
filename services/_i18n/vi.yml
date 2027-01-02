@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI dành cho người bán khai báo giấy phép MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Chạy được trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Cài đặt đơn giản, chỉ cần một user ID từ bảng điều khiển. Có hoa hồng giới thiệu hào phóng 15% trọn đời.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Chạy được trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Cài đặt đơn giản, chỉ cần một user ID từ bảng điều khiển. Có hoa hồng giới thiệu hào phóng 15% trọn đời. Kiểm tra các cách rút tiền trước khi triển khai. Danh sách dựa trên một tài khoản không có tùy chọn PayPal hay tiền mã hóa. Số tiền tối thiểu chưa được xác minh.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Chia sẻ băng thông - giới thiệu 15% trọn đời, chạy được trên VPS"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "Chính sách ứng dụng di động của ProxyLite cho phép họ thu thập nhật ký lưu lượng, mã định danh thiết bị và thông tin tài khoản như ngày sinh."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Mức tối thiểu $5, qua crypto hoặc PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite phát hành một image Docker, proxylite/proxyservice, và chấp nhận kết nối trung tâm dữ liệu với mức trả thấp hơn."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite nêu doanh nhân cá thể đã đăng ký Ilya Petrov là bên vận hành. Điều khoản có từ năm 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Website của ProxyLite cho biết dịch vụ có từ năm 2021."
   source: "7faf2830e26d"
 proxyrack.description:

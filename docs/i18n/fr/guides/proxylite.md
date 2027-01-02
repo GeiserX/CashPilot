@@ -17,9 +17,11 @@ ProxyLite monétise votre trafic internet en partageant votre bande passante ave
 
 | Mesure | Valeur |
 |--------|-------|
-| Retrait minimum | 5 $ |
+| Retrait minimum | — |
 | Fréquence des paiements | Sur demande |
-| Moyens de paiement | Crypto, PayPal |
+| Moyens de paiement | Sberbank, recharge mobile (Russie et certains pays de la CEI), YooMoney, Visa/Mastercard/Belcard (BY) |
+
+> Vérifiez les retraits avant le déploiement. La liste provient d’un seul compte qui ne proposait ni PayPal ni cryptomonnaies. Le minimum reste à confirmer. Recharge mobile — Russie et certains pays de la CEI.
 
 > Les IP résidentielles rapportent davantage. Les connexions VPS ou de centre de données sont acceptées à des taux inférieurs.
 

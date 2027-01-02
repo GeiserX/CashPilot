@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "La CLI per i venditori dichiara la licenza MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite monetizza il tuo traffico internet condividendo la banda con organizzazioni verificate. Funziona sia su connessioni residenziali sia su VPS/data center. Configurazione semplice: serve solo uno User ID preso dalla dashboard. Offre una generosa commissione referral a vita del 15%.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite monetizza il tuo traffico internet condividendo la banda con organizzazioni verificate. Funziona sia su connessioni residenziali sia su VPS/data center. Configurazione semplice: serve solo uno User ID preso dalla dashboard. Offre una generosa commissione referral a vita del 15%. Verifica le opzioni di prelievo prima di avviare il servizio. La lista si basa su un solo account, senza PayPal né criptovalute. Il minimo non è confermato.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Condivisione di banda - referral a vita del 15%, funziona su VPS"
   source: "25e7184f582e"
@@ -3170,15 +3170,12 @@ proxylite.rating.cons.3.text:
   text: "L'informativa dell'app mobile di ProxyLite le permette di raccogliere log del traffico, identificativi del dispositivo e dati dell'account come la data di nascita."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Un minimo di $5, in criptovalute o PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite pubblica un'immagine Docker, proxylite/proxyservice, e accetta connessioni da data center a una tariffa più bassa."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite indica come gestore l'imprenditore individuale registrato Ilya Petrov. I termini risalgono al 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Il sito di ProxyLite fa risalire il servizio al 2021."
   source: "7faf2830e26d"
 proxyrack.description:
