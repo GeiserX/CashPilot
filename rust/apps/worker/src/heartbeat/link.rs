@@ -22,7 +22,7 @@ use axum::{
     http::{HeaderMap, Method, Request, StatusCode},
     response::{IntoResponse, Response},
 };
-use cashpilot_config::WorkerSettings;
+use cashpilot_config::{Env, WorkerSettings};
 use cashpilot_fleet_tls::{
     UI_PIN_FILE,
     connections::{Closable, Connections, Registered},
@@ -441,7 +441,7 @@ pub fn client_if_paired(
 }
 
 /// Set up the link from the settings, before the worker's state is shared.
-pub fn configure(state: &mut WorkerState, settings: &WorkerSettings) {
+pub fn configure(state: &mut WorkerState, env: &Env, settings: &WorkerSettings) {
     let link = FleetLink::load(
         &state.data_dir,
         settings.ui_key.as_deref(),
@@ -455,8 +455,16 @@ pub fn configure(state: &mut WorkerState, settings: &WorkerSettings) {
         && (link.is_paired() || !cashpilot_enrollment_api::cleartext::bearer_allowed(&state.ui_url))
     {
         state.ui_url.clone_from(url);
-        // Not known until the server answers. An empty list would open the fence to the owner's
-        // other lines until then.
+    }
+    // Not known until the server answers, and never known when the settings for it are wrong. An
+    // empty list would open the fence to the owner's other lines.
+    let named = [
+        "CASHPILOT_UI_URL",
+        "CASHPILOT_UI_KEY",
+        "CASHPILOT_UI_FLEET_URL",
+    ];
+    let has_server = |name| env.raw(name).is_some_and(|value| !value.trim().is_empty());
+    if link.is_paired() || named.into_iter().any(has_server) {
         *state
             .fence
             .fleet_exits
@@ -665,7 +673,6 @@ pub fn word(reply: &Value) -> Option<&str> {
 mod tests {
     use super::*;
     use crate::WorkerAuthConfig;
-    use cashpilot_config::Env;
     use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
 
     /// A stream is known only after its request was answered. What changed in between counts.
@@ -688,20 +695,9 @@ mod tests {
         }
     }
 
-    /// Not complete: the helper then keeps every address that it drops already.
-    #[tokio::test]
-    async fn a_worker_with_only_the_fleet_address_keeps_the_fence_until_the_server_answers() {
-        let dir = tempfile::tempdir().unwrap();
-        let env = Env::from_pairs([
-            (
-                "CASHPILOT_UI_KEY",
-                load_identity(dir.path()).unwrap().endpoint_id(),
-            ),
-            (
-                "CASHPILOT_UI_FLEET_URL",
-                "https://192.168.1.10:8443".to_owned(),
-            ),
-        ]);
+    /// A worker as it is right after its start with these settings.
+    fn started(data_dir: &Path, env: &[(&str, &str)]) -> WorkerState {
+        let env = Env::from_pairs(env.iter().copied());
         let settings = WorkerSettings::read(&env, "box").settings.unwrap();
         let mut state = WorkerState::new(
             WorkerAuthConfig {
@@ -716,8 +712,23 @@ mod tests {
                 port: 1,
             }),
         );
-        state.data_dir = dir.path().to_owned();
-        configure(&mut state, &settings);
+        state.data_dir = data_dir.to_owned();
+        configure(&mut state, &env, &settings);
+        state
+    }
+
+    /// Not complete: the helper then keeps every address that it drops already.
+    #[tokio::test]
+    async fn a_worker_with_only_the_fleet_address_keeps_the_fence_until_the_server_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = load_identity(dir.path()).unwrap().endpoint_id();
+        let state = started(
+            dir.path(),
+            &[
+                ("CASHPILOT_UI_KEY", &key),
+                ("CASHPILOT_UI_FLEET_URL", "https://192.168.1.10:8443"),
+            ],
+        );
         assert_eq!(state.ui_url, "https://192.168.1.10:8443");
         assert!(!crate::lan_fence::exit_env(&state).await.complete);
         let answer = json!({"fleet_exits": ["62.4.5.6"]});
@@ -725,5 +736,37 @@ mod tests {
         let exits = crate::lan_fence::exit_env(&state).await;
         assert!(exits.complete);
         assert_eq!(exits.others, ["62.4.5.6"]);
+    }
+
+    /// Such a worker reports nothing, so the list never comes.
+    #[tokio::test]
+    async fn a_worker_that_cannot_reach_its_server_keeps_the_fence() {
+        let good = "https://192.168.1.10:8443";
+        let key = "5a".repeat(32);
+        for (pin, env) in [
+            (Some("paired"), vec![]),
+            (Some("paired"), vec![("CASHPILOT_UI_FLEET_URL", "nonsense")]),
+            (Some("damaged"), vec![]),
+            (None, vec![("CASHPILOT_UI_KEY", key.as_str())]),
+            (None, vec![("CASHPILOT_UI_FLEET_URL", "nonsense")]),
+            (None, vec![("CASHPILOT_UI_FLEET_URL", good)]),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let id = load_identity(dir.path()).unwrap().endpoint_id();
+            if let Some(pin) = pin {
+                let text = if pin == "paired" { &id } else { pin };
+                fs::write(dir.path().join(UI_PIN_FILE), text).unwrap();
+            }
+            let state = started(dir.path(), &env);
+            let complete = crate::lan_fence::exit_env(&state).await.complete;
+            assert!(!complete, "{pin:?} {env:?}");
+        }
+        // With a typing error in the key the worker does not start, so it touches no fence.
+        let env = Env::from_pairs([("CASHPILOT_UI_KEY", "a typing error")]);
+        assert!(WorkerSettings::read(&env, "box").settings.is_none());
+        // Without a server there are no other lines to wait for.
+        let dir = tempfile::tempdir().unwrap();
+        let state = started(dir.path(), &[("CASHPILOT_UI_URL", " ")]);
+        assert!(crate::lan_fence::exit_env(&state).await.complete);
     }
 }
