@@ -4,6 +4,7 @@
 
 mod fence;
 mod guard;
+mod guest;
 mod install;
 mod kill_guard;
 mod lab;

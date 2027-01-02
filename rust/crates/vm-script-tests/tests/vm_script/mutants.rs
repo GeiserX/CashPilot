@@ -185,6 +185,10 @@ broken! {
     :"# =>
         r#"  if [ "$_FR_INHERITED_DIRTY" = 1 ]; then
     rm -f "$STATE/fence.publishing""#;
+    rollback_stop_marker_not_restored: "guest::a_start_whose_enable_fails_leaves_the_unit_as_it_was::disabled_with_stop",
+        r#"  _start_restore_stopped || rrc=1
+"# =>
+        r#""#;
     rollback_unit_not_verified: "proof::r7_2_stop_verify_waits_for_timeout_stop_and_never_falsely_claims_enabled::slow_stop_succeeds",
         r#"    _start_verify_unit_stopped || rb_state=failed
 "# =>
