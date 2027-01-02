@@ -396,6 +396,18 @@ impl<'e> Reader<'e> {
             }
             return resolved;
         }
+        // The start creates the file but never replaces one, so an empty file means no key.
+        if read.is_ok() && file.is_none() {
+            self.warn(
+                key.name,
+                crate::shown!(
+                    "{}: {} exists but is empty, so there is no shared fleet key and no new server can join; delete the empty file or set {}, then restart",
+                    key.name,
+                    shown_path(&stored),
+                    key.name
+                ),
+            );
+        }
         // 3.x logged an unreadable key file and carried on (app/fleet_key.py).
         if let Err(why) = read
             && !why.missing()
@@ -760,6 +772,44 @@ mod tests {
         assert!(read_key_file(&fifo_link) == Err(FileError::NotRegular));
         assert!(read_key_file(Path::new("/dev/zero")) == Err(FileError::NotRegular));
         assert!(read_key_file(&zero_link) == Err(FileError::NotRegular));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_empty_fleet_key_file_warns() {
+        use crate::{check, env::Env};
+
+        let dir = dir("empty-fleet-key");
+        let (data, fleet) = (dir.join("data"), dir.join("fleet"));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&fleet).unwrap();
+        let (data, fleet_dir) = (data.to_str().unwrap(), fleet.to_str().unwrap());
+        let warned = |more: &[(&str, &str)]| {
+            let mut pairs = vec![
+                ("CASHPILOT_DATA_DIR", data),
+                ("CASHPILOT_FLEET_DIR", fleet_dir),
+            ];
+            pairs.extend_from_slice(more);
+            let env = Env::from_pairs(pairs);
+            [check::server(&env).0, check::worker(&env, "n").0].map(|report| {
+                report.findings.iter().any(|f| {
+                    f.message.contains(".fleet_key exists but is empty")
+                        && f.message
+                            .contains("delete the empty file or set CASHPILOT_API_KEY")
+                })
+            })
+        };
+        assert_eq!(
+            warned(&[]),
+            [false, false],
+            "the start makes a missing file"
+        );
+        for empty in ["", " \n"] {
+            std::fs::write(fleet.join(".fleet_key"), empty).unwrap();
+            assert_eq!(warned(&[]), [true, true], "{empty:?}");
+            let set = [("CASHPILOT_API_KEY", "fixture-fleet")];
+            assert_eq!(warned(&set), [false, false], "the variable is the key");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
