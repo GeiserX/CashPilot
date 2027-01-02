@@ -1,0 +1,29 @@
+name: docker-peer overlay
+on:
+  push:
+    branches: ["proof/docker-peer-**"]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Run it
+        working-directory: rust
+        run: |
+          uname -r; docker version --format '{{.Server.Version}}'
+          cargo build --locked --release -p cashpilot-docker-peer --example peer
+          image=debian:trixie-slim
+          docker swarm init --advertise-addr 127.0.0.1 >/dev/null
+          docker network create -d overlay --attachable over >/dev/null
+          docker run -d --name first --network over $image sleep 300; docker run -d --name second --network over $image sleep 300
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' second)
+          docker run --rm --user 1000:1000 --cap-drop ALL --network over -v "$PWD/target/release/examples/peer:/peer:ro" $image sh -c "cat /proc/net/route; /peer $ip"
+          docker network inspect over --format '{{.Driver}} {{.Scope}} {{json .Containers}}'
+          docker run -d --name plain $image sleep 300
+          docker network inspect bridge --format '{{.Driver}} {{.Scope}}'
