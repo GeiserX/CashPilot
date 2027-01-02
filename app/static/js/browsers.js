@@ -7,6 +7,7 @@
   const dialog = document.getElementById('browser-add');
   const errors = new Map(); // What the server refused, by browser, until the next try.
   let shown = live.innerHTML;
+  let asked = dialog?.innerHTML; // The dialog as the server drew it, with its workers.
   let busy = 0;
   let timer = 0;
   let turn = 0;
@@ -64,6 +65,13 @@
     next?.focus({ preventScroll: true });
   }
 
+  // A worker that came or went changes the dialog too. Not while somebody fills it in.
+  function putDialog(html) {
+    if (!dialog || dialog.open || !html || html === asked) return;
+    dialog.innerHTML = html;
+    asked = html;
+  }
+
   async function refresh() {
     clearTimeout(timer);
     const mine = ++turn;
@@ -77,6 +85,7 @@
       // A list read before an action ended, or before a later one, would show an old state.
       if (!busy && mine === turn) {
         put(fresh.innerHTML);
+        putDialog(page.getElementById('browser-add')?.innerHTML);
         readAt = new Date();
         stale.hidden = true;
       }
@@ -95,6 +104,8 @@
 
   async function send(key, button, path, method) {
     const card = cardOf(key);
+    // It went away while a question about it was open.
+    if (!card) { await refresh(); return; }
     errors.delete(key);
     drawErrors();
     busy += 1;
@@ -147,22 +158,24 @@
   });
 
   // ---- Add a browser ----
-  const form = dialog?.querySelector('form');
-
   function openAdd() {
     if (!dialog) return;
     const error = document.getElementById('browser-add-error');
     if (error) error.hidden = true;
     dialog.showModal();
-    form.elements.name?.select?.();
+    dialog.querySelector('form').elements.name?.select?.();
   }
 
   if (dialog) {
-    dialog.querySelector('[data-browser-add="close"]').addEventListener('click', () => dialog.close());
+    // On the dialog itself, because its content is replaced.
+    dialog.addEventListener('click', (event) => {
+      if (event.target.closest('[data-browser-add="close"]')) dialog.close();
+    });
     // The page's own Escape and "/" must not run behind the dialog.
     dialog.addEventListener('keydown', event => event.stopPropagation());
-    form.addEventListener('submit', async (event) => {
+    dialog.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const form = event.target;
       const error = document.getElementById('browser-add-error');
       const submit = form.querySelector('[type="submit"]');
       const fields = form.elements;
