@@ -246,16 +246,31 @@ pub async fn resolve_for_state(state: &WorkerState) -> &'static str {
             return effective_mode(state);
         }
     };
+    if decided(state) {
+        return effective_mode(state);
+    }
     let legacy = containers.iter().any(|attrs| {
         let slug = guards::label(attrs, LABEL_SERVICE).unwrap_or("");
         in_config(attrs, guards::service_data(state, slug))
     });
     if legacy {
-        *state
-            .earner_secrets_resolved
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(MODE_ENV_VALUE.to_owned());
-        return MODE_ENV_VALUE;
+        let switched = {
+            let mut resolved = state
+                .earner_secrets_resolved
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if decided(state) {
+                true
+            } else {
+                *resolved = Some(MODE_ENV_VALUE.to_owned());
+                false
+            }
+        };
+        return if switched {
+            effective_mode(state)
+        } else {
+            MODE_ENV_VALUE
+        };
     }
     if let Err(err) = remember(&state.data_dir) {
         let _ = writeln!(

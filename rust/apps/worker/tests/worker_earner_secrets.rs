@@ -14,7 +14,7 @@ use axum::{
     extract::{Path as AxumPath, Query, State},
     http::{Request, StatusCode, header},
     response::IntoResponse,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use cashpilot_config::secrets::Secret;
 use cashpilot_store_worker::WorkerStore;
@@ -24,6 +24,7 @@ use cashpilot_worker::{
 use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tower::ServiceExt;
 
 #[derive(Default)]
@@ -34,7 +35,10 @@ struct SecretFakeDocker {
     /// When true, `/containers/json` omits `Config` (just like real Docker Engine)
     /// so tests prove the worker inspects containers before deciding `in_config`.
     omit_config_in_list: bool,
+    /// Optional one-shot gate on `GET /containers/json`: notifies `0` on entry and waits on `1`.
+    list_gate: Option<(Arc<Notify>, Arc<Notify>)>,
     created: Vec<Value>,
+    started: Vec<String>,
     archives: Vec<(String, Vec<u8>)>,
     volumes_created: Vec<String>,
 }
@@ -75,6 +79,11 @@ async fn spawn_secret_docker(state: Arc<Mutex<SecretFakeDocker>>) -> DockerClien
         .route(
             "/containers/json",
             get(|State(st): State<Arc<Mutex<SecretFakeDocker>>>| async move {
+                let gate = st.lock().unwrap().list_gate.take();
+                if let Some((entered, release)) = gate {
+                    entered.notify_one();
+                    release.notified().await;
+                }
                 let guard = st.lock().unwrap();
                 if guard.down {
                     return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
@@ -225,9 +234,47 @@ async fn spawn_secret_docker(state: Arc<Mutex<SecretFakeDocker>>) -> DockerClien
             post(
                 |State(st): State<Arc<Mutex<SecretFakeDocker>>>, AxumPath(id): AxumPath<String>| async move {
                     let mut guard = st.lock().unwrap();
+                    guard.started.push(id.clone());
                     if let Some(c) = guard.containers.get_mut(&id) {
                         c["State"] = json!({"Status": "running", "Running": true});
                     }
+                    StatusCode::NO_CONTENT.into_response()
+                },
+            ),
+        )
+        .route(
+            "/containers/{id}/stop",
+            post(
+                |State(st): State<Arc<Mutex<SecretFakeDocker>>>, AxumPath(id): AxumPath<String>| async move {
+                    let mut guard = st.lock().unwrap();
+                    if let Some(c) = guard.containers.get_mut(&id) {
+                        c["State"] = json!({"Status": "exited", "Running": false});
+                    }
+                    StatusCode::NO_CONTENT.into_response()
+                },
+            ),
+        )
+        .route(
+            "/containers/{id}/rename",
+            post(
+                |State(st): State<Arc<Mutex<SecretFakeDocker>>>,
+                 AxumPath(id): AxumPath<String>,
+                 Query(params): Query<HashMap<String, String>>| async move {
+                    let mut guard = st.lock().unwrap();
+                    if let Some(new_name) = params.get("name")
+                        && let Some(c) = guard.containers.get_mut(&id)
+                    {
+                        c["Name"] = json!(format!("/{new_name}"));
+                    }
+                    StatusCode::NO_CONTENT.into_response()
+                },
+            ),
+        )
+        .route(
+            "/containers/{id}",
+            delete(
+                |State(st): State<Arc<Mutex<SecretFakeDocker>>>, AxumPath(id): AxumPath<String>| async move {
+                    st.lock().unwrap().containers.remove(&id);
                     StatusCode::NO_CONTENT.into_response()
                 },
             ),
@@ -821,4 +868,168 @@ async fn empty_env_value_counts_as_unset_like_unraid_and_casaos() {
         assert_eq!(resp.status(), StatusCode::OK);
         assert!(secret_env::remembered(dir_up.path()));
     }
+}
+
+#[tokio::test]
+async fn earner_stopped_during_switch_stays_stopped_with_only_if_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(SecretFakeDocker {
+        omit_config_in_list: true,
+        ..Default::default()
+    }));
+    let cid = "1111111111111111111111111111111111111111111111111111111111111111";
+    fake.lock().unwrap().containers.insert(
+        cid.into(),
+        container_record(
+            cid,
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            &["HONEYGAIN_EMAIL=a@b.c", "HONEYGAIN_PASSWORD=legacy-pw"],
+            false,
+            None,
+        ),
+    );
+    let docker = spawn_secret_docker(fake.clone()).await;
+    let state = Arc::new(make_state(docker, dir.path()));
+    let router = build_worker_router_with_state(state.clone());
+
+    // 1. Switch turns file mode on and reports honeygain as movable.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/earner-secrets")
+                .header(header::AUTHORIZATION, "Bearer worker-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"enable": true}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let report: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(report["in_config"], json!(["honeygain"]));
+
+    // 2. Owner stops honeygain before the switch loop reaches its redeploy.
+    fake.lock().unwrap().containers.get_mut(cid).unwrap()["State"] =
+        json!({"Status": "exited", "Running": false});
+
+    // 3. The switch's redeploy sends only_if_running=true: worker must refuse
+    //    with 409 container_stopped and must NOT create or start a container.
+    let (_cred, mut payload) = honeygain_deploy_body(7);
+    payload["replace_existing"] = json!(true);
+    payload["expected_container"] = json!(cid);
+    payload["only_if_running"] = json!(true);
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "stopped earner must be refused by only_if_running, got {status}: {body}"
+    );
+    assert_eq!(body["detail"]["error"], "container_stopped", "{body}");
+    {
+        let guard = fake.lock().unwrap();
+        assert!(
+            guard.created.is_empty(),
+            "stopped earner must not be replaced: {:?}",
+            guard.created
+        );
+        assert!(
+            guard.started.is_empty(),
+            "stopped earner must not be started: {:?}",
+            guard.started
+        );
+        assert_eq!(guard.containers[cid]["State"]["Status"], "exited");
+    }
+
+    // 4. Reverse check: if honeygain is running, only_if_running=true replaces it in file mode.
+    fake.lock().unwrap().containers.get_mut(cid).unwrap()["State"] =
+        json!({"Status": "running", "Running": true});
+    let resp = router
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let guard = fake.lock().unwrap();
+    assert_eq!(guard.created.len(), 1);
+    assert_eq!(guard.started.len(), 1);
+    assert_eq!(guard.archives.len(), 1);
+}
+
+#[tokio::test]
+async fn switch_during_inventory_read_is_not_overwritten_by_stale_legacy_result() {
+    let dir = tempfile::tempdir().unwrap();
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let fake = Arc::new(Mutex::new(SecretFakeDocker {
+        omit_config_in_list: true,
+        list_gate: Some((entered.clone(), release.clone())),
+        ..Default::default()
+    }));
+    fake.lock().unwrap().containers.insert(
+        "cid-hg-race".into(),
+        container_record(
+            "cid-hg-race",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            &["HONEYGAIN_EMAIL=a@b.c", "HONEYGAIN_PASSWORD=legacy-pw"],
+            false,
+            None,
+        ),
+    );
+    let docker = spawn_secret_docker(fake).await;
+    let state = Arc::new(make_state(docker, dir.path()));
+
+    let resolve_task = tokio::spawn({
+        let s = state.clone();
+        async move { secret_env::resolve_for_state(&s).await }
+    });
+
+    // Wait until resolve_for_state is inside inspect_managed_containers (past initial decided check).
+    entered.notified().await;
+
+    // Owner clicks the Settings switch while the inventory list is in flight.
+    secret_env::switch_to_file(&state).unwrap();
+    assert!(secret_env::remembered(dir.path()));
+
+    // Let the stale inventory list return the legacy container.
+    release.notify_one();
+    let mode = resolve_task.await.unwrap();
+
+    assert_eq!(
+        mode,
+        secret_env::MODE_FILE,
+        "resolve_for_state must re-check decided() after inspect_managed_containers"
+    );
+    assert_eq!(
+        state.earner_secrets_resolved.lock().unwrap().as_deref(),
+        Some(secret_env::MODE_FILE),
+        "stale legacy branch must not overwrite earner_secrets_resolved after switch"
+    );
+    assert_eq!(secret_env::effective_mode(&state), secret_env::MODE_FILE);
 }

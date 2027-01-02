@@ -1986,6 +1986,8 @@ struct DeployRequest {
     #[serde(default)]
     allow_shared_identity: bool,
     wallet_seed: Option<wallet::WalletSeedChoice>,
+    #[serde(default)]
+    only_if_running: bool,
 }
 
 fn image_ref_re() -> &'static Regex {
@@ -3222,6 +3224,9 @@ async fn deploy_locked(
         spec["settle_seconds"] = json!(120);
         spec["expect_image"] = json!(update.image);
     }
+    if body.only_if_running {
+        spec["only_if_running"] = json!(true);
+    }
     if let Some(choice) = &runtime_choice {
         spec["runtime_choice"] = json!(choice)
     }
@@ -3304,6 +3309,7 @@ async fn deploy_locked(
         obj.remove("approval");
         obj.remove("route_approval");
         obj.remove("moved_mounts");
+        obj.remove("only_if_running");
         if custom_image.is_empty() {
             obj.insert("image".into(), json!(default_image));
         }

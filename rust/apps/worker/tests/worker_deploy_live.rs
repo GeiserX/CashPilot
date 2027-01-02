@@ -2905,6 +2905,7 @@ async fn deploy_ports_debug_redaction_overrides_shlex_and_messages() {
             wallet_seed: Some(json!({"phrase": marker})),
             settle_seconds: 0.0,
             expect_image: String::new(),
+            only_if_running: false,
         };
         let dbg = format!("{spec:?}");
         assert!(

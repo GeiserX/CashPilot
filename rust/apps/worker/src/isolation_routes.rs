@@ -233,9 +233,7 @@ async fn api_earner_secrets(State(state): State<Arc<WorkerState>>, body: Bytes) 
 
     let marker = crate::secret_env::marker_path(&state.data_dir);
     let task = spawn_with_request_locale(async move {
-        if let Err(err) = crate::secret_env::switch_to_file(&state) {
-            return Err(err);
-        }
+        crate::secret_env::switch_to_file(&state)?;
         crate::secret_env::report(&state)
             .await
             .map_err(crate::secret_env::SwitchError::Docker)

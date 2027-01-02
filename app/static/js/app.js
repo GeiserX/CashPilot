@@ -8762,6 +8762,8 @@ const CP = (() => {
       } else if (mode === 'old') what = `<div class="grp"><span>${escapeHtml(t('app.es.do.update_worker'))}</span>${updates}</div>`;
       else if (mode === 'unavailable') what = `<div class="grp"><span>${escapeHtml(t('app.es.do.image'))}</span>${updates}</div>`;
       else if (mode === 'file' && counted && inConfig === 0) what = `<span class="text-ok">${escapeHtml(t('app.es.do.nothing'))}</span>`;
+      // On, but the box does not count its earners yet; keep a retry button if a switch left failures.
+      else if (mode === 'file' && !counted && sw && sw.retry && canSwitch) what = `<div class="grp"><span>${escapeHtml(t('app.es.do.redeploy', { n: sw.retry }))}</span>${switchBtn(t('app.es.switch.move'))}</div>`;
       // On, but the box does not count its earners: nothing more to say about them.
       else if (mode === 'file' && !counted) what = `<span>${escapeHtml(t('app.es.do.file_on'))}</span>`;
       else if (mode === 'file' && canSwitch) what = `<div class="grp"><span>${escapeHtml(t('app.es.do.redeploy', { n: inConfig }))}</span>${switchBtn(t('app.es.switch.move'))}</div>`;
@@ -8832,6 +8834,7 @@ const CP = (() => {
     const slugs = report.in_config || [];
     // One earner that cannot be redeployed must not keep the rest in Docker's config.
     const moved = [];
+    const stoppedDuring = [];
     const failed = [];
     for (let i = 0; i < slugs.length; i++) {
       const slug = slugs[i];
@@ -8839,10 +8842,12 @@ const CP = (() => {
       render();
       try {
         // The owner confirmed the redeploys with the switch: no second prompt per earner.
-        await api(`/api/deploy/${encodeURIComponent(slug)}?worker_id=${encodeURIComponent(id)}`, { method: 'POST', body: { replace_existing: true }, targetsConfirmed: true });
+        // only_if_running ensures an earner stopped after the report stays stopped.
+        await api(`/api/deploy/${encodeURIComponent(slug)}?worker_id=${encodeURIComponent(id)}`, { method: 'POST', body: { replace_existing: true, only_if_running: true }, targetsConfirmed: true });
         moved.push(slug);
       } catch (err) {
-        failed.push(t('app.es.switch.failed_item', { slug, error: err.message }));
+        if (err && err.code === 'container_stopped') stoppedDuring.push(slug);
+        else failed.push(t('app.es.switch.failed_item', { slug, error: err.message }));
       }
     }
     // A deploy that passed is not proof: an earner the worker could not start
@@ -8859,10 +8864,12 @@ const CP = (() => {
         for (const slug of moved.splice(0)) failed.push(t('app.es.switch.not_confirmed', { slug, error: err.message }));
       }
     }
-    const later = [...(report.in_config_stopped || []), ...(report.in_config_copies || [])];
+    const later = [...new Set([...(report.in_config_stopped || []), ...stoppedDuring, ...(report.in_config_copies || [])])];
     let done = moved.length ? t('app.es.switch.on_moved', { names: moved.join(', ') }) : t('app.es.switch.on');
     if (later.length) done += ` ${t('app.es.switch.later', { names: later.join(', ') })}`;
-    _earnerSwitch[id] = failed.length ? { error: t('app.es.switch.on_partial', { done, failed: failed.join('; ') }) } : { done };
+    _earnerSwitch[id] = failed.length
+      ? { error: t('app.es.switch.on_partial', { done, failed: failed.join('; ') }), retry: failed.length }
+      : { done };
     await loadEarnerSecrets();
     // The rows come from the worker's last heartbeat, which can predate the
     // switch and the redeploys: this box shows the mode from the worker's own

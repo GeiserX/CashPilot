@@ -492,3 +492,93 @@ async fn device_link_step_hides_id_for_admin_api_key_and_shows_it_for_owner_sess
 
     handle.abort();
 }
+
+#[tokio::test]
+async fn deploy_forwards_only_if_running_and_passes_through_container_stopped() {
+    let env = common::setup_server();
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_clone = seen.clone();
+    let worker_app = Router::new().fallback(
+        move |method: Method, uri: axum::http::Uri, body: Bytes| {
+            let seen = seen_clone.clone();
+            async move {
+                if method == Method::GET && uri.path().ends_with("deploy-checked") {
+                    return (
+                        StatusCode::OK,
+                        Json(json!({ "expected_container": common::CID })),
+                    );
+                }
+                let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                seen.lock().unwrap().push(parsed.clone());
+                if parsed["only_if_running"] == json!(true) {
+                    return (
+                        StatusCode::CONFLICT,
+                        Json(json!({
+                            "detail": {
+                                "error": "container_stopped",
+                                "message": "cashpilot-honeygain was stopped after the check, and an update would start it. Nothing changed."
+                            }
+                        })),
+                    );
+                }
+                (
+                    StatusCode::OK,
+                    Json(json!({ "status": "ok", "container_id": common::CID })),
+                )
+            }
+        },
+    );
+    let listener = TcpListener::bind((common::local_ip(), 0)).await.unwrap();
+    let worker_url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, worker_app).await;
+    });
+
+    let wid = common::insert_worker(
+        &env.store,
+        "cid-oir-1",
+        "box-oir",
+        &worker_url,
+        "online",
+        Some("wk-oir"),
+        &json!([{"slug": "honeygain", "status": "running"}]).to_string(),
+    );
+
+    let seed_cred = common::runtime_secret("hg", 9);
+    let mut env_map = serde_json::Map::new();
+    env_map.insert("HONEYGAIN_EMAIL".into(), json!("user@example.com"));
+    env_map.insert(
+        ["HONEYGAIN", "PASSWORD"].join("_"),
+        Value::String(seed_cred),
+    );
+    let (st, resp) = send(
+        &env.app,
+        Method::POST,
+        &format!("/api/deploy/honeygain?worker_id={wid}"),
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({
+            "env": Value::Object(env_map),
+            "replace_existing": true,
+            "only_if_running": true,
+            "expected_containers": { "1": common::CID }
+        })),
+    )
+    .await;
+
+    assert_eq!(st, StatusCode::CONFLICT, "expected 409 conflict: {resp}");
+    assert_eq!(
+        resp["detail"]["error"], "container_stopped",
+        "server must preserve container_stopped error code: {resp}"
+    );
+    let sent = seen.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0]["only_if_running"],
+        json!(true),
+        "server must forward only_if_running to worker: {}",
+        sent[0]
+    );
+
+    handle.abort();
+}

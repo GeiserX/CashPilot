@@ -170,3 +170,130 @@ test('targetsConfirmed skips the per-earner confirm prompt and sends expected_co
   assert.equal(posts.length, 2);
   assert.deepEqual(posts[1].expected_containers, expected);
 });
+
+function earnerSwitchHarness({ deployHandler, reportHandler, rowsHandler }) {
+  const container = { innerHTML: '' };
+  const posted = [];
+  const api = async (path, opts = {}) => {
+    if (path === '/api/settings/earner-secrets') return rowsHandler();
+    if (path.endsWith('/earner-secrets')) return reportHandler(path, opts);
+    posted.push({ path, body: opts.body, targetsConfirmed: opts.targetsConfirmed });
+    return deployHandler(path, opts);
+  };
+  const globals = {
+    api,
+    askConfirm: async () => true,
+    document: { getElementById: id => (id === 'earner-secrets-container' ? container : null) },
+    settingsNote: () => {},
+    CSS: { escape: v => String(v) },
+  };
+  const fns = [
+    'escapeHtml',
+    'earnerCounts',
+    'earnerStepsHtml',
+    'earnerSecretsHtml',
+    'loadEarnerSecrets',
+    'switchEarnerSecrets',
+  ].map(name => extract(app, name)).join('\n');
+  const mod = new Function(
+    ...Object.keys(globals),
+    `const _earnerStepsOpen = new Set();
+     const _earnerSwitch = {};
+     let _earnerRows = [];
+     ${fns}
+     return { loadEarnerSecrets, switchEarnerSecrets, getSwitch: () => _earnerSwitch };`,
+  )(...Object.values(globals));
+  return { ...mod, container, posted };
+}
+
+test('switchEarnerSecrets sends only_if_running and leaves a stopped earner out of failures', async () => {
+  let reports = 0;
+  const h = earnerSwitchHarness({
+    rowsHandler: async () => [{
+      worker_id: 1,
+      worker: 'box',
+      kind: 'docker',
+      mode: 'env',
+      source: 'default',
+      can_switch: true,
+      in_file: 0,
+      in_config: 2,
+    }],
+    reportHandler: async () => {
+      reports += 1;
+      return reports === 1
+        ? { mode: 'file', source: 'default', in_config: ['honeygain', 'pawns'], in_config_stopped: [], in_config_copies: [] }
+        : { mode: 'file', source: 'default', in_config: [], in_config_stopped: ['pawns'], in_config_copies: [] };
+    },
+    deployHandler: async path => {
+      if (path.includes('/pawns')) {
+        throw Object.assign(
+          new Error('cashpilot-pawns was stopped after the check, and an update would start it. Nothing changed.'),
+          { code: 'container_stopped', status: 409 },
+        );
+      }
+      return { ok: true };
+    },
+  });
+  await h.loadEarnerSecrets();
+  await h.switchEarnerSecrets(1);
+  assert.equal(h.posted.length, 2);
+  for (const req of h.posted) {
+    assert.equal(req.body.replace_existing, true);
+    assert.equal(req.body.only_if_running, true);
+    assert.equal(req.targetsConfirmed, true);
+  }
+  assert.equal(h.getSwitch()['1'].error, undefined, `stopped earner must not be reported as a failure: ${JSON.stringify(h.getSwitch()['1'])}`);
+  assert.match(h.getSwitch()['1'].done, /honeygain/);
+  assert.match(h.getSwitch()['1'].done, /pawns/);
+  assert.ok(h.container.innerHTML.includes('text-ok'));
+});
+
+test('switchEarnerSecrets keeps a retry button after a failed redeploy', async () => {
+  let failPawns = true;
+  let reports = 0;
+  const h = earnerSwitchHarness({
+    rowsHandler: async () => [{
+      worker_id: 1,
+      worker: 'box',
+      kind: 'docker',
+      mode: 'env',
+      source: 'default',
+      can_switch: true,
+      in_file: 0,
+      in_config: 2,
+    }],
+    reportHandler: async () => {
+      reports += 1;
+      if (reports === 1) {
+        return { mode: 'file', source: 'default', in_config: ['honeygain', 'pawns'], in_config_stopped: [], in_config_copies: [] };
+      }
+      if (failPawns) {
+        return { mode: 'file', source: 'default', in_config: ['pawns'], in_config_stopped: [], in_config_copies: [] };
+      }
+      return { mode: 'file', source: 'default', in_config: [], in_config_stopped: [], in_config_copies: [] };
+    },
+    deployHandler: async path => {
+      if (failPawns && path.includes('/pawns')) {
+        throw new Error('docker timeout');
+      }
+      return { ok: true };
+    },
+  });
+  await h.loadEarnerSecrets();
+  await h.switchEarnerSecrets(1);
+  assert.ok(
+    h.container.innerHTML.includes('data-action="switchEarnerSecrets"'),
+    `retry button disappeared after failed redeploy: ${h.container.innerHTML}`,
+  );
+  assert.ok(h.container.innerHTML.includes('text-fail'));
+
+  // Clicking retry succeeds without reloading the page and removes the retry button.
+  failPawns = false;
+  await h.switchEarnerSecrets(1);
+  assert.ok(
+    !h.container.innerHTML.includes('data-action="switchEarnerSecrets"'),
+    `retry button should clear once all earners moved: ${h.container.innerHTML}`,
+  );
+  assert.ok(h.container.innerHTML.includes('text-ok'));
+});

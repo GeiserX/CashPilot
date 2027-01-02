@@ -234,6 +234,7 @@ pub(crate) const DEPLOY_FIELDS: &[Field] = &[
     Field::OptionalStrings("route_acknowledged"),
     Field::Bool("allow_shared_identity"),
     Field::WalletSeed("wallet_seed"),
+    Field::Bool("only_if_running"),
 ];
 
 fn py_error_input(v: &crate::pycompat::PyVal) -> Value {

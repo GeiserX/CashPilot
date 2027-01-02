@@ -429,12 +429,16 @@ fn normalize_earner_secrets_for_3x_oracle(path: &str, actual: &mut Value, expect
         assert_eq!(obj.remove("source"), Some(Value::Null));
         assert_eq!(obj.remove("can_switch"), Some(json!(false)));
         if obj.get("worker").and_then(Value::as_str) == Some("Zulu")
-            && obj.get("in_config") == Some(&json!(0))
             && expected_rows
                 .and_then(|r| r.get(idx))
                 .and_then(|r| r.get("in_config"))
                 == Some(&json!(1))
         {
+            assert_eq!(
+                obj.get("in_config"),
+                Some(&json!(0)),
+                "Zulu's empty-shape fixture must report in_config = 0 before mapping to the 3.x oracle"
+            );
             obj.insert("in_config".into(), json!(1));
         }
     }
