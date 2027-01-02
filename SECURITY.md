@@ -305,6 +305,7 @@ below in `--certificate-identity` and `--signer-workflow`.
 | Image | Workflow in `--certificate-identity` and `--signer-workflow` |
 |---|---|
 | `drumsergio/cashpilot`, `drumsergio/cashpilot-worker`, `drumsergio/cashpilot-tunnel`, `drumsergio/cashpilot-socket-proxy` | `build.yml` |
+| `drumsergio/cashpilot-browser-chrome` | `browser-image.yml` |
 | `drumsergio/cashpilot-xmrig` | `xmrig-image.yml` |
 | `drumsergio/cashpilot-earnapp` | `earnapp-image.yml` |
 | `drumsergio/cashpilot-anyone` | `anyone-image.yml` |

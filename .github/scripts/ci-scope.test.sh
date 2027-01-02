@@ -114,7 +114,8 @@ leaves_out rust-desktop native "&& needs.frontend.result == 'success' }}"
 leaves_out rust-desktop windows-release-start "&& needs.frontend.result == 'success' &&"
 
 # "test" is the one check that stands for all jobs of test.yml. It needs each of them, runs even
-# when one of them failed, and is red unless every one of them passed.
+# when one of them failed, and is red unless every one of them passed. One exception: browser-image
+# is skipped, and must be, when browser-image-changed passed and says that nothing changed.
 jobs_of() { sed -n '/^jobs:/,$s/^  \([a-z-]*\):$/\1/p' "$workflows/$1.yml"; }
 gate=$(sed -n '/^  test:$/,$p' "$workflows/test.yml")
 needs=$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' <<< "$gate" | tr -d ' ' | tr , '\n')
@@ -122,17 +123,25 @@ needs=$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' <<< "$gate" | tr -d ' ' | tr , '
 grep -qx '    if: always()' <<< "$gate" || { echo "WRONG: test must always run" && failed=1; }
 results=$(sed -n 's/^          \([A-Z_]*\): \${{ needs\.\([a-z-]*\)\.result }}$/\2 \1/p' <<< "$gate")
 verdict=$(awk '/^        run: \|$/ {on = 1; next} on && /^      [^ ]/ {exit} on' <<< "$gate")
-passes() { # <job> <its result>, and every other job passed
-  local job variable
-  (while read -r job variable; do
-    if [ "$job" = "$1" ]; then export "$variable=$2"; else export "$variable=success"; fi
+passes() { # <changed> <job> <its result>, and every other job did what it should
+  local job variable result
+  (export BROWSER_CHANGED=$1
+  while read -r job variable; do
+    result=success
+    [ "$job $1" != "browser-image false" ] || result=skipped
+    [ "$job" != "$2" ] || result=$3
+    export "$variable=$result"
   done <<< "$results"
   bash -e -c "$verdict") > /dev/null
 }
-passes none success || { echo "WRONG: test is red although every job passed" && failed=1; }
-for job in $needs; do
-  for result in failure cancelled skipped ''; do
-    ! passes "$job" "$result" || { echo "WRONG: test is green with $job = '$result'" && failed=1; }
+for changed in true false ''; do
+  passes "$changed" none "" || { echo "WRONG: test is red although every job passed (changed='$changed')" && failed=1; }
+  for job in $needs; do
+    for result in failure cancelled skipped ''; do
+      [ "$changed $job $result" != "false browser-image skipped" ] || continue
+      ! passes "$changed" "$job" "$result" ||
+        { echo "WRONG: test is green with $job = '$result' (changed='$changed')" && failed=1; }
+    done
   done
 done
 # The other required check waits for a job that may fail. It must run then too.

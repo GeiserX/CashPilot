@@ -135,6 +135,7 @@ updates:
       - /
       - /images/*
       - /rust/packaging/docker
+      - /rust/packaging/docker/browser
     schedule:
       interval: weekly
       day: monday

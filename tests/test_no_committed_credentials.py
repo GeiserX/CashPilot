@@ -47,6 +47,10 @@ ALLOW = re.compile(
     re.I,
 )
 
+#: noVNC (rust/vendor) encodes the typed password with this function, and the 8 made its name a
+#: secret. Only the call is taken out, so the rest of its line is still checked.
+ENCODED_FIELD = re.compile(r"encodeUTF8\((this\._)")
+
 #: Env-var NAMES are all-caps by convention, and a line naming one is
 #: documentation, not disclosure. Matched case-SENSITIVELY on purpose: an
 #: earlier version allowed "_KEY" case-insensitively, which silently suppressed
@@ -98,7 +102,7 @@ def _offences(text: str) -> list[str]:
     for line in text.splitlines():
         if ALLOW.search(line) or ENV_VAR_NAME.search(line):
             continue
-        for match in ASSIGNMENT.finditer(line):
+        for match in ASSIGNMENT.finditer(ENCODED_FIELD.sub(r"\1", line)):
             value = match.group(3)
             # A value equal to its own key name is a label, not a secret:
             # MODE_PASSPHRASE = "passphrase".
@@ -145,6 +149,9 @@ class TestTheCheckCanActuallyFire:
             'password = "hunter2-abcdef"',
             "api_key: `sk-live-0123456789`",
             "auth_token is aaaa-bbbb-cccc-dddd",
+            "password: Summer2026(work)",  # a bracket does not make it code
+            "const password = encodeUTF8(Summer2026);",
+            'const password = encodeUTF8(this._rfbCredentials.password); const api_key = "hunter2-abcdef";',
         ],
     )
     def test_it_catches_other_literal_shapes(self, line):
@@ -155,6 +162,7 @@ class TestTheCheckCanActuallyFire:
         [
             "self.password = password",  # a variable, not a value
             "apiKey = localKey",
+            "const password = encodeUTF8(this._rfbCredentials.password).substring(0, 63);",
             'password = os.getenv("CASHPILOT_PASSWORD")',
             "password: your-password-here",  # a placeholder
             "| `CASHPILOT_ADMIN_API_KEY` | unset | Bearer auth. |",
