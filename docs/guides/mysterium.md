@@ -295,20 +295,18 @@ only a few percent of ports, and almost none in a wide range.
 another network, then ask a public STUN server which port it sees for a flow
 out from that same port. It needs a second machine outside your home network
 (a phone hotspot, a VPS, a friend's line) and a few minutes with the node
-stopped, because the node holds every port in `UDP_PORTS`. CashPilotClub ships a
-small script for the STUN half, with no dependencies beyond Python 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+stopped, because the node holds every port in `UDP_PORTS`. CashPilot Club's
+worker image has a small script for the STUN half in it, the command
+`stun-ports` (since 4.1.0).
 Run it on a Linux host with Docker Engine: Docker Desktop (macOS, Windows) puts
 its own NAT in front of every container, which rewrites every port whatever
 the router does.
 
-1. On the node's machine, fetch the script and the image first, so nothing
-   has to download while the router's state is fresh:
+1. On the node's machine, note the name of the worker's image. It is there
+   already, so nothing has to download while the router's state is fresh:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. Pick two odd ports in `UDP_PORTS`, say `23011` and `23021`, and stop the
@@ -329,8 +327,10 @@ the router does.
    the host's network:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Start the node again with **Start** on the dashboard.
@@ -348,10 +348,10 @@ effect. It still works for that, inside the node's network namespace with the
 node running:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 On a router that also pairs ports, the even port of each pair comes back rewritten:

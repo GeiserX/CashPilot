@@ -170,14 +170,12 @@ docker exec cashpilot-mysterium wget -qO- \
 
 이런 장비 중 일부(흔히 라우터가 내장된 ISP 광단말 장치)는 나가는 UDP 포트를 쌍으로 예약하기도 합니다. 포트 P를 매핑할 때 P XOR 1도 점유하고(23000과 23001, 23002와 23003), 나중에 짝 포트에서 나가는 흐름은 무작위 포트로 나갑니다. 이는 실제 현상이지만 부차적입니다. 이것만으로는 포트의 몇 퍼센트만 바뀌었고 넓은 범위에서는 거의 바뀌지 않았습니다.
 
-**확인하기.** 결정적인 테스트는 다른 네트워크에서 포트로 패킷 하나를 들여보낸 다음, 같은 포트에서 나가는 흐름을 공용 STUN 서버가 어떤 포트로 보는지 묻는 것입니다. 노드가 `UDP_PORTS`의 모든 포트를 점유하므로 노드를 몇 분간 멈추고, 홈 네트워크 밖의 두 번째 머신(휴대전화 핫스팟, VPS, 지인의 회선)이 필요합니다. CashPilotClub에는 Python 3 외에 의존성이 없는 STUN 측 테스트용 작은 스크립트가 포함되어 있습니다: [`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py). Docker Engine이 있는 Linux 호스트에서 실행하세요. Docker Desktop(macOS, Windows)은 모든 컨테이너 앞에 자체 NAT을 두어 라우터 동작과 무관하게 모든 포트를 다시 씁니다.
+**확인하기.** 결정적인 테스트는 다른 네트워크에서 포트로 패킷 하나를 들여보낸 다음, 같은 포트에서 나가는 흐름을 공용 STUN 서버가 어떤 포트로 보는지 묻는 것입니다. 노드가 `UDP_PORTS`의 모든 포트를 점유하므로 노드를 몇 분간 멈추고, 홈 네트워크 밖의 두 번째 머신(휴대전화 핫스팟, VPS, 지인의 회선)이 필요합니다. CashPilot Club의 워커 이미지에는 STUN 측 테스트용 작은 스크립트인 `stun-ports` 명령이 들어 있습니다(4.1.0부터). Docker Engine이 있는 Linux 호스트에서 실행하세요. Docker Desktop(macOS, Windows)은 모든 컨테이너 앞에 자체 NAT을 두어 라우터 동작과 무관하게 모든 포트를 다시 씁니다.
 
-1. 라우터 상태가 새로 만들어진 동안 내려받을 것이 없도록 노드 머신에서 스크립트와 이미지를 먼저 받으세요:
+1. 노드 머신에서 워커 이미지의 이름을 저장해 두세요. 이미지는 이미 그 머신에 있으므로 라우터 상태가 새로 만들어진 동안 내려받을 것이 없습니다:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. `UDP_PORTS`에서 홀수 포트 두 개(예: `23011`과 `23021`)를 고르고 CashPilotClub 대시보드의 **Stop** (중지)으로 노드를 멈추세요. 단순한 `docker stop`은 사용자가 의도한 중지로 기록되지 않으므로 테스트 도중 워커가 노드를 다시 시작할 수 있습니다. 홀수 포트를 고르는 이유는 스크립트가 각 쌍의 홀수 포트를 먼저 테스트하기 때문입니다. 짝수 짝 포트는 두 번째로 테스트하며 아래의 쌍 효과로 외부 패킷 없이도 그 포트가 바뀔 수 있습니다.
@@ -185,8 +183,10 @@ docker exec cashpilot-mysterium wget -qO- \
 4. 1분 이내에 노드 머신에서 호스트 네트워크의 두 쌍 모두에 대해 스크립트를 실행하세요:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. 대시보드의 **Start** (시작)로 노드를 다시 시작하세요.
@@ -196,10 +196,10 @@ docker exec cashpilot-mysterium wget -qO- \
 인바운드 패킷 없이 실행하면 스크립트는 부차적인 쌍 효과만 찾습니다. 그 용도라면 노드가 실행 중인 상태로 노드의 네트워크 네임스페이스 안에서도 작동합니다:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 포트도 쌍으로 묶는 라우터에서는 각 쌍의 짝수 포트가 바뀌어 돌아옵니다:

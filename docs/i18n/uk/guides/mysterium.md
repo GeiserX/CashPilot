@@ -298,20 +298,17 @@ docker exec cashpilot-mysterium wget -qO- \
 іншої мережі, а потім запитати публічний STUN-сервер, який порт він бачить для потоку
 з того самого порту. Він потребує другої машини поза вашою домашньою мережею
 (точка доступу телефона, VPS, лінія друга) і кількох хвилин із зупиненим
-вузлом, бо вузол тримає кожен порт у `UDP_PORTS`. CashPilotClub постачає
-невеликий скрипт для частини зі STUN, без залежностей крім Python 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+вузлом, бо вузол тримає кожен порт у `UDP_PORTS`. В образі воркера CashPilot Club є
+невеликий скрипт для частини зі STUN, команда `stun-ports` (починаючи з 4.1.0).
 Запустіть його на хості Linux із Docker Engine: Docker Desktop (macOS, Windows)
 ставить власний NAT перед кожним контейнером, який перезаписує кожен порт незалежно від того,
 що робить маршрутизатор.
 
-1. На машині вузла спочатку отримайте скрипт і образ, щоб нічого
-   не довелося завантажувати, поки стан маршрутизатора свіжий:
+1. На машині вузла запишіть назву образу воркера. Образ там уже є, тож нічого
+   не доведеться завантажувати, поки стан маршрутизатора свіжий:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. Виберіть два непарні порти в `UDP_PORTS`, наприклад `23011` і `23021`, і зупиніть
@@ -332,8 +329,10 @@ docker exec cashpilot-mysterium wget -qO- \
    мережі хоста:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Знову запустіть вузол кнопкою **Start** (Запустити) на панелі.
@@ -351,10 +350,10 @@ docker exec cashpilot-mysterium wget -qO- \
 вузлом:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 На маршрутизаторі, який також поєднує порти в пари, парний порт кожної пари повертається перезаписаним:

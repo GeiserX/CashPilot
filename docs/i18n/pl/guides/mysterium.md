@@ -295,20 +295,17 @@ tylko kilka procent portów, a w szerokim zakresie prawie żadnego.
 innej sieci, a następnie zapytaniu publicznego serwera STUN, który port widzi dla przepływu
 wychodzącego z tego samego portu. Wymaga drugiej maszyny poza twoją siecią domową
 (hotspota telefonu, VPS, łącza znajomego) i kilku minut z zatrzymanym węzłem,
-ponieważ węzeł zajmuje każdy port w `UDP_PORTS`. CashPilotClub dostarcza
-mały skrypt do części STUN, bez zależności poza Pythonem 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+ponieważ węzeł zajmuje każdy port w `UDP_PORTS`. Obraz workera CashPilot Club zawiera
+mały skrypt do części STUN, polecenie `stun-ports` (od wersji 4.1.0).
 Uruchom go na hoście z Linuksem i Docker Engine: Docker Desktop (macOS, Windows) umieszcza
 własny NAT przed każdym kontenerem, który zmienia każdy port niezależnie od działania
 routera.
 
-1. Na maszynie węzła najpierw pobierz skrypt i obraz, aby nic nie musiało się pobierać,
+1. Na maszynie węzła zapisz nazwę obrazu workera. Obraz już tam jest, więc nic nie musi się pobierać,
    gdy stan routera jest świeży:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. Wybierz dwa nieparzyste porty w `UDP_PORTS`, na przykład `23011` i `23021`, i zatrzymaj
@@ -329,8 +326,10 @@ routera.
    sieci hosta:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Uruchom węzeł ponownie przyciskiem **Start** w panelu.
@@ -347,10 +346,10 @@ Uruchomiony bez pakietu przychodzącego skrypt wykrywa tylko drugorzędny efekt 
 Nadal działa do tego w przestrzeni nazw sieci węzła z uruchomionym węzłem:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 Na routerze, który również paruje porty, parzysty port każdej pary zwraca zmieniony numer:

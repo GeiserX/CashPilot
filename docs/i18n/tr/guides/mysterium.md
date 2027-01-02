@@ -282,18 +282,15 @@ ve geniş bir aralıkta neredeyse hiçbirini etkilemedi.
 porttan çıkan bir akış için genel bir STUN sunucusuna hangi portu gördüğünü sormaktır. Ev
 ağınızın dışında ikinci bir makine (telefon hotspot'u, VPS, bir tanıdığınızın bağlantısı) ve
 düğüm `UDP_PORTS` içindeki her portu tuttuğu için düğüm durdurulmuş olarak birkaç dakika gerekir.
-CashPilotClub, STUN kısmı için Python 3 dışında bağımlılığı olmayan küçük bir betikle gelir:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+CashPilot Club'ın worker imajında STUN kısmı için küçük bir betik vardır: `stun-ports` komutu (4.1.0'dan beri).
 Bunu Docker Engine çalıştıran bir Linux ana makinesinde çalıştırın: Docker Desktop (macOS, Windows)
 her konteynerin önüne, yönlendirici ne yaparsa yapsın her portu yeniden yazan kendi NAT'sini koyar.
 
-1. Yönlendiricinin durumu yeniyken hiçbir şeyin indirilmesi gerekmemesi için önce düğümün
-   makinesinde betiği ve imajı indirin:
+1. Düğümün makinesinde worker imajının adını not edin. İmaj zaten oradadır, bu yüzden
+   yönlendiricinin durumu yeniyken hiçbir şeyin indirilmesi gerekmez:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. `UDP_PORTS` içinden iki tek port seçin (ör. `23011` ve `23021`) ve CashPilotClub panosundaki
@@ -311,8 +308,10 @@ her konteynerin önüne, yönlendirici ne yaparsa yapsın her portu yeniden yaza
 4. Bir dakika içinde düğümün makinesinde betiği iki çift üzerinde de ana makinenin ağında çalıştırın:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Panodaki **Start** (Başlat) ile düğümü yeniden başlatın.
@@ -328,10 +327,10 @@ Gelen paket olmadan çalıştırıldığında betik yalnızca ikincil eşleme et
 düğüm çalışırken düğümün ağ ad alanı içinde de çalışır:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 Portları da eşleyen bir yönlendiricide her çiftin çift portu yeniden yazılmış olarak döner:

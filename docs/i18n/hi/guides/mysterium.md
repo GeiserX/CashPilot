@@ -275,18 +275,15 @@ reserve करते हैं: वे port P map करते समय P XOR 1
 फिर public STUN server से पूछना कि उसी पोर्ट से बाहर के flow के लिए उसे कौन-सा पोर्ट दिखता है।
 इसके लिए आपके home network के बाहर दूसरी मशीन चाहिए (phone hotspot, VPS, किसी मित्र की लाइन)
 और node बंद करके कुछ मिनट, क्योंकि node `UDP_PORTS` के हर पोर्ट को रखता है।
-CashPilotClub STUN वाले हिस्से के लिए एक छोटी script देता है, जिसे Python 3 के अलावा कुछ नहीं चाहिए:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py)।
+CashPilot Club की worker इमेज में STUN वाले हिस्से के लिए एक छोटी script है: `stun-ports` कमांड (4.1.0 से)।
 इसे Docker Engine वाले Linux host पर चलाएँ: Docker Desktop (macOS, Windows) हर कंटेनर के आगे
 अपना NAT रखता है, जो router कुछ भी करे, हर पोर्ट बदल देता है।
 
-1. node की मशीन पर पहले script और इमेज लाएँ, ताकि router की स्थिति ताज़ा होने पर
-   कुछ डाउनलोड न करना पड़े:
+1. node की मशीन पर worker इमेज का नाम सहेज लें। इमेज वहाँ पहले से है, इसलिए router की स्थिति ताज़ा होने पर
+   कुछ डाउनलोड नहीं करना पड़ता:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. `UDP_PORTS` में दो odd पोर्ट चुनें, मान लीजिए `23011` और `23021`, और
@@ -304,8 +301,10 @@ CashPilotClub STUN वाले हिस्से के लिए एक छ�
 4. एक मिनट के भीतर, node की मशीन पर दोनों जोड़ियों के लिए host नेटवर्क पर script चलाएँ:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. डैशबोर्ड के **Start** (शुरू करें) से node फिर शुरू करें।
@@ -321,10 +320,10 @@ CashPilotClub STUN वाले हिस्से के लिए एक छ�
 वह इसके लिए node चलते हुए, node के network namespace के अंदर भी काम करती है:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 पोर्ट की जोड़ियाँ भी बनाने वाले router पर हर जोड़ी का even पोर्ट बदला आता है:

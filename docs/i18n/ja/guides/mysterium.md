@@ -283,18 +283,15 @@ Mysterium のディスカバリーはほとんどの購入者へのノードの�
 その後、同じポートから出るフローについてパブリック STUN サーバーにどのポートが見えるかを
 尋ねることです。ノードは `UDP_PORTS` のすべてのポートを保持するため、自宅ネットワーク外の
 2 台目のマシン(携帯電話のテザリング、VPS、知人の回線)と、ノードを停止した数分間が必要です。
-CashPilotClub には、Python 3 以外に依存関係がない STUN 側の小さなスクリプトが同梱されています。
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py)。
+CashPilot Club のワーカーイメージには、STUN 側の小さなスクリプトとして `stun-ports` コマンドが入っています(4.1.0 以降)。
 Docker Engine を備えた Linux ホストで実行してください。Docker Desktop(macOS、Windows)は
 すべてのコンテナの前に独自の NAT を置くため、ルーターの動作に関係なくすべてのポートを書き換えます。
 
-1. ノードのマシンで、スクリプトとイメージを先に取得し、ルーターの状態が新しい間に
-   ダウンロードが必要ないようにします。
+1. ノードのマシンで、ワーカーイメージの名前を控えます。イメージはすでにそこにあるので、
+   ルーターの状態が新しい間に何もダウンロードする必要がありません。
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. `UDP_PORTS` 内から奇数のポートを 2 つ選び(例: `23011` と `23021`)、CashPilotClub の
@@ -313,8 +310,10 @@ Docker Engine を備えた Linux ホストで実行してください。Docker D
 4. 1 分以内に、ノードのマシンで、ホストのネットワーク上の両方のペアに対してスクリプトを実行します。
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. ダッシュボードの **Start**(開始)でノードを再起動します。
@@ -331,10 +330,10 @@ Docker Engine を備えた Linux ホストで実行してください。Docker D
 その用途であれば、ノードの実行中にノードのネットワーク名前空間内でも機能します。
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 ポートもペアにするルーターでは、各ペアの偶数ポートが書き換えられて返ってきます。

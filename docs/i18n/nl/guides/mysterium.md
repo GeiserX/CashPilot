@@ -289,19 +289,16 @@ en bijna geen in een breed bereik.
 sturen en daarna een publieke STUN-server te vragen welke poort hij ziet voor een uitgaande stroom vanaf
 diezelfde poort. Je hebt een tweede machine buiten je thuisnetwerk nodig (een telefoonhotspot, een VPS
 of de aansluiting van iemand anders) en enkele minuten met de node gestopt, omdat de node elke poort in
-`UDP_PORTS` vasthoudt. CashPilotClub levert een klein script voor het STUN-deel, zonder andere
-afhankelijkheden dan Python 3:
-[`scripts/stun_port_pair.py`](https://github.com/GeiserX/CashPilot/blob/main/scripts/stun_port_pair.py).
+`UDP_PORTS` vasthoudt. De worker-image van CashPilot Club bevat een klein script voor het STUN-deel,
+de opdracht `stun-ports` (vanaf 4.1.0).
 Voer het uit op een Linux-host met Docker Engine: Docker Desktop (macOS, Windows) plaatst zijn eigen NAT
 voor elke container, die elke poort herschrijft ongeacht wat de router doet.
 
-1. Haal op de machine van de node eerst het script en de image op, zodat er niets hoeft te worden
+1. Noteer op de machine van de node de naam van de worker-image. Die staat er al, dus er hoeft niets te worden
    gedownload terwijl de toestand van de router vers is:
 
     ```bash
-    curl -fsSLo /tmp/stun_port_pair.py \
-      https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
     ```
 
 2. Kies twee oneven poorten in `UDP_PORTS`, bijvoorbeeld `23011` en `23021`, en stop de
@@ -319,8 +316,10 @@ voor elke container, die elke poort herschrijft ongeacht wat de router doet.
    de host:
 
     ```bash
-    docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23010 --pairs 1
+    docker run --rm --network host --entrypoint /app/cashpilot-worker "$image" \
+      stun-ports --start 23020 --pairs 1
     ```
 
 5. Start de node opnieuw met **Start** op het dashboard.
@@ -336,10 +335,10 @@ Als je het script zonder het inkomende pakket uitvoert, vindt het alleen het sec
 Daarvoor werkt het nog steeds, binnen de netwerknamespace van de node en terwijl de node draait:
 
 ```bash
-curl -fsSLo /tmp/stun_port_pair.py \
-  https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
+image=$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  --entrypoint /app/cashpilot-worker "$image" \
+  stun-ports
 ```
 
 Op een router die ook poorten paart, komt de even poort van elk paar herschreven terug:
