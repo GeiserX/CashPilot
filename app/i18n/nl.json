@@ -6068,8 +6068,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Stel het in met de instructies van de aanbieder. CashPilot Club kan het saldo niet uitlezen, dus bekijk je inkomsten op het dashboard van de aanbieder.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Kon de diensten niet laden. Draait de API?",
@@ -6132,8 +6132,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Alleen {platforms} — bekijk je inkomsten op het dashboard van de aanbieder",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Gevolgde pool.</strong> CashPilot Club draait er geen miner voor. Richt je eigen miner op de pool, sla daarna je uitbetalingsadres op, en CashPilot Club leest het saldo dat de pool voor je aanhoudt.",
@@ -7212,11 +7212,11 @@
     "source": "e2d0a54968ea"
   },
   "desktops.delete.keep": {
-    "text": "Browser verwijderen, aanmeldingen behouden",
+    "text": "Verwijderen, aanmeldingen behouden",
     "source": "36cf16c9ba13"
   },
   "desktops.delete.profile": {
-    "text": "Browser en zijn aanmeldingen verwijderen",
+    "text": "Browser en aanmeldingen verwijderen",
     "source": "06d52b72adf9"
   },
   "desktops.delete.profile_note": {
@@ -10060,8 +10060,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Als poort <code>{port}</code> gepubliceerd is, kunnen machines en telefoons daar via TLS rapporteren zodra ze dat ondersteunen. Deze sleutel wordt getoond zodat ze hem dan kunnen controleren. Tot die tijd houdt hij geen andere machine tegen die zich als deze UI voordoet.",
-    "source": "7e48313eac82"
+    "text": "Als poort <code>{port}</code> gepubliceerd is, kunnen workers daar via TLS rapporteren. Een worker die deze sleutel als CASHPILOT_UI_KEY heeft, praat alleen nog met deze server zodra je hem hieronder hebt gekoppeld. Desktop controleert deze sleutel nog niet.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "De vlootpoort staat uit (CASHPILOT_FLEET_PORT=off).",
@@ -10234,6 +10234,114 @@
   "fleet.key.unknown": {
     "text": "Onbekend",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Goedgekeurd. De verbinding van deze worker wordt vastgelegd bij zijn volgende rapport, als dat binnen 30 minuten komt.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Niet vastgelegd: poort {port} dicht",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "De vlootpoort van deze server is niet open. Bij 'Machine toevoegen' op deze pagina staat waarom. Tot hij open is, rapporteert deze worker via onversleuteld HTTP.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Deze worker kon de vlootpoort van deze server niet bereiken en rapporteert daarom via onversleuteld HTTP. Publiceer poort {port} op de server en laat hem door de firewall.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "Een tweede worker op {address} gebruikt dezelfde identiteit en is geweigerd. Het lijkt een kopie van de gegevensmap van deze worker. Geef die andere een lege gegevensmap, zodat hij als eigen worker meedoet.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "Worker-ID:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Oude modus (HTTP, niet vastgelegd)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Deze worker en deze server praten via onversleuteld HTTP, zoals in 4.0. Om de verbinding vast te leggen, voeg je de regels CASHPILOT_UI_KEY en CASHPILOT_UI_FLEET_URL uit 'Machine toevoegen' toe aan je workercontainer en maak je die opnieuw aan. De diensten erop blijven draaien.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Ander sleutelpaar",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Iets met de sleutel van deze worker toont een ander sleutelpaar, en de server heeft het geweigerd. Als je deze worker een nieuwe gegevensmap hebt gegeven, vergelijk dan de ID hieronder met die in het logboek van je workercontainer en druk op 'Koppelen'. Zo niet, dan heeft iemand misschien de sleutel van de worker gekopieerd.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Niet vastgelegd: geen sleutelpaar",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Deze worker kan zijn sleutelbestanden in /data niet lezen of schrijven en rapporteert daarom via onversleuteld HTTP. In het logboek van je workercontainer staat waarom.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Koppelen",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "{name} koppelen met deze ID?\n\n{id}\n\nDruk alleen op 'Koppelen' als het logboek van je workercontainer dezelfde ID toont. Daarna weigeren de server en deze worker onversleuteld HTTP van elkaar. De diensten erop blijven draaien.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} is goedgekeurd. De verbinding wordt bij het volgende rapport vastgelegd.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Vastgelegd",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Deze worker en deze server controleren bij elke verbinding elkaars sleutel.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Vastgelegd: onversleuteld HTTP geweigerd",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "De sleutel van deze worker is via onversleuteld HTTP gebruikt, en de server heeft dat geweigerd. Als je de worker hebt teruggezet naar 4.0 of hebt ontkoppeld, druk dan op 'Terug naar oude modus'. Zo niet, dan heeft iemand misschien de sleutel van de worker gekopieerd.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Dit sleutelpaar hoort al bij {name}. Geef deze worker een lege gegevensmap, zodat hij een eigen sleutelpaar maakt.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Alleen op de worker vastgelegd",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "De verbinding van deze worker is vastgelegd, maar deze server weet dat niet, bijvoorbeeld nadat je een back-up hebt teruggezet. De worker weigert opdrachten van deze server tot je hem opnieuw koppelt. Vergelijk de ID hieronder met die in het logboek van je workercontainer en druk dan op 'Koppelen'.",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Terug naar oude modus",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "{name} terugzetten naar onversleuteld HTTP?\n\nDe open verbindingen met deze server stoppen nu. Voer daarna dit uit op de machine van de worker:\ndocker exec <your worker container> cashpilot unpair\n\nDe worker houdt zijn sleutel. Als iemand die sleutel op je netwerk heeft gelezen voordat je deze worker koppelde, werkt hij weer voor die persoon. Wil je de worker een nieuwe sleutel geven, verwijder hem dan: hij doet daarna met een nieuwe weer mee.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} gebruikt weer onversleuteld HTTP",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Oude modus (HTTP): nog niet gekoppeld",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Vergelijk deze ID met die in het logboek van je workercontainer. Zijn ze gelijk, druk dan op 'Koppelen'.",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Kon de vlootgegevens niet laden: {error}",

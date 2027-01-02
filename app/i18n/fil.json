@@ -6068,8 +6068,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "I-set up ito gamit ang mga tagubilin ng provider. Hindi mabasa ng CashPilot Club ang balanse nito, kaya tingnan ang kita mo sa dashboard ng provider.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Hindi ma-load ang mga serbisyo. Tumatakbo ba ang API?",
@@ -6132,8 +6132,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Sa {platforms} lang — tingnan ang kita mo sa dashboard ng provider",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Sinusubaybayang pool.</strong> Walang pinapatakbong miner ang CashPilot Club para dito. Ituro ang sarili mong miner sa pool, saka i-save ang payout address mo at babasahin ng CashPilot Club ang balanseng hawak ng pool para sa iyo.",
@@ -7212,11 +7212,11 @@
     "source": "e2d0a54968ea"
   },
   "desktops.delete.keep": {
-    "text": "Burahin ang browser, itago ang mga login nito",
+    "text": "Burahin, itago ang mga login",
     "source": "36cf16c9ba13"
   },
   "desktops.delete.profile": {
-    "text": "Burahin ang browser at ang mga login nito",
+    "text": "Burahin kasama ang mga login",
     "source": "06d52b72adf9"
   },
   "desktops.delete.profile_note": {
@@ -10060,8 +10060,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Kung naka-publish ang port <code>{port}</code>, puwedeng mag-report doon sa TLS ang mga makina at phone kapag suportado na nila ito. Ipinapakita ang key na ito para ma-check nila ito pagdating noon. Hanggang doon, hindi nito napipigilan ang ibang makina na magpanggap na ito ang UI.",
-    "source": "7e48313eac82"
+    "text": "Kung naka-publish ang port <code>{port}</code>, puwedeng mag-report doon sa TLS ang mga worker. Ang worker na may ganitong key bilang CASHPILOT_UI_KEY ay sa server na ito lang makikipag-usap kapag naipares mo na ito sa ibaba. Hindi pa tinitingnan ng Desktop ang key na ito.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Naka-off ang fleet port (CASHPILOT_FLEET_PORT=off).",
@@ -10234,6 +10234,114 @@
   "fleet.key.unknown": {
     "text": "Hindi alam",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Naaprubahan. Mai-pin ang koneksyon ng worker na ito sa susunod nitong report, kung dumating iyon sa loob ng 30 minuto.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Hindi naka-pin: sarado ang port {port}",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "Hindi bukas ang fleet port ng server na ito. Makikita sa \"Magdagdag ng makina\" sa page na ito kung bakit. Hangga't hindi ito bukas, nagre-report ang worker na ito sa HTTP na walang encryption.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Hindi maabot ng worker na ito ang fleet port ng server na ito, kaya nagre-report ito sa HTTP na walang encryption. I-publish ang port {port} sa server at payagan ito sa firewall.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "May pangalawang worker sa {address} na gumagamit ng parehong identity at tinanggihan ito. Mukhang kopya ito ng data folder ng worker na ito. Bigyan ang isang iyon ng walang-lamang data folder para sumali ito bilang sariling worker.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID ng worker:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Lumang mode (HTTP, hindi naka-pin)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Nag-uusap ang worker na ito at ang server na ito sa HTTP na walang encryption, gaya sa 4.0. Para i-pin ang koneksyon, idagdag sa worker container mo ang mga linyang CASHPILOT_UI_KEY at CASHPILOT_UI_FLEET_URL mula sa \"Magdagdag ng makina\" at gawin itong muli. Patuloy na tatakbo ang mga serbisyo nito.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Ibang pares ng key",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "May bagay na may key ng worker na ito na nagpapakita ng ibang pares ng key, at tinanggihan ito ng server. Kung binigyan mo ng bagong data folder ang worker na ito, ikumpara ang ID sa ibaba sa nasa log ng worker container mo, saka pindutin ang \"Ipares\". Kung hindi, baka may kumopya ng key ng worker.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Hindi naka-pin: walang pares ng key",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Hindi mabasa o maisulat ng worker na ito ang mga key file nito sa /data, kaya nagre-report ito sa HTTP na walang encryption. Nasa log ng worker container mo kung bakit.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Ipares",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "Ipares ang {name} sa ID na ito?\n\n{id}\n\nPindutin lang ang \"Ipares\" kung pareho ang ID na ipinapakita ng log ng worker container mo. Pagkatapos noon, tatanggihan ng server at ng worker na ito ang HTTP na walang encryption ng isa't isa. Patuloy na tatakbo ang mga serbisyo nito.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "Naaprubahan ang {name}. Mai-pin ang koneksyon nito sa susunod nitong report.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Naka-pin",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Tinitingnan ng worker na ito at ng server na ito ang key ng isa't isa sa bawat koneksyon.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Naka-pin: tinanggihan ang HTTP na walang encryption",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "Ginamit ang key ng worker na ito sa HTTP na walang encryption, at tinanggihan ito ng server. Kung ibinalik mo ang worker sa 4.0 o inalis mo ang pagkakapares nito, pindutin ang \"Bumalik sa lumang mode\". Kung hindi, baka may kumopya ng key ng worker.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Pag-aari na ng {name} ang pares ng key na ito. Bigyan ang worker na ito ng walang-lamang data folder para gumawa ito ng sariling pares ng key.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Naka-pin sa worker lang",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "Naka-pin ang koneksyon ng worker na ito, pero hindi iyon alam ng server na ito, halimbawa pagkatapos mong mag-restore ng backup. Tinatanggihan ng worker ang mga command ng server na ito hanggang ipares mo itong muli. Ikumpara ang ID sa ibaba sa nasa log ng worker container mo, saka pindutin ang \"Ipares\".",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Bumalik sa lumang mode",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "Ibalik ang {name} sa HTTP na walang encryption?\n\nMatatapos ngayon ang mga bukas nitong koneksyon sa server na ito. Pagkatapos, patakbuhin ito sa makina ng worker:\ndocker exec <your worker container> cashpilot unpair\n\nMananatili sa worker ang key nito. Kung may nakabasa ng key na iyon sa network mo bago mo ipinares ang worker na ito, gagana ulit iyon para sa kanya. Para bigyan ng bagong key ang worker, alisin na lang ito: sasali itong muli na may bagong key.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "Gumagamit na ulit ang {name} ng HTTP na walang encryption",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Lumang mode (HTTP): hindi pa naipares",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Ikumpara ang ID na ito sa nasa log ng worker container mo. Kung pareho, pindutin ang \"Ipares\".",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Nabigong i-load ang data ng fleet: {error}",

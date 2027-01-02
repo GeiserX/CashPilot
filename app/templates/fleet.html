@@ -247,9 +247,8 @@
       <div>
         <span class="way">{{ t('fleet.add.way.docker') }}</span>
         {% set fid = fleet_identity() %}
-        {# The UI's fleet key (docs/fleet-transport.md, step 2a): once boxes and
-           phones pin it on the fleet port (step 2b), they know they talk to this
-           UI; none does yet. The key is
+        {# The UI's fleet key (docs/fleet-transport.md): a worker that has it as
+           CASHPILOT_UI_KEY talks to this UI only. Desktop does not check it yet. The key is
            shown whenever it loaded, also when the port failed to open
            (listener_failed): it is the key the port will present once it opens,
            so an owner can note it now. The note about the port and the two
@@ -402,6 +401,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
   const _uiKey = {{ (fid.endpoint_id or '')|tojson }};
   const _fleetOpen = {{ (fid.state == 'running')|tojson }};
   const _fleetPort = {{ (fid.port or 8443)|tojson }};
+  // Empty when the port is off or its setting is not valid: then there is no number to name.
+  const _serverPort = {{ (fid.port or '')|tojson }};
   const _fleetUrl = `https://${_loopback ? '<this-server-address>' : window.location.hostname}:${_fleetPort}`;
   const _fleetUrlEl = document.getElementById('env-fleet-url');
   if (_fleetUrlEl) _fleetUrlEl.textContent = _fleetUrl;
@@ -914,6 +915,58 @@ CASHPILOT_WORKER_NAME=server-name</code>
       if (!ip || !badge) return '';
       return `<div class="cell-sub w-egress"><span class="cell-mono" title="${esc(t('ipq.box_line_tip'))}">${brk(ip)}</span> ${badge}</div>`;
     };
+    // How the worker is linked to this server (docs/fleet-transport.md, 7 and 8).
+    // Phones and Desktop have no pin yet, so the server sends them no link.
+    const linkState = (w) => (['legacy', 'waiting', 'closed'].includes(w.link.state) && !_fleetOpen ? 'closed_server' : w.link.state);
+    const linkFlag = (w) => {
+      if (!w.link) return '';
+      const state = linkState(w);
+      const port = { port: _fleetPort };
+      const [cls, text, tip] = {
+        pinned: ['ok', t('fleet.link.pinned'), t('fleet.link.pinned_tip')],
+        plain_again: ['warn', t('fleet.link.plain_again'), t('fleet.link.plain_again_note')],
+        new_key: ['warn', t('fleet.link.new_key'), t('fleet.link.new_key_note')],
+        unknown: ['warn', t('fleet.link.unknown'), t('fleet.link.unknown_note')],
+        closed: ['warn', t('fleet.link.closed', port), t('fleet.link.closed_tip', port)],
+        closed_server: ['warn', t('fleet.link.closed', { port: _serverPort }).replace('  ', ' '), t('fleet.link.closed_server_tip')],
+        no_key_pair: ['warn', t('fleet.link.no_key_pair'), t('fleet.link.no_key_pair_tip')],
+        no_fleet_url: ['warn', t('fleet.link.legacy'), t('fleet.link.legacy_tip')],
+        waiting: ['plain', t('fleet.link.waiting'), t('fleet.link.waiting_note')],
+      }[state] || ['plain', t('fleet.link.legacy'), t('fleet.link.legacy_tip')];
+      return flag(cls, esc(tip), esc(text));
+    };
+    const linkLines = (w) => {
+      const link = w.link;
+      if (!link) return '';
+      const warn = (text) => `<div class="cell-sub text-warn">${esc(text)}</div>`;
+      const id = (value) => `<div class="cell-sub">${esc(t('fleet.link.id'))} <code class="link-id">${brk(value)}</code></div>`;
+      let lines = link.copy_from ? warn(t('fleet.link.copy', { address: link.copy_from })) : '';
+      // Set up for the pinned link, but still on plain HTTP. A title shows to a mouse only.
+      const why = {
+        closed: linkState(w) === 'closed' ? 'fleet.link.closed_tip' : 'fleet.link.closed_server_tip',
+        no_key_pair: 'fleet.link.no_key_pair_tip',
+        no_fleet_url: 'fleet.link.legacy_tip',
+      }[link.state];
+      if (why) lines += warn(t(why, { port: _fleetPort })); // i18n-keys: fleet.link.closed_tip, fleet.link.closed_server_tip, fleet.link.no_key_pair_tip, fleet.link.legacy_tip
+      if (link.state === 'plain_again') lines += warn(t('fleet.link.plain_again_note'));
+      const approved = link.approved ? `<div class="cell-sub">${esc(t('fleet.link.approved'))}</div>` : '';
+      if (!link.presented_id) return lines + approved + (link.id ? id(link.id) : '');
+      if (link.taken_by) return lines + warn(t('fleet.link.taken', { name: link.taken_by }));
+      if (approved) lines += approved;
+      else if (link.state === 'new_key') lines += warn(t('fleet.link.new_key_note'));
+      else if (link.state === 'unknown') lines += warn(t('fleet.link.unknown_note'));
+      else lines += `<div class="cell-sub">${esc(t('fleet.link.waiting_note'))}</div>`;
+      return lines + id(link.presented_id);
+    };
+    const linkButtons = (w) => {
+      const link = w.link;
+      if (!_isOwner || !link) return '';
+      const button = (cls, label, extra) => `<button class="btn btn-ghost btn-sm ${cls}" data-worker-id="${w.id}" data-worker-name="${esc(w.name)}"${extra}>${esc(label)}</button>`;
+      // The button carries the id that this row shows, and the server admits only that one.
+      const pair = link.presented_id && !link.taken_by && !link.approved
+        ? button('btn-link-pair', t('fleet.link.pair'), ` data-endpoint-id="${esc(link.presented_id)}"`) : '';
+      return pair + (link.can_unpair ? button('btn-link-unpair', t('fleet.link.unpair'), '') : '');
+    };
     let rows = '';
     for (const w of workers) {
       const isOnline = w.status === 'online';
@@ -946,6 +999,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
             + ` <a class="flag-link" href="https://geiserx.github.io/CashPilot/faq/#worker-lost-docker" target="_blank" rel="noopener noreferrer">${t('fleet.flag.how_to_fix')}</a>`
           : '',
         w.url_refused ? flag('warn', esc(w.url_refused), t('fleet.flag.url_refused')) : '',
+        linkFlag(w),
         nameCounts[String(w.name || '')] > 1 ? flag('warn', esc(t('fleet.flag.duplicate_tip')), t('fleet.flag.duplicate')) : '',
         isLockedOut
           ? flag('fail', esc(t('fleet.flag.enroll_incomplete_tip')), `${t('fleet.flag.locked_out')} · ${t('fleet.flag.enroll_incomplete')}`)
@@ -978,6 +1032,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
             <div class="cell-sub w-state${isOnline && !isLockedOut ? '' : ' text-fail'}">${isLockedOut ? t('fleet.row.locked_out') : isOnline ? t('fleet.row.online') : t('fleet.row.not_reporting')}</div>
             <div class="cell-sub"><code class="worker-id" title="${esc(t('fleet.row.id_tip'))}">${brk(w.client_id || ('#' + w.id))}</code></div>
             ${w.url_refused ? `<div class="cell-sub text-warn">${esc(w.url_refused)}</div>` : ''}
+            ${linkLines(w)}
           </td>
           <td class="w-sys" data-label="${t('fleet.col.system')}">
             <span>${brk(sysInfo.os || '-')}${sysInfo.os_version ? ' ' + brk(sysInfo.os_version) : ''}</span>
@@ -1019,6 +1074,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
             ${_isOwner && !isAndroid && (sysInfo.features || []).includes('activity')
               ? `<a class="btn btn-ghost btn-sm" href="{{ base }}/activity" title="${t('fleet.row.activity_tip')}">${t('fleet.row.activity')}</a>`
               : ''}
+            ${linkButtons(w)}
             ${_isOwner ? `<button class="btn btn-danger btn-sm btn-remove-worker" data-worker-id="${w.id}" data-worker-name="${esc(w.name)}" data-worker-client="${esc(w.client_id || '')}"${sysInfo.device_type === 'desktop' ? ' data-worker-desktop="1"' : ''} title="${t('fleet.row.remove_tip')}">${t('fleet.row.remove')}</button>` : ''}
           </td>
         </tr>
@@ -1690,6 +1746,23 @@ CASHPILOT_WORKER_NAME=server-name</code>
     }
   };
 
+  // Pair with exactly the id the owner compared, or go Back to Legacy without one.
+  async function changeLink(workerId, name, endpointId) {
+    const action = endpointId ? 'pair' : 'unpair';
+    const text = endpointId ? t('fleet.link.pair_confirm', { name, id: endpointId }) : t('fleet.link.unpair_confirm', { name });
+    if (!await CP.askConfirm({ text, ok: endpointId ? t('fleet.link.pair') : t('fleet.link.unpair'), danger: !endpointId })) return;
+    try {
+      await CP.api(`/api/workers/${workerId}/${action}`, {
+        method: 'POST',
+        body: JSON.stringify(endpointId ? { endpoint_id: endpointId } : {}),
+      });
+      CP.toast(endpointId ? t('fleet.link.pair_done', { name }) : t('fleet.link.unpair_done', { name }), 'success');
+      loadFleet();
+    } catch (err) {
+      CP.toast(t('fleet.failed', { error: err.message }), 'error');
+    }
+  }
+
   async function removeWorker(workerId, name, clientId, desktop) {
     // The id is in the prompt because two rows can share a display name — a
     // host redeployed with a new /data leaves its old row behind — and picking
@@ -2045,6 +2118,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
     if (isoBtn) {
       const id = parseInt(isoBtn.dataset.workerId, 10);
       if (!isNaN(id) && _isolation[id] !== 'running') checkIsolation(id);
+      return;
+    }
+
+    const linkBtn = e.target.closest('.btn-link-pair, .btn-link-unpair');
+    if (linkBtn) {
+      const id = parseInt(linkBtn.dataset.workerId, 10);
+      if (!isNaN(id)) changeLink(id, linkBtn.dataset.workerName, linkBtn.dataset.endpointId);
       return;
     }
 

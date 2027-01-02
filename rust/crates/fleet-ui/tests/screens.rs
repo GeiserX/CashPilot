@@ -49,7 +49,7 @@ fn headline_counts_come_from_the_summary_and_exclude_stale_inventory() {
 }
 
 #[test]
-fn fleet_identity_prints_ui_key_and_worker_fields_without_ui_fleet_url() {
+fn fleet_identity_prints_ui_key_and_fleet_address_and_worker_fields() {
     let eid = "a".repeat(64);
     let data = json!({
         "total_workers": 1,
@@ -66,7 +66,7 @@ fn fleet_identity_prints_ui_key_and_worker_fields_without_ui_fleet_url() {
     assert!(html.contains(&format!("CASHPILOT_UI_KEY={eid}")));
     assert!(html.contains("CASHPILOT_WORKER_URL="));
     assert!(html.contains("CASHPILOT_WORKER_BIND_ADDR="));
-    assert!(!html.contains("CASHPILOT_UI_FLEET_URL"));
+    assert!(html.contains("CASHPILOT_UI_FLEET_URL=https://cp.example.internal:8443\n"));
 
     let failed = render(
         &json!({
@@ -86,6 +86,27 @@ fn fleet_identity_prints_ui_key_and_worker_fields_without_ui_fleet_url() {
     );
     assert!(off.contains("CASHPILOT_FLEET_PORT=off"));
     assert!(!off.contains("CASHPILOT_UI_KEY="));
+}
+
+#[test]
+fn a_worker_says_how_it_is_linked() {
+    for (state, text) in [
+        ("legacy", "Legacy (unpinned HTTP)"),
+        ("pinned", "Pinned"),
+        ("closed", "Not pinned: port 8443 closed"),
+        ("no_key_pair", "Not pinned: no key pair"),
+        ("unknown", "Pinned on the worker only"),
+        ("plain_again", "Pinned: plain HTTP refused"),
+        ("a later state", "Legacy (unpinned HTTP)"),
+    ] {
+        let row = json!([{"id": 1, "status": "online", "link": {"state": state}}]);
+        assert!(
+            render(&row, false).contains(&format!(">{text}<")),
+            "{state}"
+        );
+    }
+    let phone = render(&json!([{"id": 1, "status": "online"}]), false);
+    assert!(!phone.contains("Legacy"));
 }
 
 #[test]
