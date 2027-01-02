@@ -60,7 +60,7 @@ Log in to the app with your account. On a computer, click **Connect** and do not
 
 ## Docker Configuration
 
-There is no official Docker image, so CashPilotClub does not deploy Uprock.
+There is no official Docker image, so CashPilot Club does not deploy Uprock.
 
 ## Important Notes
 
