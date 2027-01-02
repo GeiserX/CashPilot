@@ -199,7 +199,7 @@ const hgFields = serviceFormFields(hg, {});
   const text = adminConsentText("MystNodes", step);
   check("RULE 4: the full PowerShell path", POWERSHELL_PATH === "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" && text.prompt.includes(POWERSHELL_PATH), text.prompt);
   check("RULE 4: it says Windows shows a permission prompt naming Windows PowerShell", text.prompt.includes("permission prompt") && text.prompt.includes("Windows PowerShell"), text.prompt);
-  check("RULE 4: it says what No does", text.prompt.includes("If you choose No") && text.prompt.includes("CashPilotClub adds no rule and MystNodes does not run"), text.prompt);
+  check("RULE 4: it says what No does", text.prompt.includes("If you choose No") && text.prompt.includes("CashPilot Club adds no rule and MystNodes does not run"), text.prompt);
   // A redeploy stops the running node before the prompt shows, so No does change
   // something: the screen says so and never promises that nothing changes.
   check("RULE 4: No never promises that nothing changes", !/nothing changes/i.test(text.prompt), text.prompt);
@@ -235,7 +235,7 @@ const hgFields = serviceFormFields(hg, {});
 // RULE 6
 {
   // What a command rejects with after a No at the Windows prompt.
-  const declined = "mysterium is not running: you chose No at the Windows permission prompt, so CashPilotClub did not add the Windows Firewall rule that blocks it from 100.64.0.0/10, 169.254.0.0/16, and it never runs without that rule. If it was running before this deploy, CashPilotClub stopped it for the deploy, and it stays stopped. To run it, click Deploy again and choose Yes at the prompt";
+  const declined = "mysterium is not running: you chose No at the Windows permission prompt, so CashPilot Club did not add the Windows Firewall rule that blocks it from 100.64.0.0/10, 169.254.0.0/16, and it never runs without that rule. If it was running before this deploy, CashPilot Club stopped it for the deploy, and it stays stopped. To run it, click Deploy again and choose Yes at the prompt";
   const rejected = calls({ deploy: () => Promise.reject(declined) });
   const outcome = await runCheckedDeploy(fields, full, true, BUSY, rejected);
   const last = rejected.said.at(-1);
@@ -368,7 +368,7 @@ for (const continueImport of [false, true]) {
       return continueImport ? "yes" : "no";
     },
     adminStep: async () => { trace.push("firewall check"); return step; },
-    askConsent: async () => { trace.push("CashPilotClub consent"); return true; },
+    askConsent: async () => { trace.push("CashPilot Club consent"); return true; },
     say() {},
     deploy: async (approval) => {
       trace.push(approval === step ? "deploy with approval" : "unapproved deploy");
@@ -376,7 +376,7 @@ for (const continueImport of [false, true]) {
     },
   }, { localReplacement: "Deploy this imported service?", savedSecrets: { HG_PASSWORD: true } });
   const expected = continueImport
-    ? ["import confirmation", "firewall check", "CashPilotClub consent", "deploy with approval"]
+    ? ["import confirmation", "firewall check", "CashPilot Club consent", "deploy with approval"]
     : ["import confirmation"];
   check(`Import confirmation ${continueImport} precedes the firewall check and any deploy`,
     JSON.stringify(trace) === JSON.stringify(expected), JSON.stringify(trace));
@@ -388,7 +388,7 @@ for (const continueImport of [false, true]) {
   const answer = await runDeployWithStatus(BUSY, say, async () => ({
     ...walletDeployAnswer({ created: true, newWallet: "made" }),
     followUp: {
-      failure: "CashPilotClub could not refresh the app.",
+      failure: "CashPilot Club could not refresh the app.",
       run: async () => {
         check("the new-wallet result is visible when refresh starts", trace[1]?.[0] === "ok" && trace[1][1].includes("seed phrase"), JSON.stringify(trace));
         throw new Error("state unavailable");
@@ -404,12 +404,12 @@ for (const continueImport of [false, true]) {
   const answer = await runDeployWithStatus(BUSY, (kind, text) => trace.push([kind, text]), async () => {
     const deployed = await runWorkerDeploy("honeygain", { id: 2, name: "attic", online: true, reason: "", services: [] }, null, null, {
       ask: async () => "no",
-      deploy: async () => ({ ask: "", worker: "attic", credentialWarning: "CashPilotClub could not save the credentials on this computer." }),
+      deploy: async () => ({ ask: "", worker: "attic", credentialWarning: "CashPilot Club could not save the credentials on this computer." }),
     });
     return { kind: "ok", text: workerDeployText(deployed.result) };
   });
   check("a local save failure keeps the worker success",
-    answer.kind === "ok" && answer.text.includes("Deployed to attic.") && answer.text.includes("CashPilotClub could not save the credentials"), JSON.stringify(trace));
+    answer.kind === "ok" && answer.text.includes("Deployed to attic.") && answer.text.includes("CashPilot Club could not save the credentials"), JSON.stringify(trace));
 }
 
 if (failures) {

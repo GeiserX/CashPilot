@@ -892,7 +892,7 @@ mod tests {
         let g = gated(&d, Some(dir.path().to_path_buf()));
         let err = g.start_gated(&net()).await.unwrap_err();
         assert!(
-            err.starts_with("could not read which fence-gated earners were stopped from CashPilotClub, so none was started: "),
+            err.starts_with("could not read which fence-gated earners were stopped from CashPilot Club, so none was started: "),
             "{err}"
         );
         assert_eq!(state(&d), "exited");

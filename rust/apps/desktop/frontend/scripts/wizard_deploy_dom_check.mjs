@@ -154,7 +154,7 @@ function checkWizard({ scenario, own }) {
         localToken = savedPassword = token;
         state.deployments = [deployment];
         events["deployment:changed"]();
-        throw Error("[deploy_credentials_saved] copy 2 of Fixture failed to start. CashPilotClub saved your new credentials and will use them on retry.");
+        throw Error("[deploy_credentials_saved] copy 2 of Fixture failed to start. CashPilot Club saved your new credentials and will use them on retry.");
       }
       localToken = savedPassword = token;
       state.deployments = [deployment];
@@ -344,7 +344,7 @@ function checkWizard({ scenario, own }) {
     const unavailable = { ...beforeRedraw, statusAfterRedraw: status(), workerDeploys, localAdminChecks };
     const token = () => q(`[data-wizard-env="${secretKey}"]`);
     const retryNotice = () => notice().includes("Your secret changes were not saved.") &&
-      notice().includes("CashPilotClub will use them if you retry in this card.");
+      notice().includes("CashPilot Club will use them if you retry in this card.");
     const selectWorker = async () => {
       state.workerTargets = [{ id: 23, name: "garage", online: true, services: [] }];
       events["earnings:changed"]();

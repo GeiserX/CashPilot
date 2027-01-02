@@ -240,10 +240,10 @@ const starts = {
   "a read that ends after Try again": [{ late: true, place: ".start-note" },
     { text: "the newer read", seen: ["starting", "failed"], retry: false, view: "dashboard", read: true }],
   "refused": [{ starts: [{ state: "refused", reason: "lock_timeout", detail: "another program holds <the folder>" }], place: '[data-boot="failed"]' },
-    { text: "CashPilotClub failed to startCashPilotClub cannot start until this is solved. Close it, solve the problem below, then open it again.lock_timeout: another program holds <the folder>",
+    { text: "CashPilot Club failed to startCashPilot Club cannot start until this is solved. Close it, solve the problem below, then open it again.lock_timeout: another program holds <the folder>",
       seen: ["failed"], retry: false, view: null, read: false }],
   "failed": [{ starts: [{ state: "failed", reason: "copy", detail: "the disk is full" }], place: '[data-boot="failed"]' },
-    { text: "CashPilotClub failed to startCashPilotClub cannot start until this is solved. Close it, solve the problem below, then open it again.copy: the disk is full",
+    { text: "CashPilot Club failed to startCashPilot Club cannot start until this is solved. Close it, solve the problem below, then open it again.copy: the disk is full",
       seen: ["failed"], retry: false, view: null, read: false }],
   "asked to go on, and that read never ends": [{ setupAsked: true, hangs: "SetupResume", place: '.topbar-runtime.active' }, { text: "Runtime ready", seen: ["failed"], retry: false, view: null, read: true }],
   "asked to go on with the setup": [{ setupAsked: true, place: '.topnav [data-view="runtime"].active, .topbar-runtime.active' }, { text: "Runtime ready", seen: [], retry: false, view: null, read: true }],
@@ -255,8 +255,8 @@ await checkPages("start DOM", starts, async (_, [options, wanted]) => {
 
 // The page that replaced another one has the focus on its heading, and says its reason.
 const headed = {
-  "starting": [{ starts: [pending], place: '[data-boot="starting"]' }, { heading: "Starting CashPilotClub…", role: "status" }],
-  "failed": [{ starts: [{ state: "refused", reason: "busy", detail: "" }], place: '[data-boot="failed"]' }, { heading: "CashPilotClub failed to start", role: "alert" }],
+  "starting": [{ starts: [pending], place: '[data-boot="starting"]' }, { heading: "Starting CashPilot Club…", role: "status" }],
+  "failed": [{ starts: [{ state: "refused", reason: "busy", detail: "" }], place: '[data-boot="failed"]' }, { heading: "CashPilot Club failed to start", role: "alert" }],
 };
 await checkPages("start DOM, the focus", headed, async (_, [options, wanted]) => {
   const { heading, role, error } = await run(options);

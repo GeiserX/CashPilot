@@ -64,7 +64,7 @@ const row = (html, slug) => {
   check("the Sign up button never opens the bare website", !row(html, "honeygain").match(/btn-secondary[^>]*data-url="https:\/\/www\.honeygain\.com"/), row(html, "honeygain"));
   check("a provider with a referral link gets exactly one link, the referral one", urls.length === 1 && urls[0] === odd, urls.join(" | "));
   check("no link to the provider's website beside the referral link", urls.every((url) => url !== "https://www.honeygain.com"), urls.join(" | "));
-  check("the disclosure is under a list with a referral link", html.includes("referral code that supports CashPilotClub at no cost to you"), html);
+  check("the disclosure is under a list with a referral link", html.includes("referral code that supports CashPilot Club at no cost to you"), html);
   check("the disclosure promises no second link", html.includes("at no cost to you.</p>"), html);
 }
 
@@ -94,7 +94,7 @@ const row = (html, slug) => {
   check("no referral: Sign up opens the website", urls.length === 1 && urls[0] === "https://www.plain.example", urls.join(" | "));
   check("no referral: exactly one link, no second button", dataUrls(row(html, "plain")).length === 1, html);
   check("no referral: no bonus line", !html.includes("$5"), html);
-  check("no referral anywhere: no disclosure line", !html.includes("supports CashPilotClub"), html);
+  check("no referral anywhere: no disclosure line", !html.includes("supports CashPilot Club"), html);
 }
 
 // Code without signup_url is not a referral link either (the web's has_referral).
@@ -156,7 +156,7 @@ const row = (html, slug) => {
   ];
   const slugs = signupProviders(list, []).map((p) => p.service.slug).sort().join(",");
   check("active and beta only; no container ban, no wallet-only, no link-less, no custom", slugs === "beta,ok", slugs);
-  check("an empty catalog draws no list and no disclosure", !renderProvidersStep([]).includes("onboarding-providers") && !renderProvidersStep(null).includes("supports CashPilotClub"));
+  check("an empty catalog draws no list and no disclosure", !renderProvidersStep([]).includes("onboarding-providers") && !renderProvidersStep(null).includes("supports CashPilot Club"));
 }
 
 // ---------------------------------------------------------------------------

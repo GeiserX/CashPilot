@@ -187,8 +187,8 @@ function page({ view, notReady, helper, docker, flip, older, setupOpen = false }
 }
 const LATER = "This version's background helper does no work yet, so background earning cannot be turned on. A helper that is installed can be turned off.";
 const helper = (installed, version, sameVersion, running = installed) => ({ installed, running, label: "helper", version, sameVersion });
-const off = { on: false, off: false, title: "Off — earners stop when you quit", detail: "Turn on to keep earning after you close CashPilotClub. Registers a per-user helper the OS keeps alive and restarts — no admin required.", other: null };
-const earns = { ...off, on: true, title: "Earning in the background", detail: "CashPilotClub keeps your earners running after you close the window, and starts them automatically when you sign in." };
+const off = { on: false, off: false, title: "Off — earners stop when you quit", detail: "Turn on to keep earning after you close CashPilot Club. Registers a per-user helper the OS keeps alive and restarts — no admin required.", other: null };
+const earns = { ...off, on: true, title: "Earning in the background", detail: "CashPilot Club keeps your earners running after you close the window, and starts them automatically when you sign in." };
 const none = { toasts: [], ...off, after: null };
 const on = { toasts: [], ...earns, after: null };
 await checkPages("stand-in DOM, the background helper", {

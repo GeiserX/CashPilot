@@ -44,7 +44,7 @@ const base = {
   problem: "",
   firewallNeeded: false,
   firewallRule: false,
-  opens: "incoming TCP port 8086 to CashPilotClub only, on networks Windows calls private, from 10.0.0.0/8",
+  opens: "incoming TCP port 8086 to CashPilot Club only, on networks Windows calls private, from 10.0.0.0/8",
   last: null,
 };
 
@@ -53,7 +53,7 @@ const base = {
   const html = renderServerCommands(base, now);
   check("title names the server", text(html).includes("cashpilot.example:8080 can start and stop services on this computer"), text(html));
   check("says it cannot delete irreplaceable data", text(html).includes("cannot delete data that cannot be recovered"));
-  check("says which images", text(html).includes("images CashPilotClub pins here"));
+  check("says which images", text(html).includes("images CashPilot Club pins here"));
 }
 
 // 2. Switch.
@@ -74,7 +74,7 @@ const base = {
   const old = renderServerCommands({ ...base, serverTooOld: true }, now);
   check(
     "an old server is told apart from a reachable one",
-    text(old).includes("older than CashPilotClub 3.0.0") && text(old).includes("only sees what runs here") && !text(old).includes("It reaches this computer"),
+    text(old).includes("older than CashPilot Club 3.0.0") && text(old).includes("only sees what runs here") && !text(old).includes("It reaches this computer"),
     text(old),
   );
   const oldOff = renderServerCommands({ ...base, on: false, serverTooOld: true }, now);
@@ -114,7 +114,7 @@ for (const leavePath of ["Leave button", "clear address"]) {
     let activePage = "Dashboard";
     const output = [];
     const notices = [];
-    const rule = "CashPilotClub: server commands (TCP 8086)";
+    const rule = "CashPilot Club: server commands (TCP 8086)";
     let declineRollback;
     const pending = new Promise((_, reject) => { declineRollback = reject; });
     wireServerCommandsFirewall({

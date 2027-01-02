@@ -37,7 +37,7 @@ function run([picture, wanted]) {
 	if (!reader.performRequestsError($([request]), null)) throw new Error('the text of the picture cannot be read')
 	const text = ObjC.unwrap(request.results).map(line => ObjC.unwrap(ObjC.unwrap(line.topCandidates(1))[0].string)).join(' ')
 
-	for (const words of ['Welcome to CashPilotClub', 'Get started']) {
+	for (const words of ['Welcome to CashPilot Club', 'Get started']) {
 		if (!text.toLowerCase().includes(words.toLowerCase())) throw new Error(`the window does not show "${words}". It shows: ${text.slice(0, 600)}`)
 	}
 	// The colours of the display can move a value a little. An empty window is 15 away.

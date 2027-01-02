@@ -63,7 +63,7 @@ function scenario({ view, clicks = [], link, fails = {}, answer = "copied" }) {
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 
-const COPIED = "The key is in the clipboard. CashPilotClub tries to empty the clipboard after 2 minutes, so paste it before then.";
+const COPIED = "The key is in the clipboard. CashPilot Club tries to empty the clipboard after 2 minutes, so paste it before then.";
 const LATER = "This link is not available in this version yet, so it was not opened.";
 const UNREADABLE = "Could not be read. A key may be saved.";
 const guide = "https://github.com/GeiserX/CashPilot/blob/main/docs/backup.md#restore-a-backup-from-the-command-line";

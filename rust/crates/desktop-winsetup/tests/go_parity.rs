@@ -526,7 +526,7 @@ fn r22_check_runtime_cache_only_and_windows_checking_fallback() {
     assert!(status.available);
     assert_eq!(
         status.setup_task,
-        "CashPilotClub is checking Docker Desktop on this PC."
+        "CashPilot Club is checking Docker Desktop on this PC."
     );
 
     let hc = svc.host_check();

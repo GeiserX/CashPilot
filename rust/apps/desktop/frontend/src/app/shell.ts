@@ -53,7 +53,7 @@ export function pageHead(title: string, actions = "") {
 export function pageFoot() {
   return `
     <footer class="page-foot">
-      <span>CashPilotClub Desktop${version ? ` v${escapeHtml(version)}` : ""}</span>
+      <span>CashPilot Club Desktop${version ? ` v${escapeHtml(version)}` : ""}</span>
       <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot">${ht("main.foot.source")}</button>
       <button class="footer-link" data-url="https://github.com/GeiserX/CashPilot/issues">${ht("main.foot.reportProblem")}</button>
       <button class="footer-link" data-url="https://github.com/sponsors/GeiserX">${ht("main.foot.sponsor")}</button>
@@ -102,7 +102,7 @@ export function topbar(active: View, current: AppState) {
     <header class="topbar">
       <div class="topbar-brand">
         ${officialLogoMark()}
-        <span>CashPilotClub</span>
+        <span>CashPilot Club</span>
       </div>
       ${renderTopnav(active)}
       <div class="topbar-right">

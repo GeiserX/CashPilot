@@ -956,7 +956,7 @@ mod tests {
         );
         assert_eq!(
             name_admin_approval(err, "Mysterium").to_string(),
-            "Mysterium was not started: it needs a Windows Firewall rule change, and Windows asks for admin rights to make it. CashPilotClub explains that prompt before it shows: open Mysterium in Catalog and click Deploy"
+            "Mysterium was not started: it needs a Windows Firewall rule change, and Windows asks for admin rights to make it. CashPilot Club explains that prompt before it shows: open Mysterium in Catalog and click Deploy"
         );
         fw.ensure("mysterium", PROGRAM, &nets(), true).unwrap();
         assert_eq!(
