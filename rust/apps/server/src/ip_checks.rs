@@ -801,6 +801,9 @@ fn normalize(id: &str, ip: &str, v: &Value) -> Option<Value> {
 }
 
 #[cfg(test)]
+mod refresh_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};

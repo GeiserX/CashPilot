@@ -359,7 +359,8 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("https://{}/{{ip}}", listener.local_addr().unwrap());
         let secure = tokio::spawn(async move {
-            let (tcp, _) = listener.accept().await.unwrap();
+            let accept = tokio::time::timeout(Duration::from_secs(60), listener.accept());
+            let (tcp, _) = accept.await.expect("the child never asked").unwrap();
             let mut conn = acceptor.accept(tcp).await.unwrap();
             let mut seen = vec![0; 4096];
             let n = conn.read(&mut seen).await.unwrap();
@@ -387,12 +388,9 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stdout)
-        );
-        // The child passes without a test too, and with a refused certificate.
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
+        // The child passes with a refused certificate too.
         let seen = secure.await.unwrap();
         assert!(seen.starts_with("GET /8.8.8.8 "), "{seen}");
         assert_eq!(asked.load(Relaxed), 0);

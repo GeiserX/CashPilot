@@ -2057,3 +2057,160 @@ async fn a_push_that_fails_after_the_move_frees_the_limit_of_the_install_id() {
     jobs.fleet.drain_pushes(Duration::from_secs(10)).await;
     assert!(!limited(INSTALL_ID));
 }
+
+/// The deployment has no box of its own, so an online box that cannot read Docker may hold it.
+#[tokio::test]
+async fn an_online_box_without_docker_records_no_service_as_missing() {
+    let sees = r#"{"docker_available":true,"containers_listed":true}"#;
+    let blind = r#"{"docker_available":false,"containers_listed":true}"#;
+    let ran = json!([{"slug": "honeygain", "name": "cashpilot-honeygain", "status": "running",
+                      "deployed_by": "worker", "instance": 1}])
+    .to_string();
+    for (case, boxes, missing) in [
+        (
+            "the only box sees Docker",
+            vec![("online", sees, "[]")],
+            true,
+        ),
+        (
+            "the only box is blind",
+            vec![("online", blind, "[]")],
+            false,
+        ),
+        (
+            "a box that says nothing",
+            vec![("online", "{}", "[]")],
+            false,
+        ),
+        (
+            "one of two is blind",
+            vec![("online", sees, "[]"), ("online", blind, "[]")],
+            false,
+        ),
+        (
+            "the blind one is offline",
+            vec![("online", sees, "[]"), ("offline", blind, "[]")],
+            true,
+        ),
+        ("every box is offline", vec![("offline", sees, "[]")], false),
+        ("there is no box at all", vec![], false),
+        // What a blind box does report still counts.
+        (
+            "the blind one lists it",
+            vec![("online", blind, ran.as_str())],
+            false,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+        let now = fixed_now();
+        let hb = now.format("%Y-%m-%d %H:%M:%S").to_string();
+        for (n, (status, info, containers)) in boxes.iter().enumerate() {
+            let name = format!("box-{n}");
+            insert_worker(
+                &store,
+                &name,
+                &name,
+                status,
+                &hb,
+                containers,
+                info,
+                Some("k"),
+            );
+        }
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO deployments (slug, container_id, deployed_at, status)
+                     VALUES ('honeygain', 'c1', '2026-06-14 12:00:00', 'running'),
+                            ('grass', '', '2026-06-14 12:00:00', 'external')",
+                    [],
+                )
+            })
+            .unwrap();
+        for after in [0, 40] {
+            let at = now + ChronoDuration::minutes(after);
+            run_health_check_at(&jobs, at).await;
+        }
+        let events = |detail: &str| -> i64 {
+            store
+                .with_connection(|c| {
+                    c.query_row(
+                        "SELECT COUNT(*) FROM health_events WHERE slug = 'honeygain' AND event || ' ' || detail = ?1",
+                        [detail],
+                        |r| r.get(0),
+                    )
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            events("check_down missing from heartbeat") > 0,
+            missing,
+            "{case}"
+        );
+        assert_eq!(
+            !store.list_alerts_by_kind("missing", 10).unwrap().is_empty(),
+            missing,
+            "{case}"
+        );
+        let listed = boxes.iter().any(|b| b.2 != "[]");
+        assert_eq!(events("check_ok ") > 0, listed, "{case}");
+        // No box reports a service that is only tracked, and that is not a fault.
+        let tracked: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM health_events WHERE slug = 'grass'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(tracked, 0, "{case}");
+        let alerts = store.list_alerts_by_kind("missing", 10).unwrap();
+        assert!(alerts.iter().all(|a| a.subject != "grass"), "{alerts:?}");
+    }
+}
+
+/// Android's background work runs every 15 minutes at most, so a phone is late after three.
+#[tokio::test]
+async fn a_phone_is_offline_after_three_missed_reports_and_a_box_after_three_minutes() {
+    let phone = r#"{"os":"Android","device_type":"android"}"#;
+    let old_phone = r#"{"os":"Android"}"#;
+    let docker = r#"{"docker_available":true}"#;
+    for (info, silent, offline_text) in [
+        (phone, 16, None),
+        (old_phone, 16, None),
+        (phone, 46, Some("45 minutes")),
+        (old_phone, 46, Some("45 minutes")),
+        (docker, 2, None),
+        (docker, 4, Some("3 minutes")),
+        // A box whose report cannot be read is no phone.
+        ("{}", 4, Some("3 minutes")),
+        ("not json", 4, Some("3 minutes")),
+    ] {
+        let case = format!("{info} silent for {silent} minutes");
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+        let now = fixed_now();
+        let hb = (now - ChronoDuration::minutes(silent))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        insert_worker(&store, "cid", "pixel", "online", &hb, "[]", info, Some("k"));
+        assert_eq!(
+            run_stale_workers_at(&jobs, now, Instant::now()).await,
+            Outcome::Success
+        );
+        let status = store.list_workers().unwrap()[0].status.clone();
+        let wanted = if offline_text.is_some() {
+            "offline"
+        } else {
+            "online"
+        };
+        assert_eq!(status, wanted, "{case}");
+        let alerts = store.list_alerts_by_kind("worker", 10).unwrap();
+        match offline_text {
+            None => assert!(alerts.is_empty(), "{case}: {alerts:?}"),
+            Some(text) => assert!(alerts[0].message.contains(text), "{case}: {alerts:?}"),
+        }
+    }
+}

@@ -2991,11 +2991,17 @@ pub(crate) async fn deploy_raw_create_only(
                 message,
                 proxy_refusal: None,
             },
-            DeployError::Docker(exc) => CreateOnlyError {
-                status: StatusCode::CONFLICT,
-                proxy_refusal: proxy_refusal(&exc),
-                message: exc.to_string(),
-            },
+            DeployError::Docker(exc) => {
+                let proxy_refusal = proxy_refusal(&exc);
+                CreateOnlyError {
+                    status: match proxy_refusal {
+                        Some(_) => StatusCode::FORBIDDEN,
+                        None => StatusCode::CONFLICT,
+                    },
+                    proxy_refusal,
+                    message: exc.to_string(),
+                }
+            }
             DeployError::Wallet(err) => CreateOnlyError {
                 status: err.status,
                 message: err.message,
@@ -3925,6 +3931,10 @@ async fn deploy_raw_inner(
                 return Err(DeployError::TargetChanged {
                     actual: guards::id_of(&cur).to_owned(),
                 });
+            }
+            // A restore shows the socket proxy's reason itself.
+            if !start && matches!(&err, DeployError::Docker(exc) if proxy_refusal(exc).is_some()) {
+                return Err(err);
             }
             return Err(format_deploy_failure(state, err, &restored_text, slug));
         }

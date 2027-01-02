@@ -1077,3 +1077,63 @@ fn unpriced_earnings_skip_usd_and_discovery_reports_inserted_slugs_once() {
         .unwrap();
     assert_eq!(added, vec!["earnapp".to_owned()]);
 }
+
+#[test]
+fn the_last_action_is_read_per_worker_and_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let did = |event: &str, worker: Option<i64>, copy: Option<i64>| {
+        store
+            .record_health_event("urnetwork", event, "", worker, copy)
+            .unwrap();
+    };
+    let last = |worker: i64, copy: i64| {
+        store
+            .get_last_lifecycle_event("urnetwork", Some(worker), copy)
+            .unwrap()
+            .map(|(event, _)| event)
+    };
+
+    did("stop", Some(1), Some(1));
+    did("start", Some(1), Some(2));
+    did("start", Some(2), Some(1));
+    did("check_ok", None, None);
+    assert_eq!(last(1, 1).as_deref(), Some("stop"));
+    assert_eq!(last(1, 2).as_deref(), Some("start"));
+    assert_eq!(last(2, 1).as_deref(), Some("start"));
+    assert_eq!(last(3, 1), None);
+
+    // An action on the whole service counts for each of its copies on that worker.
+    did("restart", Some(1), None);
+    assert_eq!(last(1, 1).as_deref(), Some("restart"));
+    assert_eq!(last(1, 2).as_deref(), Some("restart"));
+    assert_eq!(last(2, 1).as_deref(), Some("start"));
+}
+
+#[test]
+fn a_stop_recorded_before_the_worker_column_counts_for_every_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    store
+        .with_connection(|c| {
+            c.execute_batch(
+                "ALTER TABLE health_events DROP COLUMN worker_id;
+                 ALTER TABLE health_events DROP COLUMN instance;
+                 INSERT INTO health_events (slug, event) VALUES ('urnetwork', 'stop');
+                 PRAGMA user_version = 22;",
+            )
+        })
+        .unwrap();
+    drop(store);
+    // An upgrade writes its own backup, and the folder of a new install has an empty one.
+    std::fs::remove_dir_all(dir.path().join("backups")).unwrap();
+
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    for worker in [1, 7] {
+        let (event, _) = store
+            .get_last_lifecycle_event("urnetwork", Some(worker), 1)
+            .unwrap()
+            .expect("the old stop is kept");
+        assert_eq!(event, "stop");
+    }
+}

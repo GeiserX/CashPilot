@@ -60,7 +60,7 @@ angle-bracket placeholders. The literal `preview` substitutes for `{hostname}`.
 
 Based on CashPilot c3c833f, app/main.py lines 11114–11188, deps.py, arch.py,
 compose_generator.py, constants.py, catalog.py, the [route inventory](../../compat/http/routes.jsonl)
-and test_compose.py, test_main_routes.py, test_arm_first_class.py,
+and test_main_routes.py, test_arm_first_class.py,
 test_coverage_gaps.py and test_auth_precedes_body_validation.py.
 
 The Tower tests use the [public metadata catalog](../../compat/metadata-http/inputs.json)

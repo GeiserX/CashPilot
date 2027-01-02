@@ -1052,6 +1052,33 @@ async fn collect_status_inner(state: &Arc<WorkerState>, include_stats: bool) -> 
 mod tests {
     use super::*;
 
+    /// Docker keeps the time of the last stop on a running container, and writes year 1 for
+    /// one that never stopped. Neither says since when a container is down.
+    #[test]
+    fn only_a_stopped_container_says_when_it_stopped() {
+        let facts = |status: &str, finished: &str| {
+            let inspected = json!({
+                "State": {"FinishedAt": finished, "ExitCode": 3},
+                "HostConfig": {"RestartPolicy": {"Name": ""}},
+            });
+            let mut entry = Map::new();
+            stop_facts(&inspected, status, &mut entry);
+            Value::Object(entry)
+        };
+        let at = "2026-06-15T09:00:00.123456789Z";
+        for status in ["running", "restarting", "paused", "created"] {
+            assert_eq!(facts(status, at), json!({}), "{status}");
+        }
+        for status in ["exited", "dead"] {
+            assert_eq!(
+                facts(status, at),
+                json!({"finished_at": at, "exit_code": 3, "restart_policy": "no"})
+            );
+            let never = facts(status, "0001-01-01T00:00:00Z");
+            assert_eq!(never, json!({"exit_code": 3, "restart_policy": "no"}));
+        }
+    }
+
     #[test]
     fn parse_stats_reads_memory_when_cpu_counters_are_missing() {
         let stats = json!({
@@ -1079,5 +1106,81 @@ mod tests {
         let parsed = parse_stats_json(&stats);
         assert_eq!(parsed.cpu_percent, Some(40.0));
         assert_eq!(parsed.memory_mb, None);
+    }
+
+    #[tokio::test]
+    async fn crash_loop_uses_the_previous_run_until_the_new_run_is_proven() {
+        use axum::{Router, extract::Query, routing::get};
+        use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
+        let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let app = Router::new().route(
+            "/containers/earner/logs",
+            get(move |Query(q): Query<HashMap<String, String>>| {
+                send.send(q).unwrap();
+                async { "error: user is disabled\n" }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let docker = DockerClient::new(
+            DockerEndpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap(),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let state = WorkerState::new(
+            crate::WorkerAuthConfig {
+                worker_key: None,
+                fleet_key: None,
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            },
+            docker,
+        );
+        let started = chrono::Utc::now() - chrono::Duration::seconds(1);
+        let finished = (started - chrono::Duration::seconds(1)).to_rfc3339();
+        let mut row =
+            json!({"Id":"earner","State":{"StartedAt":started.to_rfc3339(),"FinishedAt":finished}});
+        for (status, limit, absent) in [
+            ("running", "until", "since"),
+            ("restarting", "since", "until"),
+            ("exited", "since", "until"),
+        ] {
+            let refusal = fatal_entry(&state, &row, "iproyal", status).await;
+            assert_eq!(refusal, Some(("account_disabled".into(), finished.clone())));
+            let q = received.try_recv().unwrap();
+            assert_eq!(q["tail"], "20");
+            assert_eq!(q[limit], started.timestamp().to_string());
+            assert!(!q.contains_key(absent));
+        }
+        row["State"]["StartedAt"] = json!((started - chrono::Duration::minutes(3)).to_rfc3339());
+        assert!(
+            fatal_entry(&state, &row, "iproyal", "running")
+                .await
+                .is_none()
+        );
+        row["State"]["StartedAt"] = json!(started.to_rfc3339());
+        row["State"]["FinishedAt"] = json!("0001-01-01T00:00:00Z");
+        assert!(
+            fatal_entry(&state, &row, "iproyal", "running")
+                .await
+                .is_none()
+        );
+        assert!(received.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_container_is_named_by_the_pin_it_was_created_from_not_by_a_stale_digest() {
+        let pin = "ghcr.io/proxybaseorg/peer-cli@sha256:1111";
+        let stale = "ghcr.io/proxybaseorg/peer-cli@sha256:0000";
+        let named = |from: &str, tags: Value, digests: Value| {
+            image_ref(
+                &json!({"Config": {"Image": from}}),
+                Some(&json!({"RepoTags": tags, "RepoDigests": digests})),
+            )
+        };
+        // Docker sorts the digests, so the first one can be the old one.
+        assert_eq!(named(pin, json!([]), json!([stale, pin])), pin);
+        assert_eq!(named("", json!([]), json!([pin])), pin);
+        assert_eq!(named("a/b:latest", json!(["a/b:1"]), json!([pin])), "a/b:1");
+        assert_eq!(named("sha256:ca262f32663d", json!([]), json!([])), "");
     }
 }

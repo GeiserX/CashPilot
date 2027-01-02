@@ -25,6 +25,9 @@ use tower::ServiceExt;
 mod common;
 use common::{FakeDockerState, spawn_fake_docker};
 
+#[path = "worker_http_live/route_refusals.rs"]
+mod route_refusals;
+
 fn make_docker_frame(stream: u8, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + payload.len());
     out.push(stream);

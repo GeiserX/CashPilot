@@ -2384,3 +2384,80 @@ async fn ledger_update_failure_after_good_restore_keeps_pending_and_blocks_other
         assert!(wb.calls.lock().unwrap().is_empty());
     }
 }
+
+/// Which boxes the dashboard says run the node of a backup file, when box-a is the one the file
+/// was last seen on, ten minutes ago, on volume vol-a.
+async fn live_on(source: &str, containers: Value, listed: bool, heartbeat: &str) -> Value {
+    let env = setup_env("http://192.0.2.1:8081", "http://192.0.2.2:8081").await;
+    let bundle = make_bundle("mysterium", Some("box-b"), Some(PASSPHRASE));
+    let sha = env
+        .store
+        .fernet()
+        .encrypt_value(&sha256_hex(&bundle))
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO device_identities(slug,worker_id,instance,kind,name,value_encrypted,source,last_seen) \
+             VALUES('mysterium',1,'1','backup','state:2:sid-1 state:1:vol-a',?1,?2,datetime('now','-10 minutes'))",
+            rusqlite::params![sha, source],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET containers=?1, last_heartbeat=datetime('now',?2), \
+             system_info=json_set(system_info,'$.containers_listed',json(?3)) WHERE id=1",
+            rusqlite::params![containers.to_string(), heartbeat, listed.to_string()],
+        )
+        .unwrap();
+    });
+    let (status, preview) = post_upload(&env.app, &env.owner_cookie, bundle, None).await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["known"], true, "{preview}");
+    preview["live_on"].clone()
+}
+
+fn node_on(volume: Option<&str>) -> Value {
+    let mut container = json!({"slug": "mysterium", "status": "running"});
+    if let Some(volume) = volume {
+        container["state_id"] = json!(volume);
+    }
+    container
+}
+
+/// A backup goes back to one box only: the one that had it must be known to have let it go.
+#[tokio::test]
+async fn a_box_lets_go_of_a_node_only_when_a_later_full_heartbeat_shows_it() {
+    const AFTER: &str = "-1 minutes";
+    const BEFORE: &str = "-20 minutes";
+    let (free, held) = (json!([]), json!(["box-a"]));
+    let (same, other) = (node_on(Some("vol-a")), node_on(Some("vol-z")));
+    for source in ["restore", "export"] {
+        for (case, containers, listed, heartbeat, expected) in [
+            ("same volume", json!([same]), true, AFTER, &held),
+            ("another volume", json!([other]), true, AFTER, &free),
+            ("seen before it", json!([other]), true, BEFORE, &held),
+            ("one of two", json!([other, same]), true, AFTER, &held),
+            (
+                "volume not named",
+                json!([node_on(None)]),
+                true,
+                AFTER,
+                &held,
+            ),
+            (
+                "one of two not named",
+                json!([other, node_on(None)]),
+                true,
+                AFTER,
+                &held,
+            ),
+            ("part of the list", json!([other]), false, AFTER, &held),
+            ("no list", json!([]), false, AFTER, &held),
+            ("gone", json!([]), true, AFTER, &free),
+        ] {
+            let live = live_on(source, containers, listed, heartbeat).await;
+            assert_eq!(&live, expected, "{source}: {case}");
+        }
+    }
+    // A restore that no heartbeat could report yet still counts.
+    assert_eq!(live_on("restore", json!([]), true, BEFORE).await, held);
+}

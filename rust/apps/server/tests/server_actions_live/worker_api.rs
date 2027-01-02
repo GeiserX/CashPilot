@@ -4,6 +4,11 @@ use axum::body::Bytes;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 
+#[path = "worker_api/copy_removal.rs"]
+mod copy_removal;
+#[path = "worker_api/wireguard.rs"]
+mod wireguard;
+
 #[derive(Debug)]
 struct Seen {
     method: Method,
@@ -21,6 +26,7 @@ enum WorkerMode {
     KeyRefused,
     Timeout,
     Worker5xx,
+    Busy,
 }
 #[derive(Clone, Default)]
 struct Capture(Arc<Mutex<Vec<Seen>>>, Arc<Mutex<WorkerMode>>);
@@ -80,6 +86,9 @@ async fn observe(
         )
             .into_response();
     }
+    if mode == WorkerMode::Busy {
+        return (StatusCode::CONFLICT, Json(json!({"detail":"busy"}))).into_response();
+    }
     if mode == WorkerMode::ProxyTestError && uri.path() == "/api/proxy-test" {
         return (
             StatusCode::BAD_GATEWAY,
@@ -95,7 +104,7 @@ async fn observe(
             .into_response();
     }
     let result = match uri.path() {
-        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" | "/api/proxied/honeygain/6/deploy" | "/api/proxied/honeygain/7/deploy" | "/api/proxied/honeygain/8/deploy" | "/api/proxied/custom-hash/1/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
+        "/api/proxied/honeygain/2/deploy" | "/api/proxied/honeygain/3/deploy" | "/api/proxied/honeygain/4/deploy" | "/api/proxied/honeygain/6/deploy" | "/api/proxied/honeygain/7/deploy" | "/api/proxied/honeygain/8/deploy" | "/api/proxied/honeygain/53/deploy" | "/api/proxied/custom-hash/1/deploy" if bytes.is_empty() => json!({"expected_container":"none"}),
         "/api/proxied/honeygain/2/deploy" => return (StatusCode::CONFLICT,Json(json!({"detail":"Copy is busy"}))).into_response(),
         "/api/proxied/honeygain/3/deploy" => return (StatusCode::GATEWAY_TIMEOUT,Json(json!({"detail":"no answer"}))).into_response(),
         "/api/proxied/honeygain/4/deploy" => return (StatusCode::BAD_GATEWAY,Json(json!({"detail":"upstream down"}))).into_response(),
@@ -118,7 +127,7 @@ async fn observe(
             json!({"container_id":"b".repeat(64)})
         }
         "/api/proxied/honeygain/1/deploy" if bytes.is_empty()=>json!({"expected_container":"a".repeat(64)}),
-        "/api/proxied/honeygain/1/deploy"=>json!({"exit":{"ip":"1.1.1.1","country":"AU"}}),
+        "/api/proxied/honeygain/1/deploy" | "/api/proxied/honeygain/53/deploy"=>json!({"exit":{"ip":"1.1.1.1","country":"AU"}}),
         "/api/containers/traffmonetizer/image-check" if mode == WorkerMode::FloatingImage =>
             json!({"latest":{"id":"new"},"ref":"traffmonetizer/cli_v2:latest","floating":true,"containers":[{"image_id":"old","container_id":"a".repeat(64),"status":"running"}]}),
         "/api/containers/traffmonetizer/image-check" =>

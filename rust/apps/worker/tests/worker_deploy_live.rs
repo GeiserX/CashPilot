@@ -64,6 +64,8 @@ struct FakeDockerState {
     version_info: Value,
     /// Recorded `(container_id, t_query_param)` on `/containers/{id}/stop`.
     stop_timeouts: Vec<(String, Option<String>)>,
+    /// Removed containers by id, and whether their anonymous volumes went with them.
+    removed: Vec<(String, bool)>,
     next_id: u64,
     /// Runs once, when the next container is removed.
     on_remove: Option<Box<dyn FnOnce() + Send>>,
@@ -271,6 +273,9 @@ async fn spawn_fake_docker(
             .delete(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(name): Path<String>| async move {
                 let mut g = st.lock().unwrap();
                 g.calls.push(("DELETE".into(), format!("/volumes/{name}")));
+                if let Some((code, msg)) = g.take_fault(&format!("remove_volume:{name}")) {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
                 if g.volumes.remove(&name).is_some() {
                     StatusCode::NO_CONTENT.into_response()
                 } else {
@@ -464,6 +469,11 @@ async fn spawn_fake_docker(
                 {
                     return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                 }
+                if id == "cashpilot-ui"
+                    && let Some((code, msg)) = g.take_fault("inspect_dashboard")
+                {
+                    return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
+                }
                 if id.ends_with("-replaced")
                     && let Some((code, msg)) = g.take_fault("inspect_aside")
                 {
@@ -632,7 +642,7 @@ async fn spawn_fake_docker(
         )
         .route(
             "/containers/{id}",
-            delete(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>| async move {
+            delete(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>| async move {
                 let mut g = st.lock().unwrap();
                 g.calls.push(("DELETE".into(), format!("/containers/{id}")));
                 if let Some(real) = g.find_id(&id) {
@@ -651,6 +661,7 @@ async fn spawn_fake_docker(
                     if let Some(hook) = g.on_remove.take() {
                         hook();
                     }
+                    g.removed.push((real, q.get("v").is_some_and(|v| v == "1")));
                     return StatusCode::NO_CONTENT.into_response();
                 }
                 (StatusCode::NOT_FOUND, Json(json!({"message": "No such container"}))).into_response()
@@ -5270,7 +5281,13 @@ async fn failed_recovered_asides_write_and_removal_blocks_mount_reuse() {
     handle.abort();
 }
 
+#[path = "worker_deploy_live/custom_containers.rs"]
+mod custom_containers;
+#[path = "worker_deploy_live/host_rights.rs"]
+mod host_rights;
 #[path = "worker_deploy_live/image_update_trial.rs"]
 mod image_update_trial;
 #[path = "worker_deploy_live/init_image_refused.rs"]
 mod init_image_refused;
+#[path = "worker_deploy_live/volumes.rs"]
+mod volumes;

@@ -785,6 +785,10 @@ pub fn routes(store: Arc<ServerStore>) -> Router {
 }
 
 #[cfg(test)]
+mod file_tests;
+#[cfg(test)]
+mod save_tests;
+#[cfg(test)]
 mod tests {
     use super::routes;
     use axum::{

@@ -820,6 +820,9 @@ async fn api_compose_all(
 }
 
 #[cfg(test)]
+mod export_tests;
+
+#[cfg(test)]
 mod gpu_render_node_tests {
     use super::*;
     #[test]

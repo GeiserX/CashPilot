@@ -78,6 +78,7 @@ struct FakeDocker {
     /// Names Docker cannot look up, although their containers answer by id.
     fail_lookup_names: HashSet<String>,
     fail_delete_ids: HashSet<String>,
+    fail_rename_ids: HashSet<String>,
     fail_exec_ids: HashSet<String>,
     kill_on_trip_exec_ids: HashSet<String>,
     unanswered_start_ids: HashSet<String>,
@@ -582,6 +583,13 @@ async fn spawn_fake_docker(
                         )
                             .into_response();
                     };
+                    if g.fail_rename_ids.contains(&cid) {
+                        return (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            axum::Json(json!({"message": "rename refused"})),
+                        )
+                            .into_response();
+                    }
                     let new_name = q.get("name").cloned().unwrap_or_default();
                     if g.by_name.get(&new_name).is_some_and(|other| other != &cid) {
                         return (
@@ -10001,3 +10009,6 @@ async fn a_replacement_skipped_for_another_container_carries_its_key() {
         json!(cashpilot_worker::i18n::t(key, json!({})))
     );
 }
+
+#[path = "worker_proxied_invariants/shared_tunnel.rs"]
+mod shared_tunnel;

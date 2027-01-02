@@ -1012,11 +1012,8 @@ mod tests {
             chains: Default::default(),
             uploads: Arc::new(crate::restore_uploads::RestoreUploads::new(None, None)),
         });
-        // With no login answer nobody listens there. The port stays taken until the test ends.
-        let socket = tokio::net::TcpSocket::new_v4().unwrap();
-        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let base = format!("http://{}", socket.local_addr().unwrap());
-        let _closed = if let Some(login) = login {
+        // With no login answer the address refuses: nothing listens on port 1, on any system.
+        let base = if let Some(login) = login {
             let provider = Router::new().fallback(move |method: Method| {
                 let (status, body) = if method == Method::POST {
                     login.clone()
@@ -1025,11 +1022,12 @@ mod tests {
                 };
                 async move { (StatusCode::from_u16(status).unwrap(), Json(body)) }
             });
-            let listener = socket.listen(16).unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
             tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
-            None
+            base
         } else {
-            Some(socket)
+            "http://127.0.0.1:1".to_owned()
         };
         let endpoints = collectors::EndpointOverrides::new().with_base(slug, base);
         let Json(reply) = collect_credentials(api, slug.into(), "en", &endpoints)
@@ -1364,5 +1362,14 @@ mod tests {
             );
         }
         assert!(cache.0.lock().unwrap().len() <= RESOLVE_CACHE_MAX);
+    }
+
+    #[test]
+    fn a_node_no_worker_could_read_says_nothing_against_the_login() {
+        let out = collectors::Output {
+            error: "CashPilotClub couldn't reach worker box-a to read node 0xaa".into(),
+            ..collectors::Output::error(collectors::ErrorKind::Unread)
+        };
+        assert_eq!(classify(&out), "ok");
     }
 }

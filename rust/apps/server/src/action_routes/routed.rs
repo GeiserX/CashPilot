@@ -418,16 +418,43 @@ pub(super) async fn deploy(
     Ok(out)
 }
 
+/// The proxies `slug` is routed through on this box, by its last heartbeat
+/// (`app/main.py:_routes_on`).
+pub(super) fn reported(worker: &WorkerRecord, slug: &str) -> Vec<i64> {
+    let mut found: Vec<i64> = rows(&worker.system_info["proxied"])
+        .iter()
+        .filter(|e| {
+            e["routed"] == true
+                && e.as_object()
+                    .map(crate::placement::container_slug)
+                    .as_deref()
+                    == Some(slug)
+        })
+        .filter_map(|e| e["proxy_id"].as_i64())
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+/// `left`: a service leaves its proxies for the box's own IP. A copy the box took away is added
+/// there at once, so a later error can still name it.
 pub(crate) async fn remove_copy(
     state: &ActionState,
     pid: i64,
     wid: i64,
     slug: &str,
     lang: &str,
-    leaving: bool,
+    left: Option<&mut Vec<i64>>,
 ) -> Result<Value, ApiError> {
+    let leaving = left.is_some();
     let _copy_lock = copy_lock(pid, wid, slug).await;
-    let p = proxy(&state.store, pid, lang)?;
+    let p = match proxy(&state.store, pid, lang) {
+        Ok(p) => Some(p),
+        // A box can still run a copy through a proxy this server has no record of.
+        Err(e) if leaving && e.status == StatusCode::NOT_FOUND => None,
+        Err(e) => return Err(e),
+    };
     let worker = load_worker(&state.store, wid);
     let mark = |pending: bool| {
         state.store.with_connection(|c|c.execute("UPDATE proxied_copies SET removing_since=CASE WHEN ? THEN coalesce(removing_since,datetime('now')) ELSE NULL END WHERE proxy_id=? AND worker_id=? AND slug=?",params![pending,pid,wid,slug])).map_err(internal)
@@ -452,7 +479,10 @@ pub(crate) async fn remove_copy(
         {
             Ok(v) => v,
             Err(e) => {
-                let e = p.mask(e);
+                let e = match &p {
+                    Some(p) => p.mask(e),
+                    None => e,
+                };
                 if e.is_malformed_worker_json() {
                     return Err(e);
                 }
@@ -483,6 +513,9 @@ pub(crate) async fn remove_copy(
     } else {
         json!({"status":"removed","containers":[],"note":tr(lang,"api.worker_no_longer_exists_only",Value::Null)})
     };
+    if let Some(left) = left {
+        left.push(pid);
+    }
     state.store.with_connection_mut(|c|->rusqlite::Result<()>{
         let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?",params![pid,wid,slug])?;
@@ -519,7 +552,7 @@ pub(super) async fn remove_all(
     let mut pending = false;
     let mut removed = Vec::new();
     for pid in pids {
-        let result = remove_copy(state, pid, wid, slug, lang, false).await?;
+        let result = remove_copy(state, pid, wid, slug, lang, None).await?;
         if result["status"] == "removing" {
             pending = true
         } else {

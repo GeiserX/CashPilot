@@ -496,7 +496,7 @@ async fn remove_inner(
     let wid = wid.expect("validated worker_id");
     let state = ActionState::new(api.auth.clone(), None);
     let result =
-        routed::remove_copy(&state, pid, wid, &slug, resolve_locale(&headers), false).await?;
+        routed::remove_copy(&state, pid, wid, &slug, resolve_locale(&headers), None).await?;
     let code = if result["status"] == "removing" {
         StatusCode::ACCEPTED
     } else {

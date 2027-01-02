@@ -28,6 +28,9 @@ use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
+#[path = "worker_restore_live/unconfirmed_volumes.rs"]
+mod unconfirmed_volumes;
+
 const WORKER_KEY: &str = "restore-test-worker-key-0123456789abcdef";
 const PASS: &str = "correct horse battery staple";
 
@@ -50,6 +53,8 @@ struct FakeDockerInner {
     fail_create_volume: bool,
     fail_create_volume_once: HashSet<String>,
     fail_delete_volume_names: HashSet<String>,
+    fail_inspect_volume_names: HashSet<String>,
+    fail_create_helper: bool,
     fail_delete_container_names: HashSet<String>,
     fail_create_container_504: bool,
     create_container_then_504: bool,
@@ -79,12 +84,34 @@ struct FakeDockerInner {
     #[cfg(unix)]
     make_data_dir_readonly_on_get_archive: Option<PathBuf>,
     fence_read_confirmed: bool,
+    /// Requests Docker refuses: the method, a part of the path, the status and the answer.
+    refused: Vec<(Method, &'static str, StatusCode, Value)>,
     next_id: usize,
 }
 
 impl FakeDocker {
     fn calls(&self) -> Vec<String> {
         self.inner.lock().unwrap().calls.clone()
+    }
+}
+
+/// Answers the requests in `refused` before the fake Docker sees them.
+async fn refuse(
+    AxumState(d): AxumState<FakeDocker>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let answer = {
+        let st = d.inner.lock().unwrap();
+        let (method, path) = (request.method(), request.uri().path());
+        st.refused
+            .iter()
+            .find(|(m, part, _, _)| m == method && path.contains(part))
+            .map(|(_, _, status, body)| JsonResp(*status, body.clone()))
+    };
+    match answer {
+        Some(answer) => answer.into_response(),
+        None => next.run(request).await,
     }
 }
 
@@ -308,6 +335,12 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                     let mut st = d.inner.lock().unwrap();
                     let name = q.get("name").cloned().unwrap_or_else(|| "anon".into());
                     st.calls.push(format!("POST /containers/create?name={name}"));
+                    if name.ends_with(".restore") && st.fail_create_helper {
+                        return JsonResp(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            json!({"message": "helper create failed"}),
+                        );
+                    }
                     if !name.ends_with(".restore") {
                         if let Some(ref p) = st.check_failed_mark_on_container_create {
                             st.failed_mark_existed_before_container_create =
@@ -488,6 +521,7 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
             post(
                 |AxumState(d): AxumState<FakeDocker>, AxumPath(id): AxumPath<String>| async move {
                     let mut st = d.inner.lock().unwrap();
+                    st.calls.push(format!("POST /containers/{id}/stop"));
                     if let Some(c) = st.containers.get_mut(&id) {
                         c["State"] = json!({"Status": "exited", "Running": false});
                         JsonResp(StatusCode::NO_CONTENT, Value::Null)
@@ -715,6 +749,12 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
             get(
                 |AxumState(d): AxumState<FakeDocker>, AxumPath(name): AxumPath<String>| async move {
                     let mut st = d.inner.lock().unwrap();
+                    if st.fail_inspect_volume_names.contains(&name) {
+                        return JsonResp(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            json!({"message": format!("cannot read volume {name}")}),
+                        );
+                    }
                     let count = st.volume_get_counts.entry(name.clone()).or_insert(0);
                     *count += 1;
                     let c = *count;
@@ -757,6 +797,10 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                 },
             ),
         )
+        .layer(axum::middleware::from_fn_with_state(
+            docker.clone(),
+            refuse,
+        ))
         .with_state(docker);
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -778,6 +822,14 @@ impl IntoResponse for JsonResp {
 }
 
 async fn make_worker(docker_host: &str, data_dir: &std::path::Path) -> (Arc<WorkerState>, Router) {
+    make_worker_with(docker_host, data_dir, |_| {}).await
+}
+
+async fn make_worker_with(
+    docker_host: &str,
+    data_dir: &std::path::Path,
+    change: impl FnOnce(&mut WorkerState),
+) -> (Arc<WorkerState>, Router) {
     let auth = WorkerAuthConfig {
         worker_key: Some(Secret::new(WORKER_KEY)),
         fleet_key: None,
@@ -791,6 +843,7 @@ async fn make_worker(docker_host: &str, data_dir: &std::path::Path) -> (Arc<Work
     state.data_dir = data_dir.to_path_buf();
     state.client_id = "worker-test-id".into();
     state.isolation_env = "off".into();
+    change(&mut state);
     let state = Arc::new(state);
     let app = build_worker_router_with_state(state.clone());
     (state, app)
@@ -4205,3 +4258,6 @@ async fn restore_checks_live_worker_key_issued_after_startup() {
     assert_eq!(good_st, StatusCode::OK, "{good_json}");
     assert_eq!(good_json["status"], "restored", "{good_json}");
 }
+
+#[path = "worker_restore_live/refusals.rs"]
+mod refusals;

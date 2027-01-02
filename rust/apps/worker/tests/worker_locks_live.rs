@@ -678,3 +678,61 @@ async fn proxied_start_answers_before_the_dashboard_gives_up() {
     .expect_err("a busy service must refuse the start");
     assert!(err.message().contains("not restarted"), "{err:?}");
 }
+
+/// While a redeploy waits out a slow start, the old node sits aside and the new one is starting.
+/// A Stop that looked the node up before the lock would stop the one the redeploy removes.
+#[tokio::test]
+async fn a_stop_looks_the_node_up_only_once_a_redeploy_lets_go() {
+    for (slug, waits) in [("mysterium", true), ("honeygain", false)] {
+        let node = |id: &str| {
+            let labels = json!({"cashpilot.managed": "true", "cashpilot.service": slug});
+            json!({
+                "Id": id,
+                "Name": format!("/cashpilot-{slug}"),
+                "Names": [format!("/cashpilot-{slug}")],
+                "State": "running",
+                "HostConfig": {"NetworkMode": "bridge"},
+                "Config": {"Labels": labels},
+                "Labels": labels,
+            })
+        };
+        let name = format!("cashpilot-{slug}");
+        let mut fake = FakeDockerState::default();
+        fake.containers.insert(name.clone(), node("old-node"));
+        let fake = Arc::new(Mutex::new(fake));
+        let docker = spawn_fake_docker(fake.clone()).await;
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ws = WorkerState::new(default_auth(), docker);
+        ws.data_dir = tmp.path().to_path_buf();
+        let state = Arc::new(ws);
+
+        let redeploy = state.gated_lock.lock().await;
+        let stop = tokio::spawn(lifecycle::stop(
+            state.clone(),
+            slug.to_owned(),
+            HashMap::new(),
+        ));
+        if waits {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let asked = fake.lock().unwrap().requests.clone();
+            assert!(asked.is_empty(), "looked up during the redeploy: {asked:?}");
+            fake.lock()
+                .unwrap()
+                .containers
+                .insert(name, node("new-node"));
+            drop(redeploy);
+        }
+        // A service without the fence takes no such lock.
+        let answer = tokio::time::timeout(Duration::from_secs(5), stop).await;
+        let answer = answer.expect("the stop did not finish").unwrap();
+        assert_eq!(answer.status(), StatusCode::OK, "{slug}");
+        let asked = fake.lock().unwrap().requests.clone();
+        let stopped = if waits { "new-node" } else { "old-node" };
+        assert!(
+            asked
+                .iter()
+                .any(|r| r.starts_with(&format!("POST /containers/{stopped}/stop"))),
+            "{slug}: {asked:?}"
+        );
+    }
+}

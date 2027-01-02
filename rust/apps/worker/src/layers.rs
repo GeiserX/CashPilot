@@ -224,6 +224,22 @@ pub fn kvm(sysfs: &Path, docker_host: &str) -> Option<bool> {
 mod tests {
     use super::*;
 
+    /// Only a clean read on Docker's own machine may say that a host has no KVM.
+    #[test]
+    fn kvm_is_unknown_unless_this_machine_can_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let linux = |answer| cfg!(target_os = "linux").then_some(answer);
+        let local = "unix:///run/cashpilot-docker/docker.sock";
+        assert_eq!(kvm(dir.path(), local), None, "no sysfs");
+        std::fs::create_dir_all(dir.path().join("class/misc")).unwrap();
+        assert_eq!(kvm(dir.path(), local), linux(false));
+        std::fs::create_dir(dir.path().join("class/misc/kvm")).unwrap();
+        assert_eq!(kvm(dir.path(), local), linux(true));
+        for remote in ["tcp://10.0.0.5:2375", "ssh://admin@nas"] {
+            assert_eq!(kvm(dir.path(), remote), None, "{remote}");
+        }
+    }
+
     #[test]
     fn runtime_facts_parses_gvisor_flags_and_sorts() {
         let runtimes = json!({
