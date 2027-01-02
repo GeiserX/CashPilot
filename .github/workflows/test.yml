@@ -270,21 +270,21 @@ jobs:
           done
 
   pytest:
-    name: pytest (shard ${{ matrix.shard }} of 2)
+    name: pytest (shard ${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
-    # One of two shards takes about 25 minutes. A hung test still ends its
-    # shard long before GitHub's six-hour default.
-    timeout-minutes: 45
+    # One shard takes about a quarter of the 17 minutes. A hung test still
+    # ends its shard long before GitHub's six-hour default.
+    timeout-minutes: 30
     strategy:
       # Every shard runs to the end, so one red run lists every failure.
       fail-fast: false
       matrix:
-        # Change the count here and in the two "of 2" / "/2" below together;
+        # Change the count here and in the two "of 4" / "/4" below together;
         # parse_shard in tests/shards.py and .github/scripts/test-shards-check.py
         # fail when they disagree.
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     env:
-      CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/2
+      CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/4
       CASHPILOT_TEST_SHARD_REPORT: shard-report-${{ matrix.shard }}.json
       # tests/test_proxy_tunnel_real_docker.py runs only with this set. The
       # runner has a Docker daemon, and nothing else ran these tests.
