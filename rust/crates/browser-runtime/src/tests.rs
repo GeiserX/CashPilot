@@ -189,6 +189,7 @@ fn drift_finds_every_changed_or_missing_setting() {
             "Memory",
             "MemorySwap",
             "PidsLimit",
+            "LogConfig",
         ];
         assert_eq!(found[0].breaks_fence, !waits.contains(&field), "{path}");
     }
