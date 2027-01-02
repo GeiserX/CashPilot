@@ -8,15 +8,21 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use bytes::Bytes;
-use http::header::{CONTENT_TYPE, HOST};
-use http::{HeaderValue, Method, Request, Uri};
+use http::header::{CONNECTION, CONTENT_TYPE, HOST, UPGRADE};
+use http::{HeaderValue, Method, Request, Response, StatusCode, Uri};
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use url::Url;
+
+use cashpilot_desktop_instances::InstanceId;
+use cashpilot_socket_policy::BROWSER_VIEWER_COMMAND;
+
+use crate::viewer::ExecStream;
 
 pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
 /// Default Docker Engine HTTP request timeout (60 s), matching docker-py's `DEFAULT_TIMEOUT_SECONDS`.
@@ -178,6 +184,40 @@ impl fmt::Display for DockerError {
 
 impl std::error::Error for DockerError {}
 
+/// Keeps the browser's system call filter, its label and its viewer command away from every
+/// other container. The socket proxy allows them and cannot tell which image they are for.
+fn refuse_browser_rights(path: &str, body: &Value) -> Result<(), DockerError> {
+    let refused = |why: String| Err(DockerError::Protocol(why));
+    let field = |name: &str| {
+        cashpilot_browser_runtime::docker_field(body, name)
+            .map_err(|err| DockerError::Protocol(err.to_string()))
+    };
+    let path = path.split('?').next().unwrap_or(path);
+    if path.ends_with("/containers/create") {
+        if let Err(err) = cashpilot_browser_runtime::refuse_browser_profile(body) {
+            return refused(err.to_string());
+        }
+        let label = cashpilot_browser_runtime::LABEL_BROWSER;
+        if field("Labels")?.is_some_and(|labels| labels.get(label).is_some()) {
+            return refused(format!("only a browser gets the label {label}"));
+        }
+    }
+    if path.ends_with("/exec") {
+        let viewer = BROWSER_VIEWER_COMMAND[0]
+            .rsplit('/')
+            .next()
+            .unwrap_or_default();
+        let words = match field("Cmd")? {
+            Some(Value::Array(words)) => words.iter().filter_map(Value::as_str).collect(),
+            other => Vec::from_iter(other.and_then(Value::as_str)),
+        };
+        if words.iter().any(|word| word.contains(viewer)) {
+            return refused("only a browser's viewer runs the viewer command".into());
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct DockerResponse {
     pub status: u16,
@@ -283,6 +323,12 @@ impl DockerClient {
         path_and_query: &str,
         json_body: Option<&Value>,
     ) -> Result<DockerResponse, DockerError> {
+        // Every JSON request passes here. Only `create_browser` and `browser_viewer` go round it.
+        if method == Method::POST
+            && let Some(body) = json_body
+        {
+            refuse_browser_rights(path_and_query, body)?;
+        }
         let (payload, content_type) = if let Some(val) = json_body {
             (
                 Bytes::from(serde_json::to_vec(val).unwrap_or_default()),
@@ -318,57 +364,129 @@ impl DockerClient {
             .body(Full::new(payload))
             .map_err(|e| DockerError::Protocol(e.to_string()))?;
 
-        let (status, body) = match &self.endpoint {
+        let res = self.send(req).await?;
+        let status = res.status().as_u16();
+        let body = Self::read_limited_body(res.into_body(), self.max_response_bytes).await?;
+        Ok(DockerResponse { status, body })
+    }
+
+    /// Send one request on its own connection and return the answer with its body unread. The
+    /// connection stays usable after an answer that upgrades it.
+    async fn send(
+        &self,
+        req: Request<Full<Bytes>>,
+    ) -> Result<Response<hyper::body::Incoming>, DockerError> {
+        match &self.endpoint {
             #[cfg(unix)]
             DockerEndpoint::Unix(path) => {
                 let stream = tokio::net::UnixStream::connect(path)
                     .await
                     .map_err(|e| DockerError::Connect(e.to_string()))?;
-                let io = TokioIo::new(stream);
-                let (mut sender, conn) = http1::handshake(io)
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
-                tokio::spawn(async move {
-                    let _ = conn.await;
-                });
-                let res = sender
-                    .send_request(req)
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
-                let status = res.status().as_u16();
-                let bytes =
-                    Self::read_limited_body(res.into_body(), self.max_response_bytes).await?;
-                (status, bytes)
+                Self::send_on(stream, req).await
             }
             #[cfg(not(unix))]
-            DockerEndpoint::Unix(_) => {
-                return Err(DockerError::InvalidEndpoint(
-                    "unix sockets are not supported on this platform".into(),
-                ));
-            }
+            DockerEndpoint::Unix(_) => Err(DockerError::InvalidEndpoint(
+                "unix sockets are not supported on this platform".into(),
+            )),
             DockerEndpoint::Tcp { host, port } => {
                 let stream = TcpStream::connect(format!("{host}:{port}"))
                     .await
                     .map_err(|e| DockerError::Connect(e.to_string()))?;
-                let io = TokioIo::new(stream);
-                let (mut sender, conn) = http1::handshake(io)
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
-                tokio::spawn(async move {
-                    let _ = conn.await;
-                });
-                let res = sender
-                    .send_request(req)
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
-                let status = res.status().as_u16();
-                let bytes =
-                    Self::read_limited_body(res.into_body(), self.max_response_bytes).await?;
-                (status, bytes)
+                Self::send_on(stream, req).await
             }
-        };
+        }
+    }
 
-        Ok(DockerResponse { status, body })
+    async fn send_on<S>(
+        stream: S,
+        req: Request<Full<Bytes>>,
+    ) -> Result<Response<hyper::body::Incoming>, DockerError>
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        let (mut sender, conn) = http1::handshake(TokioIo::new(stream))
+            .await
+            .map_err(|e| DockerError::Protocol(e.to_string()))?;
+        tokio::spawn(async move {
+            let _ = conn.with_upgrades().await;
+        });
+        sender
+            .send_request(req)
+            .await
+            .map_err(|e| DockerError::Protocol(e.to_string()))
+    }
+
+    /// Connect to the display of a running browser. The only exec that may run the viewer
+    /// command, so it takes the browser's id and looks at the container itself.
+    pub async fn browser_viewer(&self, id: &InstanceId) -> Result<ExecStream, DockerError> {
+        let name = cashpilot_browser_runtime::container_name(id);
+        let container = self.inspect_container(&name).await?;
+        let config = &container["Config"];
+        let labels = &config["Labels"];
+        let ours = labels["cashpilot.deployed-by"] == "worker"
+            && labels[cashpilot_browser_runtime::LABEL_BROWSER] == id.as_str()
+            && config["User"] == cashpilot_browser_runtime::USER;
+        let (true, Some(container_id)) = (ours, container["Id"].as_str()) else {
+            return Err(DockerError::Protocol(format!(
+                "{name} is not a browser of this worker"
+            )));
+        };
+        self.exec_stream(container_id, BROWSER_VIEWER_COMMAND).await
+    }
+
+    /// Start `cmd` as the browser's user with both its input and its output attached.
+    pub(crate) async fn exec_stream(
+        &self,
+        id_or_name: &str,
+        cmd: &[&str],
+    ) -> Result<ExecStream, DockerError> {
+        let body = serde_json::json!({
+            "AttachStdin": true,
+            "AttachStdout": true,
+            "Tty": false,
+            "User": cashpilot_browser_runtime::USER,
+            "Cmd": cmd,
+        })
+        .to_string();
+        let path = format!("/containers/{}/exec", encode_path_segment(id_or_name));
+        let create = self.send_raw_once(Method::POST, &path, body.into(), Some("application/json"));
+        let answer = timeout(self.timeout, create)
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        let exec_id = Self::created_exec(answer, id_or_name)?;
+        let body = serde_json::json!({"Detach": false, "Tty": false}).to_string();
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/exec/{}/start", encode_path_segment(&exec_id)))
+            .header(HOST, HeaderValue::from_static("docker"))
+            .header(CONTENT_TYPE, "application/json")
+            .header(CONNECTION, "Upgrade")
+            .header(UPGRADE, "tcp")
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|e| DockerError::Protocol(e.to_string()))?;
+        let start = async {
+            let res = self.send(req).await?;
+            let status = res.status();
+            if status != StatusCode::SWITCHING_PROTOCOLS {
+                let body =
+                    Self::read_limited_body(res.into_body(), self.max_response_bytes).await?;
+                let resp = DockerResponse {
+                    status: status.as_u16(),
+                    body,
+                };
+                Self::check_status(resp, id_or_name)?;
+                return Err(DockerError::Protocol(
+                    "Docker did not open a two-way stream for the exec".into(),
+                ));
+            }
+            hyper::upgrade::on(res)
+                .await
+                .map_err(|e| DockerError::Protocol(e.to_string()))
+        };
+        let stream = timeout(self.timeout, start)
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        Ok(ExecStream::new(stream))
     }
 
     fn extract_error_message(resp: &DockerResponse) -> String {
@@ -561,6 +679,28 @@ impl DockerClient {
             format!("/containers/create?{encoded}")
         };
         let raw_resp = self.request(Method::POST, &path, Some(body)).await?;
+        Self::created(raw_resp, name)
+    }
+
+    /// Create a browser's container. The only create that may carry the browser's system call
+    /// filter, so it takes the browser's description and not a body.
+    pub async fn create_browser(
+        &self,
+        spec: &cashpilot_browser_runtime::BrowserSpec,
+    ) -> Result<String, DockerError> {
+        let invalid = |err: &dyn std::fmt::Display| DockerError::Protocol(err.to_string());
+        let body = cashpilot_browser_runtime::create_body(spec).map_err(|err| invalid(&err))?;
+        let body = serde_json::to_vec(&body).map_err(|err| invalid(&err))?;
+        let name = cashpilot_browser_runtime::container_name(&spec.id);
+        let path = format!("/containers/create?name={}", encode_path_segment(&name));
+        let create = self.send_raw_once(Method::POST, &path, body.into(), Some("application/json"));
+        let answer = timeout(self.timeout, create)
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        Self::created(answer, &name)
+    }
+
+    fn created(raw_resp: DockerResponse, name: &str) -> Result<String, DockerError> {
         if raw_resp.status == 404 {
             // Preserve Docker/proxy error text on create 404 so callers can distinguish
             // a missing image ("No such image" / sockguard "could not resolve image") from other 404s.
@@ -1037,45 +1177,7 @@ impl DockerClient {
             .header(HOST, HeaderValue::from_static("docker"))
             .body(Full::new(Bytes::new()))
             .map_err(|e| DockerError::Protocol(e.to_string()))?;
-        let res = match &self.endpoint {
-            #[cfg(unix)]
-            DockerEndpoint::Unix(path) => {
-                let stream = tokio::net::UnixStream::connect(path)
-                    .await
-                    .map_err(|e| DockerError::Connect(e.to_string()))?;
-                let (mut sender, conn) = http1::handshake(TokioIo::new(stream))
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
-                tokio::spawn(async move {
-                    let _ = conn.await;
-                });
-                sender
-                    .send_request(req)
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?
-            }
-            #[cfg(not(unix))]
-            DockerEndpoint::Unix(_) => {
-                return Err(DockerError::InvalidEndpoint(
-                    "unix sockets are not supported on this platform".into(),
-                ));
-            }
-            DockerEndpoint::Tcp { host, port } => {
-                let stream = TcpStream::connect(format!("{host}:{port}"))
-                    .await
-                    .map_err(|e| DockerError::Connect(e.to_string()))?;
-                let (mut sender, conn) = http1::handshake(TokioIo::new(stream))
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?;
-                tokio::spawn(async move {
-                    let _ = conn.await;
-                });
-                sender
-                    .send_request(req)
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?
-            }
-        };
+        let res = self.send(req).await?;
         Ok((res.status().as_u16(), res.into_body()))
     }
 
@@ -1309,18 +1411,18 @@ impl DockerClient {
         id_or_name: &str,
         cmd: &[String],
     ) -> Result<String, DockerError> {
-        let seg = encode_path_segment(id_or_name);
-        let path = format!("/containers/{seg}/exec");
         let body = serde_json::json!({
             "AttachStdout": true,
             "AttachStderr": true,
             "Cmd": cmd,
         });
-        let resp = Self::check_status(
-            self.request(Method::POST, &path, Some(&body)).await?,
-            id_or_name,
-        )?;
-        let value = resp.json()?;
+        let path = format!("/containers/{}/exec", encode_path_segment(id_or_name));
+        let answer = self.request(Method::POST, &path, Some(&body)).await?;
+        Self::created_exec(answer, id_or_name)
+    }
+
+    fn created_exec(answer: DockerResponse, id_or_name: &str) -> Result<String, DockerError> {
+        let value = Self::check_status(answer, id_or_name)?.json()?;
         let id = value
             .get("Id")
             .and_then(Value::as_str)

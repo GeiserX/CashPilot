@@ -13443,6 +13443,118 @@
     "text": "WireGuard file",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "Nagbago ang container ng browser matapos itong gawin ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Hindi mabasa ng worker na ito ang container ng browser ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "Hindi listahan ng mga address ang CASHPILOT_CONTAINER_DNS sa worker na ito.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Hindi ito nagawa ng Docker sa worker na ito ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Hindi sumasagot ang Docker sa worker na ito ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Mayroon nang browser na \"{browser}\".",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Nagsara ang browser pagkasimula nito.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Hindi mailagay ng worker na ito ang bakod nito ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Hindi kumpleto ang bakod ng worker na ito, kaya mananatiling nakahinto ang browser hanggang maibalik ito ng worker.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Hindi naka-on ang network isolation sa worker na ito (ang mode nito ay {mode}), at sa likod lang nito tumatakbo ang browser.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Hindi mabasa ng worker na ito ang bakod nito ({error}), kaya mananatiling nakahinto ang browser.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Hindi mabasa ng worker na ito ang listahan nito ng mga browser, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Hindi ma-save ng worker na ito ang listahan nito ng mga browser ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Ang pangalan ay may 1 hanggang {max} character.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "May container na pinangalanang {name}, at hindi ito ginawa ng worker na ito.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Nagsimula ang browser nang walang network address.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Development build ang worker na ito, kaya walang image ng browser para dito.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Sa bersyong ito, hindi puwedeng tumakbo ang browser sa likod ng proxy. Idagdag ang browser nang walang proxy.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Walang tala ang worker na ito tungkol sa browser na ito.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "Hindi browser extension ang {service} sa catalog ng worker na ito.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Walang browser na \"{browser}\" ang worker na ito.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Hindi dapat tumakbo ngayon ang browser, at hindi ito mapahinto ng worker na ito ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "Nakatakda ang CASHPILOT_PROXIED_ONLY sa worker na ito, kaya walang browser na tumatakbo rito. Sa bersyong ito, hindi puwedeng gumamit ng proxy ang browser.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Tinanggihan ito ng Docker socket proxy sa makinang ito, malamang dahil mas luma ito kaysa sa worker na ito. I-pull ang bagong cashpilot-socket-proxy image at gawing muli ang container nito, saka subukang muli. Ang sagot nito: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Hindi ma-download ang {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Hindi alam ng worker na ito kung paano dapat kumonekta sa internet ang browser na ito, kaya mananatiling nakahinto ang browser. Piliin ulit ang koneksyon nito, o i-update ang worker.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Hanggang {max} browser lang ang pinapatakbo ng isang worker.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "May volume na pinangalanang {name}, at hindi ito ginawa ng worker na ito. Palitan muna ang pangalan nito o alisin ito.",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "hindi kumpleto ang bakod sa LAN sa host na ito, kaya mananatiling nakahinto ang node hanggang maibalik ito ng worker",
     "source": "c1feb875836a"
