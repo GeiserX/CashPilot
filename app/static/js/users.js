@@ -62,7 +62,13 @@
       const fresh = await CP.api('/api/users');
       if (turn !== loads) return; // a newer answer is on its way
       users = fresh;
+      // An open reset form moves into the new list: it can hold a typed password,
+      // a reset on its way or the reason one failed.
+      const forms = new Map([...list.querySelectorAll('form')].map((f) => [f.closest('[data-user]').dataset.user, f]));
+      const focused = document.activeElement;
       list.innerHTML = `<ul class="user-list">${users.map(row).join('')}</ul>`;
+      forms.forEach((form, id) => attachReset(id, form));
+      if (focused.closest('.user-reset') && focused.isConnected) focused.focus();
       saving.forEach(setControls);
     } catch (err) {
       if (turn !== loads) return;
@@ -71,7 +77,9 @@
   }
 
   const rowOf = (id) => list.querySelector(`[data-user="${Number(id)}"]`);
-  const focusIn = (id, selector) => { const el = rowOf(id)?.querySelector(selector); if (el) el.focus(); };
+  // Never takes the focus from a form that somebody types in.
+  const moveFocus = (el) => { if (el && !document.activeElement?.closest('#set-users form')) el.focus(); };
+  const focusIn = (id, selector) => moveFocus(rowOf(id)?.querySelector(selector));
 
   // A row is off while its change is on its way. Change role is also off while
   // the list shows the role the user has.
@@ -141,42 +149,52 @@
     if (!deleted) return;
     say(t('app.users.deleted', { name: user.username }));
     // The row and its button are gone: keep the keyboard in this card.
-    document.getElementById('h-users').focus();
+    moveFocus(document.getElementById('h-users'));
   }
 
-  function closeReset(focus = true) {
-    const form = list.querySelector('form');
-    if (!form) return;
-    const toggle = form.closest('[data-user]').querySelector('[data-user-do="reset"]');
+  function attachReset(id, form) {
+    const el = rowOf(id);
+    if (!el) return; // the user is gone
+    el.appendChild(form);
+    el.querySelector('[data-user-do="reset"]').setAttribute('aria-expanded', 'true');
+  }
+
+  function closeReset(form, focus = true) {
+    const toggle = form.closest('[data-user]')?.querySelector('[data-user-do="reset"]');
     form.remove();
+    if (!toggle) return;
     toggle.setAttribute('aria-expanded', 'false');
-    if (focus) toggle.focus();
+    if (focus) moveFocus(toggle);
   }
 
-  function openReset(user, button) {
-    const open = button.getAttribute('aria-expanded') === 'true';
-    closeReset(false);
-    if (open) return;
+  // One form at a time, but one that is being sent or shows an error stays.
+  function openReset(user) {
+    const own = rowOf(user.id).querySelector('form');
+    if (own) { closeReset(own, false); return; }
+    list.querySelectorAll('form').forEach((form) => {
+      const other = Number(form.closest('[data-user]').dataset.user);
+      if (!saving.has(other) && !form.querySelector('[role="alert"]').textContent) closeReset(form, false);
+    });
+    const id = Number(user.id);
     const form = document.createElement('form');
     form.className = 'user-reset';
     form.noValidate = true;
-    form.setAttribute('aria-labelledby', 'user-reset-hint');
-    form.innerHTML = `<p class="form-hint" id="user-reset-hint">${esc(t('app.users.reset_hint', { name: user.username }))}</p>
+    form.setAttribute('aria-labelledby', `user-reset-hint-${id}`);
+    form.innerHTML = `<p class="form-hint" id="user-reset-hint-${id}">${esc(t('app.users.reset_hint', { name: user.username }))}</p>
       <div class="form-row">
-        <div class="form-group"><label class="form-label" for="user-pw">${esc(t('base.pw.new'))}</label>
-          <input class="form-input" type="password" id="user-pw" autocomplete="new-password" aria-describedby="user-pw-hint">
-          <div class="form-hint" id="user-pw-hint">${esc(t('base.pw.hint'))}</div></div>
-        <div class="form-group"><label class="form-label" for="user-pw2">${esc(t('base.pw.confirm'))}</label>
-          <input class="form-input" type="password" id="user-pw2" autocomplete="new-password"></div>
+        <div class="form-group"><label class="form-label" for="user-pw-${id}">${esc(t('base.pw.new'))}</label>
+          <input class="form-input" type="password" id="user-pw-${id}" autocomplete="new-password" aria-describedby="user-pw-hint-${id}">
+          <div class="form-hint" id="user-pw-hint-${id}">${esc(t('base.pw.hint'))}</div></div>
+        <div class="form-group"><label class="form-label" for="user-pw2-${id}">${esc(t('base.pw.confirm'))}</label>
+          <input class="form-input" type="password" id="user-pw2-${id}" autocomplete="new-password"></div>
       </div>
       <p class="text-fail" role="alert"></p>
       <div class="s-foot"><button type="submit" class="btn btn-primary btn-sm">${esc(t('app.users.reset_do'))}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-user-do="cancel">${esc(t('app.cancel'))}</button></div>`;
     form.addEventListener('submit', (ev) => { ev.preventDefault(); resetPassword(user, form); });
-    form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !saving.has(user.id)) closeReset(); });
-    rowOf(user.id).appendChild(form);
-    button.setAttribute('aria-expanded', 'true');
-    form.querySelector('#user-pw').focus();
+    form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !saving.has(user.id)) closeReset(form); });
+    attachReset(id, form);
+    form.querySelector('input').focus();
   }
 
   // The same checks as the server's, said next to the field before anything is sent.
@@ -202,10 +220,11 @@
         done = true;
       } catch (err) {
         if (err.code !== 'step_up_required') line.textContent = err.message;
+        if (!form.isConnected) refused(err); // the list could not be drawn again: say it in the card
       }
     });
     if (!done) return;
-    closeReset();
+    closeReset(form);
     say(t('app.users.reset_done', { name: user.username }));
   }
 
@@ -260,7 +279,7 @@
     if (!button) return;
     const id = Number(button.closest('[data-user]').dataset.user);
     const user = users.find((u) => u.id === id);
-    const act = { role: changeRole, reset: openReset, delete: deleteUser, cancel: () => closeReset() }[button.dataset.userDo];
+    const act = { role: changeRole, reset: openReset, delete: deleteUser, cancel: () => closeReset(button.closest('form')) }[button.dataset.userDo];
     act(user, button);
   });
 

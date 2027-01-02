@@ -35,7 +35,9 @@ use crate::{
 };
 
 pub const READY_TIMEOUT: Duration = Duration::from_secs(45);
-pub const SIDECAR_STOP_SECONDS: u64 = 5;
+/// Longer than the 5 s `tunnel/cp-tunnel` gives `tailscale logout`: a tunnel killed before it
+/// logged out leaves its device in the tailnet. The server counts on the same value.
+pub const SIDECAR_STOP_SECONDS: u64 = 10;
 pub const STAGED_SUFFIX: &str = "-next";
 pub const MOVING_SUFFIX: &str = "-moving";
 pub const RETIRED_SUFFIX: &str = ".old";

@@ -1,7 +1,11 @@
 //! The files generated from the schema must match their committed copies.
 //! `CPTEST_BLESS=1 cargo test -p cashpilot-config --test generated` rewrites them.
 use cashpilot_config::{generate, schema};
-use std::{collections::BTreeSet, fs, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::PathBuf,
+};
 
 fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packaging/config")
@@ -130,6 +134,62 @@ fn the_reference_matches_the_readers() {
         for bad in ["warns and uses no ", "warns and uses not "] {
             assert!(!line.contains(bad), "{line}");
         }
+    }
+}
+
+// An owner who reads that the fence lets these addresses through lists one to allow it, and the
+// fence drops it.
+#[test]
+fn the_fence_exits_are_described_as_dropped() {
+    let doc = schema::lookup("CASHPILOT_FENCE_EXITS").unwrap().doc;
+    assert!(doc.contains("The fence drops"), "{doc}");
+    assert!(!doc.contains("reach"), "{doc}");
+}
+
+/// The name and description of each setting in an Unraid template, by variable.
+fn unraid_texts(xml: &str) -> BTreeMap<String, (String, String)> {
+    let value = |line: &str, attribute: &str| {
+        let (_, rest) = line.split_once(&format!(" {attribute}=\"")).unwrap();
+        rest.split_once('"').unwrap().0.to_owned()
+    };
+    xml.lines()
+        .filter(|line| line.trim_start().starts_with("<Config ") && line.contains(" Target=\""))
+        .map(|line| {
+            let texts = (value(line, "Name"), value(line, "Description"));
+            (value(line, "Target"), texts)
+        })
+        .collect()
+}
+
+/// The settings a published template describes in other words than the schema does.
+fn stale_texts(published: &str, generated: &str) -> Vec<String> {
+    let generated = unraid_texts(generated);
+    unraid_texts(published)
+        .into_iter()
+        .filter(|(name, texts)| generated.get(name).is_some_and(|new| new != texts))
+        .map(|(name, _)| name)
+        .collect()
+}
+
+// Unraid shows `unraid/*.xml`, a copy that a person edits. It must not keep a text that the schema
+// has corrected.
+#[test]
+fn the_published_unraid_templates_carry_the_generated_texts() {
+    let files: BTreeMap<_, _> = generate::files().into_iter().collect();
+    for (published, generated) in [
+        ("cashpilot.xml", "unraid-ui.xml"),
+        ("cashpilot-worker.xml", "unraid-worker.xml"),
+        ("cashpilot-socket-proxy.xml", "unraid-socket-proxy.xml"),
+    ] {
+        let path = folder().join("../../../unraid").join(published);
+        let published = fs::read_to_string(path).unwrap();
+        let generated = &files[generated];
+        assert_eq!(stale_texts(&published, generated), Vec::<String>::new());
+
+        let (name, (_, text)) = unraid_texts(generated).pop_first().unwrap();
+        assert!(published.contains(&text), "{name} is not in the template");
+        let old = published.replace(&text, "An old text.");
+        assert_eq!(stale_texts(&old, generated), [name]);
     }
 }
 

@@ -224,6 +224,8 @@ class TestLoginPage:
         assert "docker exec -it cashpilot-ui python -m app.users" in faq
         assert "docker exec -it cashpilot python -m app.users" in faq
 
-    def test_security_md_states_there_is_no_in_app_recovery(self):
-        sec = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
-        assert "No in-app password recovery; a reset requires access to the server, by design." in sec
+    def test_security_md_says_who_can_reset_a_password(self):
+        sec = " ".join((ROOT / "SECURITY.md").read_text(encoding="utf-8").split())
+        assert "The login page has no password recovery, by design." in sec
+        assert "an owner can reset another account's password under **Settings**, **Users**" in sec
+        assert "When no owner can sign in, a reset requires access to the server" in sec
