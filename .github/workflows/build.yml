@@ -518,6 +518,11 @@ jobs:
     # Manual builds can skip an image. A failed scan still blocks all tags.
     if: ${{ !cancelled() && !failure() && (inputs.build_ui || inputs.build_worker) }}
     runs-on: ubuntu-latest
+    # browser-image.yml's weekly rebuild moves a tag that a release moves too. A manual build
+    # moves none of them, so it stays out of the lock and cannot push a waiting release aside.
+    concurrency:
+      group: ${{ inputs.release_build && 'browser-image-series' || format('verify-tags-{0}', github.run_id) }}
+      cancel-in-progress: false
     env:
       UI_TAGS: ${{ inputs.build_ui && needs.resolve-tags.outputs.ui_tags || '' }}
       WORKER_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.worker_tags || '' }}

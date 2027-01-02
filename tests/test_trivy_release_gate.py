@@ -82,7 +82,27 @@ def test_manual_dispatch_and_auto_release_do_not_share_a_concurrency_group():
     build = workflow("build")
     release = workflow("release")
     assert "concurrency" not in build
-    assert "concurrency" not in build["jobs"]["verify-tags"]
+    # Only a release shares a lock, and only with the one weekly rebuild of the browser image.
+    lock = build["jobs"]["verify-tags"]["concurrency"]
+    assert lock == {
+        "group": "${{ inputs.release_build && 'browser-image-series' || format('verify-tags-{0}', github.run_id) }}",
+        "cancel-in-progress": "false",
+    }
+    browser = workflow("browser-image")
+    assert browser["concurrency"] == {
+        "group": "browser-image-${{ inputs.version != '' && github.run_id || 'rebuild' }}",
+        "cancel-in-progress": "false",
+    }
+    holders = {
+        (path.stem, name)
+        for path in WORKFLOWS.glob("*.yml")
+        for name, job in workflow(path.stem)["jobs"].items()
+        if "browser-image-series" in str(job.get("concurrency"))
+    }
+    assert holders == {("build", "verify-tags"), ("browser-image", "move-series")}
+    move = browser["jobs"]["move-series"]
+    assert move["concurrency"] == {"group": "browser-image-series", "cancel-in-progress": "false"}
+    assert move["if"] == "needs.plan.outputs.series != ''"
     assert "release_build" not in build["on"]["workflow_dispatch"]["inputs"]
     assert release["concurrency"] == {"group": "auto-release-${{ github.ref }}", "cancel-in-progress": "false"}
     assert release["jobs"]["build"]["with"]["release_build"] == "true"
@@ -775,11 +795,14 @@ def test_the_browser_image_is_started_and_scanned_before_any_tag():
     assert browser["live"]["strategy"]["matrix"]["runner"] == ["ubuntu-latest", "ubuntu-24.04-arm"]
     assert "live" in browser["publish"]["needs"]
     names = [step.get("name", "") for step in browser["publish"]["steps"]]
-    order = ["Scan the pushed", "Sign and attest", "Move the series"]
+    order = ["Scan the pushed", "Sign and attest"]
     found = [next(i for i, name in enumerate(names) if name.startswith(start)) for start in order]
     assert found == sorted(found)
     # A release leaves the tags to build.yml.
-    assert browser["publish"]["steps"][found[-1]]["if"] == "needs.plan.outputs.series != ''"
+    move = browser["move-series"]
+    assert "publish" in move["needs"]
+    assert move["if"] == "needs.plan.outputs.series != ''"
+    assert move["steps"][-1]["env"]["DIGEST"] == "${{ needs.publish.outputs.digest }}"
 
 
 def hub(tmp_path, status, body="{}"):

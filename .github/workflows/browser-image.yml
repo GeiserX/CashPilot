@@ -30,6 +30,12 @@ on:
 permissions:
   contents: read
 
+# One rebuild at a time. So at most one release and one rebuild ask for the lock of the series
+# tag, and GitHub never drops a waiting release for a third one. A release's call is on its own.
+concurrency:
+  group: browser-image-${{ inputs.version != '' && github.run_id || 'rebuild' }}
+  cancel-in-progress: false
+
 env:
   REPO: drumsergio/cashpilot-browser-chrome
 
@@ -199,10 +205,29 @@ jobs:
           image: ${{ env.REPO }}
           digest: ${{ steps.scan.outputs.digest }}
           workflow: .github/workflows/browser-image.yml
+
+  # A release moves the same tag in build.yml's verify-tags, which holds this lock too. So no
+  # release can move it between the check and the write below.
+  move-series:
+    needs: [plan, publish]
+    if: needs.plan.outputs.series != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: browser-image-series
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Move the series tag to the rebuilt image
-        if: needs.plan.outputs.series != ''
         env:
-          DIGEST: ${{ steps.scan.outputs.digest }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
           VERSION: ${{ needs.plan.outputs.version }}
           SERIES: ${{ needs.plan.outputs.series }}
         run: |
