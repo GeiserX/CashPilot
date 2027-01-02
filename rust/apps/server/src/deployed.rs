@@ -1701,3 +1701,37 @@ pub(crate) fn rejected_credentials(store: &ServerStore, now: DateTime<Utc>) -> B
     }
     rejected
 }
+
+#[cfg(test)]
+mod custom_outdated_tests {
+    use super::custom_image_outdated;
+
+    #[test]
+    fn custom_image_outdated_matches_3x_matrix() {
+        let dig_a = format!("x/y@sha256:{}", "a".repeat(64));
+        let dig_b = format!("x/y@sha256:{}", "b".repeat(64));
+        for (deployed, wanted) in [
+            ("busybox:1.36", "library/busybox:1.36"),
+            ("busybox:1.36", "docker.io/library/busybox:1.36"),
+            (dig_a.as_str(), dig_a.as_str()),
+            ("busybox:latest", "busybox"),
+        ] {
+            assert!(
+                !custom_image_outdated(deployed, wanted),
+                "expected not outdated: deployed={deployed:?} wanted={wanted:?}"
+            );
+        }
+        for (deployed, wanted) in [
+            (dig_a.as_str(), "x/y:2"),
+            ("x/y:1", dig_b.as_str()),
+            (dig_a.as_str(), dig_b.as_str()),
+            ("x/y:1", "x/y:2"),
+            ("x/y:1", "x/z:1"),
+        ] {
+            assert!(
+                custom_image_outdated(deployed, wanted),
+                "expected outdated: deployed={deployed:?} wanted={wanted:?}"
+            );
+        }
+    }
+}

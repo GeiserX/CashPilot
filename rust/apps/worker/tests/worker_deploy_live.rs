@@ -5299,6 +5299,8 @@ async fn failed_recovered_asides_write_and_removal_blocks_mount_reuse() {
 
 #[path = "worker_deploy_live/custom_containers.rs"]
 mod custom_containers;
+#[path = "worker_deploy_live/custom_services_backstop.rs"]
+mod custom_services_backstop;
 #[path = "worker_deploy_live/host_rights.rs"]
 mod host_rights;
 #[path = "worker_deploy_live/image_update_trial.rs"]
