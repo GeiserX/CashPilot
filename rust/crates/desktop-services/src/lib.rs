@@ -3570,7 +3570,7 @@ requirements:
             .unwrap_err();
         assert_eq!(
             err,
-            "AMD Miner needs an AMD GPU, which a compose file passes in by this computer's render node, and CashPilotClub could not tell which one (the container runtime did not say which computer it runs on). So it has no compose export. Deploy it from the dashboard"
+            "AMD Miner needs an AMD GPU, which a compose file passes in by this computer's render node, and CashPilot Club could not tell which one (the container runtime did not say which computer it runs on). So it has no compose export. Deploy it from the dashboard"
         );
 
         // A conclusive read without the vendor refuses too.

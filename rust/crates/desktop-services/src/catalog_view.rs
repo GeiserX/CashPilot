@@ -432,7 +432,7 @@ impl Shipped {
         }
         for (path, why) in &skipped {
             eprintln!(
-                "CashPilotClub Desktop: catalog entry {}: {why}",
+                "CashPilot Club Desktop: catalog entry {}: {why}",
                 path.display()
             );
         }

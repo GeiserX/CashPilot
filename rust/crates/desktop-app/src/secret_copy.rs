@@ -188,7 +188,7 @@ impl SecretCopier {
     pub fn empty_now(&self) {
         if self.clipboard.empty(None).is_err() {
             eprintln!(
-                "CashPilotClub Desktop: the clipboard could not be emptied at exit, a copied key may still be there"
+                "CashPilot Club Desktop: the clipboard could not be emptied at exit, a copied key may still be there"
             );
         }
     }

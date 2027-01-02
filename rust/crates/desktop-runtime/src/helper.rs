@@ -21,7 +21,7 @@ pub const WINDOWS_TASK_NAME: &str = r"CashPilot\Helper";
 pub const LINUX_UNIT_NAME: &str = "cashpilot-helper.service";
 pub const HELPER_RECORD_FILE: &str = "helper-version";
 pub const HELPER_DESCRIPTION: &str =
-    "CashPilotClub Desktop background helper (native earner supervisor)";
+    "CashPilot Club Desktop background helper (native earner supervisor)";
 
 /// Who has the lock of the helper: its version, program, process and start time.
 pub const HELPER_RUN_RECORD: &str = "helper-run.json";

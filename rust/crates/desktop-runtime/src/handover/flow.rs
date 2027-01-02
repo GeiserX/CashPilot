@@ -223,7 +223,7 @@ fn has_a_lasting_place(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
     Err(Stop::new(
         "registration_failed",
         format!(
-            "CashPilotClub runs from a place that it will not stay in ({}), and background earning could not start it from there later",
+            "CashPilot Club runs from a place that it will not stay in ({}), and background earning could not start it from there later",
             ctx.own_exe
         ),
         texts::move_the_app(),
@@ -650,7 +650,7 @@ fn refuse(
     // What stopped the takeover is what the user must read, not this. This process knows of the
     // refusal all the same.
     if let Err(err) = saved {
-        eprintln!("CashPilotClub Desktop: {err}");
+        eprintln!("CashPilot Club Desktop: {err}");
     }
     outcome
 }

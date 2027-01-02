@@ -160,7 +160,7 @@ async fn mc_oversized_deploy_reply_is_outcome_unknown() {
     assert!(err.unknown);
     assert_eq!(
         err.message,
-        "The worker deploy outcome is unknown. CashPilotClub did not get a complete success reply. Check the worker before trying again."
+        "The worker deploy outcome is unknown. CashPilot Club did not get a complete success reply. Check the worker before trying again."
     );
 }
 

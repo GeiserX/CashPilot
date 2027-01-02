@@ -524,7 +524,7 @@ mod pairing {
             .await
             .expect_err("B must not replace A's credential");
         assert!(
-            err.contains("another CashPilotClub Desktop data folder"),
+            err.contains("another CashPilot Club Desktop data folder"),
             "{err}"
         );
         let (_, still_a) = read_pairing(dir_a.path(), &backend).unwrap().unwrap();

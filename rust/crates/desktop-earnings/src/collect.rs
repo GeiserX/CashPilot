@@ -27,7 +27,7 @@ pub const DEFAULT_RETENTION_DAYS: i32 = 400;
 /// Go `config.ModeFollower`.
 pub const MODE_FOLLOWER: &str = "follower";
 /// Go `errJoinedNoCollect` (`mode.go:30`), English in Go too.
-pub const ERR_JOINED_NO_COLLECT: &str = "this computer is joined to your CashPilotClub, which reads the earnings; this computer does not log in to the provider accounts while joined";
+pub const ERR_JOINED_NO_COLLECT: &str = "this computer is joined to your CashPilot Club, which reads the earnings; this computer does not log in to the provider accounts while joined";
 /// Go `collectors.ErrBalanceAccountChanged` (`collectors.go:100`).
 pub const ERR_BALANCE_ACCOUNT_CHANGED: &str =
     "The saved account settings changed during the balance check. Check the balance again.";

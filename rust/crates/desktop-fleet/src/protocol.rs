@@ -256,7 +256,7 @@ impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Status { code, .. } => write!(f, "server returned HTTP {code}"),
-            Self::NotCashPilot => f.write_str("response is not from a CashPilotClub server"),
+            Self::NotCashPilot => f.write_str("response is not from a CashPilot Club server"),
             Self::Dns(m) => write!(f, "DNS lookup failed: {m}"),
             Self::Certificate(m) => write!(f, "TLS certificate error: {m}"),
             Self::Redirect(m) => write!(f, "refusing a redirect: {m}"),
@@ -611,7 +611,7 @@ pub fn parse_join(block: &str, field_url: &str, field_key: &str) -> Result<JoinT
     }
     if url.is_empty() {
         return Err(
-            "Enter the CashPilotClub server address (CASHPILOT_UI_URL, for example http://192.168.1.10:8080)."
+            "Enter the CashPilot Club server address (CASHPILOT_UI_URL, for example http://192.168.1.10:8080)."
                 .to_owned(),
         );
     }
@@ -767,7 +767,7 @@ pub fn explain_error(err: &TransportError, host: &str, name: &str) -> FailureExp
         } => explain_status(*code, body, *is_json, name),
         TransportError::NotCashPilot => FailureExplanation {
             code: "not-cashpilot".to_owned(),
-            message: "That address did not answer like a CashPilotClub server.".to_owned(),
+            message: "That address did not answer like a CashPilot Club server.".to_owned(),
         },
         TransportError::Dns(_) => FailureExplanation {
             code: "dns".to_owned(),
@@ -808,7 +808,7 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
     if lower.contains("cashpilot desktop") || lower.contains("cashpilotclub desktop") {
         return FailureExplanation {
             code: "desktop".to_owned(),
-            message: "That address is another CashPilotClub Desktop, not a CashPilotClub server."
+            message: "That address is another CashPilot Club Desktop, not a CashPilot Club server."
                 .to_owned(),
         };
     }
@@ -842,7 +842,7 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
     if matches!(code, 404 | 405 | 422) && is_json {
         return FailureExplanation {
             code: "too-old".to_owned(),
-            message: "That CashPilotClub server version is too old for this Desktop.".to_owned(),
+            message: "That CashPilot Club server version is too old for this Desktop.".to_owned(),
         };
     }
     if code >= 500 {
@@ -853,7 +853,7 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
     }
     FailureExplanation {
         code: "not-cashpilot".to_owned(),
-        message: "That address did not answer like a CashPilotClub server.".to_owned(),
+        message: "That address did not answer like a CashPilot Club server.".to_owned(),
     }
 }
 

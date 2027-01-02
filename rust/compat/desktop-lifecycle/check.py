@@ -160,7 +160,7 @@ def main():
         expected = run(go, root / "go-failure", None, b"", GO_FAILURE)
         equal("Go startup failure status", expected, 1)
         actual = run(
-            rust, root / "rust-failure", None, b"", b"", b"CashPilotClub Desktop: could not start desktop core\n"
+            rust, root / "rust-failure", None, b"", b"", b"CashPilot Club Desktop: could not start desktop core\n"
         )
         equal("Rust startup failure status", actual, expected)
         print("Startup failure matched exit status and cleanup")

@@ -783,7 +783,7 @@ impl DockerHealthAdapter {
         let got = Self::inspect(session, name, cancel).await?;
         if !copy.is(&got) {
             return Err(format!(
-                "container {name} is not the CashPilotClub Desktop container it should be"
+                "container {name} is not the CashPilot Club Desktop container it should be"
             ));
         }
         Ok(got)

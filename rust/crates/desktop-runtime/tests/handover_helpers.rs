@@ -848,7 +848,7 @@ fn windows_and_other_programs_are_judged_by_their_folder_first() {
     let other = tempfile::tempdir().unwrap();
     for (role, part) in [
         (ObservedProcessRole::Window, "window"),
-        (ObservedProcessRole::Other, "another CashPilotClub program"),
+        (ObservedProcessRole::Other, "another CashPilot Club program"),
         (ObservedProcessRole::Unknown, "arguments"),
     ] {
         let mut id = daemon(other.path());

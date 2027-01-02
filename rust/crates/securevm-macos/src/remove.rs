@@ -53,7 +53,7 @@ impl<H: MacHost> Daemon<H> {
                 push(
                     &mut rep.left,
                     format!(
-                        "CashPilotClub could not take the install lock, so it removed nothing: {e}"
+                        "CashPilot Club could not take the install lock, so it removed nothing: {e}"
                     ),
                 );
                 return rep;
@@ -87,7 +87,7 @@ impl<H: MacHost> Daemon<H> {
             push(
                 &mut rep.left,
                 format!(
-                    "the guard {} did not stop, so CashPilotClub removed nothing else: {e}",
+                    "the guard {} did not stop, so CashPilot Club removed nothing else: {e}",
                     self.n.label
                 ),
             );
@@ -127,7 +127,7 @@ impl<H: MacHost> Daemon<H> {
             push(
                 &mut rep.left,
                 format!(
-                    "{} did not stop, so CashPilotClub kept its fence: {e}",
+                    "{} did not stop, so CashPilot Club kept its fence: {e}",
                     self.n.vm
                 ),
             );
@@ -150,7 +150,7 @@ impl<H: MacHost> Daemon<H> {
                 push(
                     &mut rep.left,
                     format!(
-                        "{} could not be read, so CashPilotClub kept it: open {}: {}",
+                        "{} could not be read, so CashPilot Club kept it: open {}: {}",
                         tok_path.display(),
                         tok_path.display(),
                         errno(&e)
@@ -163,7 +163,7 @@ impl<H: MacHost> Daemon<H> {
                 if !t.is_empty() {
                     match self.run(ctx, "/sbin/pfctl", &["-X", t]) {
                         Ok(_) => {
-                            push(&mut rep.removed, "CashPilotClub's pf reference");
+                            push(&mut rep.removed, "CashPilot Club's pf reference");
                             if std::fs::remove_file(&tok_path).is_err() {
                                 keep_state = true;
                             }
@@ -173,7 +173,7 @@ impl<H: MacHost> Daemon<H> {
                             push(
                                 &mut rep.left,
                                 format!(
-                                    "CashPilotClub's pf reference could not be released: {}",
+                                    "CashPilot Club's pf reference could not be released: {}",
                                     e.message
                                 ),
                             );
@@ -196,7 +196,7 @@ impl<H: MacHost> Daemon<H> {
                 push(
                     &mut rep.left,
                     format!(
-                        "{} could not be handed to another Secure VM, so CashPilotClub kept it: {e}",
+                        "{} could not be handed to another Secure VM, so CashPilot Club kept it: {e}",
                         orig_path.display()
                     ),
                 );
@@ -209,7 +209,7 @@ impl<H: MacHost> Daemon<H> {
                     push(
                         &mut rep.left,
                         format!(
-                            "{} could not be read, so CashPilotClub kept it: open {}: {}",
+                            "{} could not be read, so CashPilot Club kept it: open {}: {}",
                             orig_path.display(),
                             orig_path.display(),
                             errno(&e)
@@ -254,7 +254,7 @@ impl<H: MacHost> Daemon<H> {
                         push(
                             &mut rep.kept,
                             format!(
-                                "{sp}: it was there before CashPilotClub's Secure VM, so it stays. It sets the DHCP lease time of macOS's virtual networks. To remove it: sudo rm '{sp}'"
+                                "{sp}: it was there before CashPilot Club's Secure VM, so it stays. It sets the DHCP lease time of macOS's virtual networks. To remove it: sudo rm '{sp}'"
                             ),
                         );
                     }

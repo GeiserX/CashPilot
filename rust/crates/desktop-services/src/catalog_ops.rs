@@ -463,7 +463,7 @@ pub fn custom_as_service(slug: &str, def: &CustomDefinition, reveal: bool) -> Se
         category: "custom".to_owned(),
         status: "custom".to_owned(),
         description: format!(
-            "Added by you from {}. CashPilotClub has not reviewed this image.",
+            "Added by you from {}. CashPilot Club has not reviewed this image.",
             def.image
         ),
         short_description: format!("Your image: {}", def.image),

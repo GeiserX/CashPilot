@@ -460,14 +460,14 @@ fn guard_check(
     if !state.backend.worker_api_wanted() {
         return Err(detail_resp(
             StatusCode::SERVICE_UNAVAILABLE,
-            json!("This computer does not take commands from a CashPilotClub right now"),
+            json!("This computer does not take commands from a CashPilot Club right now"),
         ));
     }
     let key = state.backend.current_worker_key();
     if key.trim().is_empty() {
         return Err(detail_resp(
             StatusCode::SERVICE_UNAVAILABLE,
-            json!("This computer has no key from your CashPilotClub yet"),
+            json!("This computer has no key from your CashPilot Club yet"),
         ));
     }
     let auth = headers.get("authorization").and_then(|v| v.to_str().ok());
@@ -559,7 +559,7 @@ async fn handle_deploy(
         return detail_resp(
             StatusCode::FORBIDDEN,
             json!(format!(
-                "{} keeps its wallet seed phrase in a file on the machine that runs it. Open CashPilotClub Desktop on that computer to deploy it. Nothing was deployed",
+                "{} keeps its wallet seed phrase in a file on the machine that runs it. Open CashPilot Club Desktop on that computer to deploy it. Nothing was deployed",
                 entry.name
             )),
         );
@@ -614,7 +614,7 @@ async fn handle_deploy_target(
         return detail_resp(
             StatusCode::BAD_REQUEST,
             json!(
-                "CashPilotClub Desktop takes one copy per deploy from your CashPilotClub; add more copies on this computer"
+                "CashPilot Club Desktop takes one copy per deploy from your CashPilot Club; add more copies on this computer"
             ),
         );
     }
@@ -709,7 +709,7 @@ async fn handle_deploy_checked(
         return detail_resp(
             StatusCode::FORBIDDEN,
             json!(format!(
-                "{} keeps its wallet seed phrase in a file on the machine that runs it. Open CashPilotClub Desktop on that computer to deploy it. Nothing was deployed",
+                "{} keeps its wallet seed phrase in a file on the machine that runs it. Open CashPilot Club Desktop on that computer to deploy it. Nothing was deployed",
                 entry.name
             )),
         );
@@ -729,7 +729,7 @@ async fn handle_deploy_checked(
             let (code, final_msg) = if replace_existing && !named {
                 (
                     "replace_existing",
-                    "Update CashPilotClub Desktop to confirm the exact container before replacing it."
+                    "Update CashPilot Club Desktop to confirm the exact container before replacing it."
                         .to_owned(),
                 )
             } else {
@@ -761,7 +761,7 @@ async fn deploy_for_server(
     if instance != 1 {
         return Err((
             StatusCode::BAD_REQUEST,
-            "CashPilotClub Desktop takes one copy per deploy from your CashPilotClub; add more copies on this computer".to_owned(),
+            "CashPilot Club Desktop takes one copy per deploy from your CashPilot Club; add more copies on this computer".to_owned(),
             None,
         ));
     }
@@ -783,7 +783,7 @@ async fn deploy_for_server(
         return Err((
             StatusCode::FORBIDDEN,
             format!(
-                "{} has no container, so it cannot be deployed from your CashPilotClub",
+                "{} has no container, so it cannot be deployed from your CashPilot Club",
                 entry.name
             ),
             None,
@@ -793,7 +793,7 @@ async fn deploy_for_server(
         return Err((
             StatusCode::FORBIDDEN,
             format!(
-                "'{slug}' runs only the image this computer's catalog pins ({}), not {}; update CashPilotClub on the computer whose catalog is older",
+                "'{slug}' runs only the image this computer's catalog pins ({}), not {}; update CashPilot Club on the computer whose catalog is older",
                 one_line(&worker_catalog_image(&entry, std::env::consts::ARCH)),
                 one_line(&spec.image)
             ),
@@ -811,7 +811,7 @@ async fn deploy_for_server(
         return Err((
             StatusCode::FORBIDDEN,
             format!(
-                "CashPilotClub sets the NVIDIA_ variables itself; refused: {}",
+                "CashPilot Club sets the NVIDIA_ variables itself; refused: {}",
                 nvidia_keys.join(", ")
             ),
             None,
@@ -903,7 +903,7 @@ async fn handle_remove(
     Query(q): Query<RemoveQuery>,
 ) -> Response {
     if q.allow_delete_critical.as_deref() == Some("true") {
-        let msg = "Deleting data that cannot be recovered is done on this computer, not from your CashPilotClub. Nothing was removed.";
+        let msg = "Deleting data that cannot be recovered is done on this computer, not from your CashPilot Club. Nothing was removed.";
         record_last_command(&state.data_dir, "remove", &slug, false, msg);
         return detail_resp(
             StatusCode::FORBIDDEN,

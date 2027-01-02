@@ -749,7 +749,7 @@ pub fn gpu_problems(svc: &LeadServiceMeta) -> Vec<String> {
     for item in &svc.env_vars {
         if item.key.to_uppercase().starts_with(GPU_ENV_PREFIX) {
             problems.push(format!(
-                "docker.env key {}: CashPilotClub sets the {GPU_ENV_PREFIX} variables itself",
+                "docker.env key {}: CashPilot Club sets the {GPU_ENV_PREFIX} variables itself",
                 item.key
             ));
         }

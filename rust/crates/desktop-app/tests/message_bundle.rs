@@ -169,7 +169,7 @@ fn windows_setup_warnings_are_translated_in_all_twenty_languages() {
         let marker = if key == "installer.fileBlocked" {
             "{dir}"
         } else {
-            "CashPilotClub"
+            "CashPilot Club"
         };
         assert!(messages.iter().all(|s| s.contains(marker)), "{key}");
     }

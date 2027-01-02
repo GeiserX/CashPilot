@@ -124,7 +124,7 @@ pub fn run(
                     }
                     if let Err(e) = writeln!(
                         stdout,
-                        "public key (paste this into CashPilotClub): {public}"
+                        "public key (paste this into CashPilot Club): {public}"
                     ) {
                         let _ = writeln!(stderr, "error: could not write key output: {e}");
                         return 1;

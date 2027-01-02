@@ -715,7 +715,7 @@ impl DesktopApp {
                     dir.join("desktop.log"),
                     DEFAULT_LOG_CAP_BYTES,
                 ));
-                w.log_line("startup: initializing CashPilotClub Desktop");
+                w.log_line("startup: initializing CashPilot Club Desktop");
                 for notice in [
                     old_vm::notice(opts.vm_host),
                     (opts.other_accounts)(&opts.app_dir),
@@ -729,7 +729,7 @@ impl DesktopApp {
                 Some(w)
             }
             Err(err) => {
-                eprintln!("CashPilotClub Desktop: could not create logs folder: {err}");
+                eprintln!("CashPilot Club Desktop: could not create logs folder: {err}");
                 None
             }
         };
@@ -3387,7 +3387,7 @@ pub fn publish_pairing_credential(
             SlotOwnership::NotProvenOurs => {
                 return Err(format!(
                     "the {account} keychain entry is not proven to belong to this data folder \
-                     (another CashPilotClub Desktop data folder may use it); refusing to replace it"
+                     (another CashPilot Club Desktop data folder may use it); refusing to replace it"
                 ));
             }
             SlotOwnership::Unknown => {
@@ -4254,7 +4254,7 @@ fn publish_pairing_locked_with_report(
                 restore_owned_markers();
                 return Err(format!(
                     "the {account} keychain entry is not proven to belong to this data folder \
-                         (another CashPilotClub Desktop data folder may use it); refusing to replace it"
+                         (another CashPilot Club Desktop data folder may use it); refusing to replace it"
                 ));
             }
             SlotOwnership::Unknown => {
@@ -4290,7 +4290,7 @@ fn publish_pairing_locked_with_report(
                     restore_owned_markers();
                     return Err(format!(
                         "an earlier pairing change staged revision {} in the {} keychain entry and its cleanup has not finished; \
-                         refusing to stage another until it does (restart CashPilotClub Desktop or retry the save)",
+                         refusing to stage another until it does (restart CashPilot Club Desktop or retry the save)",
                         earlier.revision, earlier.account
                     ));
                 }
@@ -4503,7 +4503,7 @@ fn publish_pairing_locked_with_report(
         clear_staged_marker(app_dir);
     }
     if let Some(ref notice) = legacy_notice {
-        eprintln!("CashPilotClub Desktop: {notice}");
+        eprintln!("CashPilot Club Desktop: {notice}");
     }
 
     PendingCarryOver::committed(app_dir, &next_rev);
@@ -4782,7 +4782,7 @@ fn recover_owned_retirement_with_lock_report(
         let outcome =
             recover_single_owned_retirement(app_dir, backend, record, owner, committed_revs);
         if let Some(notice) = outcome.legacy_notice {
-            eprintln!("CashPilotClub Desktop: {notice}");
+            eprintln!("CashPilot Club Desktop: {notice}");
             if legacy_notice.is_none() {
                 legacy_notice = Some(notice);
             }
@@ -4878,7 +4878,7 @@ fn recover_owned_retirement_locked(
         Ok(lock) => lock,
         Err(err) => {
             eprintln!(
-                "CashPilotClub Desktop: deferring startup owned pairing slot retirement: {err}"
+                "CashPilot Club Desktop: deferring startup owned pairing slot retirement: {err}"
             );
             return Ok(None);
         }
@@ -5019,7 +5019,7 @@ fn recover_staged_slot_with_lock(
             // credential and its marker for the next attempt.
             if let Err(err) = sync_dir_for_durability(app_dir) {
                 eprintln!(
-                    "CashPilotClub Desktop: deferring staged pairing cleanup until config directory sync succeeds: {err}"
+                    "CashPilot Club Desktop: deferring staged pairing cleanup until config directory sync succeeds: {err}"
                 );
                 return;
             }
@@ -5076,7 +5076,7 @@ fn recover_staged_slot_locked(
         Ok(lock) => lock,
         Err(err) => {
             eprintln!(
-                "CashPilotClub Desktop: deferring startup staged pairing slot cleanup: {err}"
+                "CashPilot Club Desktop: deferring startup staged pairing slot cleanup: {err}"
             );
             return Ok(());
         }
@@ -5455,7 +5455,7 @@ fn complete_interrupted_publication_of(
                             write_firewall_retire_marker(app_dir, &p.revision, &fw.rule_id)
                         {
                             eprintln!(
-                                "CashPilotClub Desktop: deferring startup firewall retirement carry: {err}"
+                                "CashPilot Club Desktop: deferring startup firewall retirement carry: {err}"
                             );
                             return Ok(owned_legacy_notice.map(|notice| RecoveredPublication {
                                 revision: p.revision.clone(),
@@ -5743,7 +5743,7 @@ fn complete_interrupted_publication_of(
         );
     }
     if let Some(ref notice) = legacy_notice {
-        eprintln!("CashPilotClub Desktop: {notice}");
+        eprintln!("CashPilot Club Desktop: {notice}");
     }
     PendingCarryOver::committed(app_dir, &cfg.pairing_revision);
     Ok(Some(RecoveredPublication {

@@ -70,7 +70,7 @@ fn run(with: impl FnOnce(&mut Command) -> &mut Command) -> Output {
 /// text also says what this computer has of the Secure VM of an earlier version, and a test
 /// computer can have one.
 fn is_secure_vm_refusal(error: &str) -> bool {
-    error.starts_with("CashPilotClub Desktop: ")
+    error.starts_with("CashPilot Club Desktop: ")
         && error.contains("This version cannot manage ")
         && error.contains("nothing was changed.")
 }
@@ -117,7 +117,7 @@ fn default_build_explains_the_missing_gui() {
 fn package_holds_the_screens_their_policy_and_one_local_capability() {
     let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
     let mac: Value = serde_json::from_str(include_str!("../tauri.macos.conf.json")).unwrap();
-    assert_eq!(config["productName"], "CashPilotClub Desktop");
+    assert_eq!(config["productName"], "CashPilot Club Desktop");
     assert_eq!(config["mainBinaryName"], "CashPilot Desktop");
     assert_eq!(config["identifier"], "com.wails.cashpilot-desktop");
     assert_eq!(mac["productName"], "cashpilot-desktop");

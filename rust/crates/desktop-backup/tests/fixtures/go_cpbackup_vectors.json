@@ -110,7 +110,7 @@
    "secret": "",
    "code": 1,
    "stdout": "",
-   "stderr": "error: backup: not a CashPilotClub backup file\n"
+   "stderr": "error: backup: not a CashPilot Club backup file\n"
   },
   {
    "name": "passphrase",

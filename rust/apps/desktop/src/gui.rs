@@ -571,7 +571,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                         }
                         SecondLaunch::Conflict { requested } => {
                             eprintln!(
-                                "CashPilotClub Desktop: a second launch asked for data folder {}, but this window serves {}. Quit it to open that folder.",
+                                "CashPilot Club Desktop: a second launch asked for data folder {}, but this window serves {}. Quit it to open that folder.",
                                 requested.display(),
                                 active_dir
                                     .as_deref()
@@ -814,7 +814,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                     Err(status) => {
                         final_status = status;
                         eprintln!(
-                            "CashPilotClub Desktop takeover {}: {} ({})",
+                            "CashPilot Club Desktop takeover {}: {} ({})",
                             final_status.state, final_status.reason, final_status.detail
                         );
                         desktop_app.fail_start(&final_status.reason, &final_status.detail);
@@ -822,7 +822,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                     Ok((status, note, turn)) => {
                         final_status = status;
                         if let Some(note) = &note {
-                            eprintln!("CashPilotClub Desktop: {note}");
+                            eprintln!("CashPilot Club Desktop: {note}");
                         }
                         match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
                         {

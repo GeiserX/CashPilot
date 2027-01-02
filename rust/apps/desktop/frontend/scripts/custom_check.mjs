@@ -53,7 +53,7 @@ const view = {
 };
 const service = {
   name: "Mine", slug: "custom-mine", category: "custom", status: "custom", custom: true, website: "",
-  description: "Added by you from org/mine:latest. CashPilotClub has not reviewed this image.", shortDescription: "Your image: org/mine:latest",
+  description: "Added by you from org/mine:latest. CashPilot Club has not reviewed this image.", shortDescription: "Your image: org/mine:latest",
   referral: { signupUrl: "", code: "", program: null, bonus: { referrer: "", referee: "" } },
   docker: { image: "org/mine:latest", env: [], ports: [], volumes: ["cashpilot-custom-mine-data:/data"] },
   requirements: {}, cashout: { method: "", dashboardUrl: "", minAmount: 0, currency: "", notes: "" }, platforms: [], manualOnly: false,
@@ -106,7 +106,7 @@ const table = renderServicesTable({
 const rows = table.split('<tr class="breakdown-row">');
 const mineRow = rows.find((row) => row.includes("cashpilot-custom-mine") || row.includes(">Mine<")) || "";
 const hgRow = rows.find((row) => row.includes(">Honeygain<")) || "";
-check("RULE 4: no Collect on the custom row", mineRow !== "" && !mineRow.includes('data-action="collect"') && !/collect/i.test(mineRow.replace(/no collector|CashPilotClub has no collector/g, "")), mineRow);
+check("RULE 4: no Collect on the custom row", mineRow !== "" && !mineRow.includes('data-action="collect"') && !/collect/i.test(mineRow.replace(/no collector|CashPilot Club has no collector/g, "")), mineRow);
 check("CONTROL: the catalog row has Collect", /collect/i.test(hgRow), hgRow);
 check("RULE 4: the custom row shows no balance, not 0.00", mineRow.includes("&mdash;") && !mineRow.includes("0.00"), mineRow);
 check("RULE 2: the dashboard marks it unreviewed", mineRow.includes("custom, not reviewed"), mineRow);

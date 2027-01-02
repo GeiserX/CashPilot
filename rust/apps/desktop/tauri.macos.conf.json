@@ -1,7 +1,7 @@
 {
   "productName": "cashpilot-desktop",
   "bundle": {
-    "macOS": { "bundleName": "CashPilotClub Desktop" },
+    "macOS": { "bundleName": "CashPilot Club Desktop" },
     "resources": { "InfoPlist.strings": "en.lproj/InfoPlist.strings" }
   }
 }

@@ -1351,7 +1351,7 @@ fn clean_worker_text(text: &str, env: &BTreeMap<String, String>) -> String {
 /// Go `failureText` (`client.go:475-480`).
 fn failure_text(status: u16) -> String {
     if status == 404 {
-        "The worker does not have this route; update CashPilotClub on the worker".to_owned()
+        "The worker does not have this route; update CashPilot Club on the worker".to_owned()
     } else {
         format!("Worker request failed (HTTP {status}); the worker's log has the reason")
     }
@@ -1427,7 +1427,7 @@ fn unknown_deploy_reply(status: u16) -> WorkerClientError {
     WorkerClientError {
         status,
         unknown: true,
-        message: "The worker deploy outcome is unknown. CashPilotClub did not get a complete success reply. Check the worker before trying again.".to_owned(),
+        message: "The worker deploy outcome is unknown. CashPilot Club did not get a complete success reply. Check the worker before trying again.".to_owned(),
         ..WorkerClientError::default()
     }
 }

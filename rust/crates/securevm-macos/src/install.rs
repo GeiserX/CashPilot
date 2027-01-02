@@ -80,7 +80,7 @@ impl<H: MacHost> Daemon<H> {
     pub(crate) fn lookup_owner(&self, name: &str) -> Result<(i64, String), String> {
         if !valid_owner(name) {
             return Err(format!(
-                "{name:?} is not a user CashPilotClub can set up a VM for"
+                "{name:?} is not a user CashPilot Club can set up a VM for"
             ));
         }
         let (uid, home) = self.h.lookup_user(name)?;
@@ -354,7 +354,7 @@ impl<H: MacHost> Daemon<H> {
         let deny = parse_deny(&format_deny(&deny))?;
         if deny.is_empty() {
             return Err(DErr::Msg(
-                "CashPilotClub could not learn this connection's public IP, which the fence must block. Check the internet connection and try again".into(),
+                "CashPilot Club could not learn this connection's public IP, which the fence must block. Check the internet connection and try again".into(),
             ));
         }
         self.save_sharing_orig()?;
@@ -404,7 +404,7 @@ impl<H: MacHost> Daemon<H> {
         match self.running(ctx, inst) {
             Ok(false) => Ok(()),
             _ => Err(DErr::Msg(
-                "the VM did not stop, and it must not run while CashPilotClub writes the guest agent into its disk. Restart the Mac, then try again".into(),
+                "the VM did not stop, and it must not run while CashPilot Club writes the guest agent into its disk. Restart the Mac, then try again".into(),
             )),
         }
     }

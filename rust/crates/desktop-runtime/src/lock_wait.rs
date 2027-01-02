@@ -23,7 +23,7 @@ impl std::fmt::Display for LockWaitError {
         match self {
             Self::TimedOut { name } => write!(
                 f,
-                "another CashPilotClub process holds {name}; quit the other CashPilotClub windows, then open CashPilotClub again"
+                "another CashPilot Club process holds {name}; quit the other CashPilot Club windows, then open CashPilot Club again"
             ),
             Self::Failed(err) => f.write_str(err),
         }

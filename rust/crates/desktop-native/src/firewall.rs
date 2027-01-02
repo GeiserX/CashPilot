@@ -123,7 +123,7 @@ Get-NetFirewallRule -DisplayName {q} -ErrorAction SilentlyContinue | Remove-NetF
 New-NetFirewallRule -DisplayName {q} -Description {d} -Direction Outbound -Action Block -Program {p} -RemoteAddress {r} -Profile Any -Enabled True | Out-Null
 ",
         q = ps_quote(name),
-        d = ps_quote("Created by CashPilotClub. Keeps the VPN customers of this program off your private networks. Deleted when the service is removed from CashPilotClub."),
+        d = ps_quote("Created by CashPilot Club. Keeps the VPN customers of this program off your private networks. Deleted when the service is removed from CashPilot Club."),
         p = ps_quote(program),
         r = quoted.join(","),
     )
