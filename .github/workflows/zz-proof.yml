@@ -1,0 +1,34 @@
+name: browser fixes proof
+on:
+  push:
+    branches: ["proof/browser-tests-**"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [clippy, green, round1, worker, rest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Run it
+        env:
+          PART: ${{ matrix.part }}
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_PROFILE_DEV_DEBUG: 0
+        run: |
+          P="-p cashpilot-worker -p cashpilot-docker-peer -p cashpilot-config -p cashpilot-server"
+          case $PART in
+          clippy) cargo fmt --all --check; cargo clippy --locked --all-targets $P -- -D warnings;;
+          green) cargo test --locked --all-targets --no-fail-fast $P;;
+          round1) set +e; bash ../.proof/round1.sh;;
+          *) set +e; bash ../.proof/breaks.sh $PART;;
+          esac
