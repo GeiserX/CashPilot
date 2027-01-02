@@ -101,18 +101,17 @@ fn is_inside(network: &Value) -> bool {
             .is_some_and(|options| !options.contains_key("com.docker.network.bridge.name"))
 }
 
-/// A gateway stands for whoever came in through a published port. Without one in the answer,
-/// every address may be it.
+/// A gateway stands for whoever came in through a published port. Without an IPv4 one in the
+/// answer, every address may be it.
 fn is_gateway(peer: Ipv4Addr, network: &Value, all: &Value) -> bool {
     let configs = all.pointer("/IPAM/Config").and_then(Value::as_array);
-    let gateways: Vec<&str> = configs
+    let gateways: Vec<Ipv4Addr> = configs
         .into_iter()
         .flatten()
         .chain([network])
-        .filter_map(|from| from["Gateway"].as_str())
-        .filter(|gateway| !gateway.is_empty())
+        .filter_map(|from| from["Gateway"].as_str()?.parse().ok())
         .collect();
-    gateways.is_empty() || gateways.iter().any(|one| one.parse() == Ok(peer))
+    gateways.is_empty() || gateways.contains(&peer)
 }
 
 /// `beside_us` says whether an address is a container on one of this container's own networks.
@@ -415,6 +414,14 @@ mod tests {
         assert!(!inside("172.29.0.254", custom).await);
         assert!(inside(SERVER, custom).await);
         assert!(!inside("172.29.0.1", |_, _| {}).await);
+        let only_ipv6 = |own: &mut Value, all: &mut Value| {
+            own["NetworkSettings"]["Networks"]["cashpilot-owned"]["Gateway"] = "".into();
+            all["IPAM"]["Config"][0]["Gateway"] = "fd00::1".into();
+        };
+        assert!(
+            !inside(SERVER, only_ipv6).await,
+            "the IPv4 gateway is not known"
+        );
     }
 
     #[tokio::test]
