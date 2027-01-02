@@ -121,7 +121,7 @@ needs=$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' <<< "$gate" | tr -d ' ' | tr , '
 [ "$(sort <<< "$needs")" = "$(jobs_of test | grep -vx test | sort)" ] || { echo "WRONG: test must need every job" && failed=1; }
 grep -qx '    if: always()' <<< "$gate" || { echo "WRONG: test must always run" && failed=1; }
 results=$(sed -n 's/^          \([A-Z_]*\): \${{ needs\.\([a-z-]*\)\.result }}$/\2 \1/p' <<< "$gate")
-verdict=$(sed -n '/^        run: |$/,/^$/{/^          /s/^ *//p;}' <<< "$gate" | head -2)
+verdict=$(awk '/^        run: \|$/ {on = 1; next} on && /^      [^ ]/ {exit} on' <<< "$gate")
 passes() { # <job> <its result>, and every other job passed
   local job variable
   (while read -r job variable; do

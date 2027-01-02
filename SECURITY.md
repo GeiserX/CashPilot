@@ -164,7 +164,7 @@ network listener. The default retention period is 400 days, with automatic
 purging.
 
 - The UI encrypts service credentials with Fernet. On first start it generates `/data/.fernet_key` unless you supply a key. Keep [the key outside the data folder](docs/encryption-key.md) with `CASHPILOT_ENCRYPTION_KEY_FILE`. This file takes priority over `/data/.fernet_key` and the restore variable `CASHPILOT_ENCRYPTION_KEY`.
-- A key that decrypts none of the stored credentials stops startup. Failure to persist a new key also stops startup. In 4.0, `CASHPILOT_ALLOW_EPHEMERAL_KEY` lifts that only for an install that has an account and no stored credentials, and the server then saves no provider credentials. In 3.x it starts any install, and the server still saves credentials, which become unreadable on the next restart. The separate `CASHPILOT_SECRET_KEY` signs sessions.
+- A key that decrypts none of the stored credentials stops startup. Failure to persist a new key also stops startup. In 4.0, `CASHPILOT_ALLOW_EPHEMERAL_KEY` lifts that only for an install that has an account and no stored credentials, and the server then saves no provider credentials. In 3.x it starts any install that has no stored credentials, and the server still saves new ones. After the next restart they are unreadable, and the server refuses to start. The separate `CASHPILOT_SECRET_KEY` signs sessions.
 - On the worker, [`CASHPILOT_EARNER_SECRETS=file`](docs/earner-secrets.md) keeps supported catalog secrets out of `docker inspect`. Check worker logs for fallback warnings. Host root can still read the running process and secret volume.
 
 #### Device IDs

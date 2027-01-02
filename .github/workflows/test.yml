@@ -418,7 +418,10 @@ jobs:
           DOCS: ${{ needs.docs-checks.result }}
         run: |
           echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES, docs: $DOCS"
-          [ "$CHECKS" = success ] && [ "$SHARDS" = success ] && [ "$INSTALL_FILES" = success ] && [ "$DOCS" = success ]
+          [ "$CHECKS" = success ]
+          [ "$SHARDS" = success ]
+          [ "$INSTALL_FILES" = success ]
+          [ "$DOCS" = success ]
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
