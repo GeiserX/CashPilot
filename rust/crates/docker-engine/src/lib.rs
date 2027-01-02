@@ -12298,7 +12298,10 @@ mod tests {
     #[tokio::test]
     async fn a_policy_that_cannot_be_given_back_is_said() {
         for (at, says) in [
-            ("folder", "Give CashPilotClub Desktop access to that folder"),
+            (
+                "folder",
+                "Give CashPilot Club Desktop access to that folder",
+            ),
             ("note", "Choose Remove for cashpilot-sia-hostd"),
         ] {
             let have = [(SIA, "exited", "unless-stopped")];

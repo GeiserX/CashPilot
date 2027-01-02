@@ -134,7 +134,7 @@ fn a_recovery_and_a_lock_speak_the_language_of_the_user() {
     );
     assert_eq!(
         closing,
-        "CashPilotClub Desktop wird beendet, daher wurde das nicht ausgeführt"
+        "CashPilot Club Desktop wird beendet, daher wurde das nicht ausgeführt"
     );
     assert!(
         chinese.contains("该部署未完成。已恢复之前的容器"),
