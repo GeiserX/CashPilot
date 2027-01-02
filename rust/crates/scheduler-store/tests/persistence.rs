@@ -1,7 +1,9 @@
 use cashpilot_scheduler::{Action, Clock, Config, Job, Outcome, Restored, Scheduler};
 use cashpilot_scheduler_runtime::{Failed, Stamp, Stamps};
 use cashpilot_scheduler_store::start;
-use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate, upgrade_to_v4};
+use cashpilot_store_server::{
+    CredentialMigration::SkipForCompatibility, SCHEMA_VERSION, migrate, upgrade_to_v4,
+};
 use rusqlite::{Connection, functions::FunctionFlags};
 use std::sync::mpsc::sync_channel;
 use std::task::{Context, Waker};
@@ -217,8 +219,8 @@ fn rejects_unmigrated_or_already_borrowed_transactions() {
 }
 
 #[test]
-fn accepts_schema_22_and_v4_schema_23() {
-    for version in [22, 23] {
+fn accepts_every_account_schema() {
+    for version in 22..=SCHEMA_VERSION {
         let (_dir, db) = database();
         db.pragma_update(None, "user_version", version).unwrap();
         let (_stamps, worker) = start(db).unwrap();
@@ -231,7 +233,7 @@ fn round_trips_scheduler_state_on_v4_upgraded_database() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("upgraded.db");
     let report = upgrade_to_v4(&path).unwrap();
-    assert_eq!(report.current_version, 23);
+    assert_eq!(report.current_version, SCHEMA_VERSION);
 
     let rt = Builder::new_current_thread().build().unwrap();
     let db = Connection::open(&path).unwrap();

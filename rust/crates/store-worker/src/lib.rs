@@ -16,7 +16,8 @@ use std::time::Duration;
 
 use cashpilot_backup::{
     BackupOutcome, BackupSpec, MANIFEST_FILENAME, MigrateLock, PRE_4_0_BACKUP_NAME,
-    PreUpgradeError as BackupError, atomic_write_synced, check_no_restore_in_progress,
+    PRE_4_1_BACKUP_NAME, PreUpgradeError as BackupError, RESTORED_STAMP_4_1_FILENAME,
+    RESTORED_STAMP_FILENAME, atomic_write_synced, check_no_restore_in_progress,
     create_pre_upgrade_backup, mark_snapshot_stale,
 };
 use cashpilot_config::secrets::read_key_file;
@@ -34,9 +35,13 @@ pub const FENCE_GATED_STOPPED_FILENAME: &str = ".fence_gated_stopped";
 pub const FENCE_GATED_FAILED_FILENAME: &str = ".fence_gated_failed";
 pub const FENCE_GATED_IDENTITY_DIR: &str = ".fence_gated_identity";
 pub const PROXIED_MARKER_PREFIX: &str = ".proxied_";
-/// `backups/.live_seal`: a digest of [`SEALED_FILES`] as this worker last left them.
+/// `backups/.live_seal`: a digest of [`SEALED_FILES`] as a 4.0 worker last left them. It guards
+/// the `pre-4.0.0` snapshot, and a 4.0 worker reads it again after a rollback. So this version
+/// writes it only together with that snapshot, never for its own later writes.
 pub const LIVE_SEAL_FILENAME: &str = ".live_seal";
-/// The files a 3.x worker run on the same `/data` can change and a restore would roll back: the
+/// The same digest as a 4.1 worker last left the files. It guards the `pre-4.1.0` snapshot.
+pub const LIVE_SEAL_4_1_FILENAME: &str = ".live_seal-pre-4.1.0";
+/// The files an older worker run on the same `/data` can change and a restore would roll back: the
 /// worker key and ID, and the account IDs with their rollback sidecars.
 const SEALED_FILES: [&str; 5] = [
     WORKER_KEY_FILENAME,
@@ -129,13 +134,14 @@ impl From<rusqlite::Error> for WorkerStoreError {
 /// Summary returned by [`WorkerStore::open`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerOpenReport {
+    /// What happened to the `pre-4.1.0` snapshot.
     pub backup: BackupOutcome,
     pub client_id: String,
     pub has_worker_key: bool,
     pub ephemeral_name_warning: bool,
 }
 
-/// Opened CashPilot 4.0 worker data directory.
+/// Opened worker data directory.
 /// Holds the process-lifetime `.migrate.lock` guard so `restore-backup` refuses while live (C1).
 pub struct WorkerStore {
     _lock: MigrateLock,
@@ -155,8 +161,8 @@ impl fmt::Debug for WorkerStore {
 }
 
 impl WorkerStore {
-    /// Open a worker `/data` directory: take `.migrate.lock`, run the one-time
-    /// `backups/pre-4.0.0/` backup of all worker files, load `.worker_key` and
+    /// Open a worker `/data` directory: take `.migrate.lock`, take the one-time snapshots of all
+    /// worker files (`backups/pre-4.1.0/`, and `backups/pre-4.0.0/` for a 3.x folder), load `.worker_key` and
     /// `.worker_id` (using 3.x migration rules so no box 401s on upgrade).
     pub fn open(
         data_dir: impl AsRef<Path>,
@@ -166,22 +172,11 @@ impl WorkerStore {
         let data_dir = data_dir.as_ref().to_path_buf();
         fs::create_dir_all(&data_dir)?;
 
-        // 1. Exclusive process-lifetime lock, incomplete-restore guard, + one-time pre-4.0.0 backup (§5.1, C1, N3)
+        // 1. Exclusive process-lifetime lock, incomplete-restore guard, + one-time snapshots (§5.1, C1, N3)
         let lock = MigrateLock::try_acquire(&data_dir)?;
         let data_dir = lock.root().to_path_buf();
         check_no_restore_in_progress(&data_dir)?;
-        let spec = BackupSpec::worker(&data_dir, PRE_4_0_BACKUP_NAME);
-        // The worker has no schema version, so only the seal tells a restart from a start after
-        // a 3.x worker ran here without `restore-backup` and saved a new key or account IDs.
-        // Then the snapshot is older than those writes, and a restore would undo them.
-        if !seal_matches(&data_dir)? {
-            mark_snapshot_stale(&data_dir, &lock)?;
-        }
-        let backup = create_pre_upgrade_backup(&spec, &lock)?;
-        // Record a baseline seal immediately after snapshot creation succeeds, before fallible
-        // startup loads (.worker_key, .worker_id), so an unchanged retry reuses the snapshot
-        // instead of archiving and duplicating it.
-        write_seal(&data_dir)?;
+        let backup = take_snapshots(&data_dir, &lock)?;
 
         // 2. Load .worker_key if present (never modified unless enrolled/discarded)
         let worker_key = load_worker_key(&data_dir)?;
@@ -189,7 +184,7 @@ impl WorkerStore {
         // 3. Load or migrate .worker_id (exact 3.x app/worker_api.py:321-365 rules)
         let (client_id, ephemeral_name_warning) =
             load_or_create_client_id(&data_dir, worker_name, worker_key.is_some(), in_container)?;
-        write_seal(&data_dir)?;
+        write_seal(&data_dir, LIVE_SEAL_4_1_FILENAME)?;
 
         let report = WorkerOpenReport {
             backup,
@@ -279,7 +274,7 @@ impl WorkerStore {
     /// failure is not reported: the next start then sees a change and takes one more snapshot,
     /// which keeps the old one.
     fn reseal(&self) {
-        let _ = write_seal(&self.data_dir);
+        let _ = write_seal(&self.data_dir, LIVE_SEAL_4_1_FILENAME);
     }
 
     fn open_node_accounts_db(&self) -> Result<Connection, WorkerStoreError> {
@@ -478,21 +473,71 @@ fn live_seal(data_dir: &Path) -> io::Result<String> {
         .collect())
 }
 
-fn seal_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("backups").join(LIVE_SEAL_FILENAME)
+/// Take the snapshots this start owes, and return what happened to `pre-4.1.0`.
+///
+/// The worker has no schema version, so only the seals and the restore stamps tell a restart
+/// from a start after an older worker ran here. When one ran, a snapshot is older than what that
+/// worker saved (a rotated key, new account IDs), and a restore would undo it. So the old
+/// snapshot moves to `<label>-<n>` and a fresh one takes its name.
+fn take_snapshots(data_dir: &Path, lock: &MigrateLock) -> Result<BackupOutcome, WorkerStoreError> {
+    let backups = data_dir.join("backups");
+    // A 4.0 binary knows only the first stamp, and writes it whichever folder it restores.
+    let restored = path_exists(&backups.join(RESTORED_STAMP_FILENAME))?;
+    if restored || !seal_matches(data_dir, PRE_4_1_BACKUP_NAME, LIVE_SEAL_4_1_FILENAME)? {
+        mark_snapshot_stale(data_dir, PRE_4_1_BACKUP_NAME, lock)?;
+    }
+
+    // `pre-4.0.0` is the way back to 3.x. A folder a 4.0 worker sealed keeps the one it has, also
+    // when the user deleted it: a new one would hold 4.0 data under the wrong name. While 4.1 is
+    // the last worker that ran here, a difference from the 4.0 seal is this version's own write.
+    let owed_4_0 = if path_exists(&backups.join(PRE_4_0_BACKUP_NAME).join(MANIFEST_FILENAME))? {
+        // Not on the first start of 4.1: 4.0.x saved a new worker key without renewing its seal,
+        // so there the seal says nothing. `pre-4.1.0` below then holds the files as they are.
+        let older_worker_ran = path_exists(&backups.join(RESTORED_STAMP_4_1_FILENAME))?;
+        restored
+            || (older_worker_ran
+                && !seal_matches(data_dir, PRE_4_0_BACKUP_NAME, LIVE_SEAL_FILENAME)?)
+    } else {
+        !path_exists(&backups.join(LIVE_SEAL_FILENAME))?
+    };
+    if owed_4_0 {
+        mark_snapshot_stale(data_dir, PRE_4_0_BACKUP_NAME, lock)?;
+        create_pre_upgrade_backup(&BackupSpec::worker(data_dir, PRE_4_0_BACKUP_NAME), lock)?;
+        write_seal(data_dir, LIVE_SEAL_FILENAME)?;
+    }
+
+    let backup =
+        create_pre_upgrade_backup(&BackupSpec::worker(data_dir, PRE_4_1_BACKUP_NAME), lock)?;
+    // Record a baseline seal immediately after snapshot creation succeeds, before fallible
+    // startup loads (.worker_key, .worker_id), so an unchanged retry reuses the snapshot
+    // instead of archiving and duplicating it.
+    write_seal(data_dir, LIVE_SEAL_4_1_FILENAME)?;
+    Ok(backup)
 }
 
-/// True when there is no snapshot yet, or the sealed files are as this worker last left them.
+fn path_exists(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// True when there is no snapshot `label` yet, or the sealed files are as `seal` records them.
 /// A snapshot without a seal counts as changed: one extra snapshot never loses data.
-fn seal_matches(data_dir: &Path) -> Result<bool, WorkerStoreError> {
-    let manifest = data_dir
-        .join("backups")
-        .join(PRE_4_0_BACKUP_NAME)
-        .join(MANIFEST_FILENAME);
-    if fs::symlink_metadata(&manifest).is_err() {
+fn seal_matches(data_dir: &Path, label: &str, seal: &str) -> Result<bool, WorkerStoreError> {
+    let backups = data_dir.join("backups");
+    if fs::symlink_metadata(backups.join(label).join(MANIFEST_FILENAME)).is_err() {
         return Ok(true);
     }
-    let recorded = match fs::read_to_string(seal_path(data_dir)) {
+    let recorded = match fs::read_to_string(backups.join(seal)) {
         Ok(recorded) => recorded,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e.into()),
@@ -501,17 +546,19 @@ fn seal_matches(data_dir: &Path) -> Result<bool, WorkerStoreError> {
 }
 
 /// Record the sealed files as they are now, when a seal already exists: for a process that
-/// writes `.node-accounts.db` itself without holding the [`WorkerStore`], so its own write is
-/// not later read as a 3.x worker's out-of-band change. Best effort, as [`WorkerStore`]'s own
-/// reseal is.
+/// writes `.worker_key` or `.node-accounts.db` itself without holding the [`WorkerStore`], so its
+/// own write is not later read as an older worker's out-of-band change. Best effort, as
+/// [`WorkerStore`]'s own reseal is.
 pub fn reseal_existing(data_dir: &Path) {
-    if fs::symlink_metadata(seal_path(data_dir)).is_ok() {
-        let _ = write_seal(data_dir);
+    let seal = data_dir.join("backups").join(LIVE_SEAL_4_1_FILENAME);
+    if fs::symlink_metadata(seal).is_ok() {
+        let _ = write_seal(data_dir, LIVE_SEAL_4_1_FILENAME);
     }
 }
 
-fn write_seal(data_dir: &Path) -> Result<(), WorkerStoreError> {
-    atomic_write_synced(&seal_path(data_dir), live_seal(data_dir)?.as_bytes(), 0o600)?;
+fn write_seal(data_dir: &Path, seal: &str) -> Result<(), WorkerStoreError> {
+    let path = data_dir.join("backups").join(seal);
+    atomic_write_synced(&path, live_seal(data_dir)?.as_bytes(), 0o600)?;
     Ok(())
 }
 

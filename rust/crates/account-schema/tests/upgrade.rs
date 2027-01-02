@@ -1,5 +1,5 @@
 use cashpilot_account_schema::{Error, upgrade};
-use cashpilot_store_server::{CredentialMigration, migrate};
+use cashpilot_store_server::{CredentialMigration, SCHEMA_VERSION, migrate};
 use rusqlite::{Connection, types::FromSql};
 use tempfile::{TempDir, tempdir};
 
@@ -290,10 +290,23 @@ fn late_trigger_collision_restores_old_index_and_allows_retry() {
 }
 
 #[test]
+fn a_later_server_database_keeps_its_version() {
+    let (_dir, mut db) = server();
+    upgrade(&mut db).unwrap();
+    let before = schema(&db);
+    for version in 23..=SCHEMA_VERSION {
+        db.pragma_update(None, "user_version", version).unwrap();
+        upgrade(&mut db).unwrap();
+        assert_eq!(read::<i32>(&db, "PRAGMA user_version"), version);
+        assert_eq!(schema(&db), before);
+    }
+}
+
+#[test]
 fn refuses_unrelated_versions_and_wrong_layouts() {
     let (_dir, mut db) = server();
     let before = schema(&db);
-    for version in [-1, 0, 20, 24] {
+    for version in [-1, 0, 20, SCHEMA_VERSION + 1] {
         db.pragma_update(None, "user_version", version).unwrap();
         assert!(matches!(upgrade(&mut db), Err(Error::UnsupportedVersion(v)) if v==version));
         assert_eq!(read::<i32>(&db, "PRAGMA user_version"), version);

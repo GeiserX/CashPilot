@@ -461,7 +461,7 @@ fn release_37_upgrades_twice_and_restores_over_a_live_wal() {
             .any(|f| f == "cashpilot.db")
     );
     let db = Connection::open(&path).unwrap();
-    assert_eq!(read::<i64>(&db, "PRAGMA user_version"), 23);
+    assert_eq!(read::<i64>(&db, "PRAGMA user_version"), 24);
     let converted: String = read(&db, "SELECT value FROM config WHERE key='earnapp_token'");
     assert!(
         converted.starts_with("enc:")
