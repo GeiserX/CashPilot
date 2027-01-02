@@ -1245,6 +1245,14 @@ async fn routed_copy_heartbeat_proves_unanswered_deploy_while_plain_copy_does_no
         )
         .await;
 
+        save_spec(
+            &store,
+            "proxyrack",
+            wid,
+            &json!({"env": {key_name: pr_uuid}, "route": {"proxy_id": 1}}),
+            "2026-06-01 09:50:00",
+        );
+
         let enc_uuid = store.fernet().encrypt_value(&pr_uuid).unwrap();
         store
             .with_connection(|c| {

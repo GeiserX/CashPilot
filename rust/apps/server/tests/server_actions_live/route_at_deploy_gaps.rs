@@ -333,10 +333,21 @@ async fn routed_start_needing_approval_points_at_fleet_page() {
                         json!({"detail": {"error": "proxied_copy_stopped", "message": "stopped"}}),
                     );
                 }
-                (
-                    StatusCode::CONFLICT,
-                    json!({"detail": {"error": code_owned, "message": "needs approval", "current_container": "a".repeat(64)}}),
-                )
+                let detail = if code_owned == "confirm_proxy_start_targets" {
+                    json!({
+                        "error": code_owned,
+                        "message": "needs approval",
+                        "expected_containers": {"honeygain": "a".repeat(64)},
+                        "group_approval": "b".repeat(64),
+                    })
+                } else {
+                    json!({
+                        "error": code_owned,
+                        "message": "needs approval",
+                        "current_container": "a".repeat(64),
+                    })
+                };
+                (StatusCode::CONFLICT, json!({"detail": detail}))
             });
 
             let (st, body) = call(
@@ -488,8 +499,9 @@ async fn routed_rename_marks_plain_copy_on_other_proxy_rename_pending() {
         .unwrap();
     });
 
+    let legacy = "cashpilot-cashpilot";
     let mut initial = deploy_routed_body(1);
-    initial["env"]["HONEYGAIN_DEVICE_NAME"] = json!("cashpilot");
+    initial["env"]["HONEYGAIN_DEVICE_NAME"] = json!(legacy);
     let (st, body) = call(
         &bx.env,
         Method::POST,
@@ -517,7 +529,7 @@ async fn routed_rename_marks_plain_copy_on_other_proxy_rename_pending() {
     assert_eq!(st, StatusCode::OK, "{res}");
     let rec = saved_spec(&bx.env, "honeygain").unwrap();
     assert_eq!(rec["route"]["proxy_id"], 1);
-    assert_ne!(rec["env"]["HONEYGAIN_DEVICE_NAME"], "cashpilot");
+    assert_ne!(rec["env"]["HONEYGAIN_DEVICE_NAME"], legacy);
     assert_eq!(
         count(
             &bx.env,
@@ -531,5 +543,14 @@ async fn routed_rename_marks_plain_copy_on_other_proxy_rename_pending() {
             "SELECT rename_pending FROM proxied_copies WHERE proxy_id=1 AND worker_id=1 AND slug='honeygain'"
         ),
         0
+    );
+    let kept = res["kept_from_previous_deployment"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        kept.iter()
+            .any(|n| n.as_str().is_some_and(|s| s.contains("p2"))),
+        "expected p2 note in kept_from_previous_deployment: {res}"
     );
 }
