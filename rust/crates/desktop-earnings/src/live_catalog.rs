@@ -702,6 +702,31 @@ impl LiveEarningsCatalog {
         }
     }
 
+    /// Remove a user custom service.
+    pub fn remove_custom(&self, slug: &str) {
+        if !crate::catalog::is_custom_slug(slug) {
+            return;
+        }
+        let mut guard = self.custom.write().unwrap_or_else(|p| p.into_inner());
+        guard.retain(|s| s.slug != slug);
+    }
+
+    /// Replace the full set of user custom services.
+    pub fn set_custom(&self, services: Vec<ServiceMeta>) {
+        let mut guard = self.custom.write().unwrap_or_else(|p| p.into_inner());
+        guard.clear();
+        for mut svc in services {
+            if !crate::catalog::is_custom_slug(&svc.slug) || self.by_slug.contains_key(&svc.slug) {
+                continue;
+            }
+            svc.custom = true;
+            match guard.iter_mut().find(|s| s.slug == svc.slug) {
+                Some(slot) => *slot = svc,
+                None => guard.push(svc),
+            }
+        }
+    }
+
     /// Safety gate for Secure VM placement (`guest.refused` rule):
     /// - If the Desktop overlay could not be read or parsed, **NO** app is
     ///   allowed into a Secure VM (fail-closed).

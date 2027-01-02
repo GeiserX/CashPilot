@@ -123,8 +123,26 @@ impl EarningsApp {
         now_ms: i64,
     ) -> Result<store::Payout, String> {
         let locale = self.locale();
-        let Some(svc) = self.catalog.get(slug) else {
-            return Err(self.t("go.app.payout.unknownService", &[("slug", &go_quote(slug))]));
+        let svc = if crate::catalog::is_custom_slug(slug) {
+            let active = self
+                .app
+                .with_store(|s| store::is_active_custom_service(s.connection(), slug))?
+                .map_err(|e| e.to_string())?;
+            if !active {
+                return Err(self.t("go.app.payout.unknownService", &[("slug", &go_quote(slug))]));
+            }
+            self.catalog
+                .get(slug)
+                .unwrap_or_else(|| crate::ServiceMeta {
+                    slug: slug.to_owned(),
+                    custom: true,
+                    ..Default::default()
+                })
+        } else {
+            let Some(svc) = self.catalog.get(slug) else {
+                return Err(self.t("go.app.payout.unknownService", &[("slug", &go_quote(slug))]));
+            };
+            svc
         };
         if !amount.is_finite() || amount <= 0.0 {
             return Err(self.t("go.app.payout.amount", &[]));

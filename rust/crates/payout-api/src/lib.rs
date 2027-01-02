@@ -73,13 +73,24 @@ impl App {
         self.db.lock().map_err(|_| Failure::unavailable())
     }
 
-    fn service(&self, slug: &str) -> Result<Service, Failure> {
-        self.context.services.get(slug).copied().ok_or_else(|| {
-            Failure(
-                StatusCode::NOT_FOUND,
-                json!(format!("Unknown service '{slug}'")),
-            )
-        })
+    fn service_in(&self, db: &Connection, slug: &str) -> Result<(Service, bool), Failure> {
+        if let Some(&service) = self.context.services.get(slug) {
+            return Ok((service, false));
+        }
+        if slug.starts_with("custom-") {
+            let active: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM custom_services WHERE slug = ?1)",
+                [slug],
+                |row| row.get(0),
+            )?;
+            if active {
+                return Ok((Service::default(), true));
+            }
+        }
+        Err(Failure(
+            StatusCode::NOT_FOUND,
+            json!(format!("Unknown service '{slug}'")),
+        ))
     }
 }
 
@@ -315,8 +326,9 @@ async fn add(State(app): State<Arc<App>>, caller: Role, headers: HeaderMap, body
     let input = validation::body(&headers, &body)?;
     let (platform, manual) = validation::fields(&input, now.date_naive())?;
     authorize(caller, true)?;
-    let policy = app.service(platform)?.cashout;
     let mut db = app.db()?;
+    let (service, _) = app.service_in(&db, platform)?;
+    let policy = service.cashout;
     let prefer_declared = policy.prefer_payout_currency && !policy.currency.trim().is_empty();
     let latest: Option<String> = if manual.currency.trim().is_empty() && !prefer_declared {
         db.query_row(

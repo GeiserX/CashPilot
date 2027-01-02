@@ -437,6 +437,48 @@ fn a_custom_service_does_not_replace_a_shipped_one() {
 }
 
 #[test]
+fn custom_services_can_be_upserted_replaced_and_removed() {
+    let live = load_live_catalog();
+    let base_count = live.list().len();
+    let box_meta = cashpilot_desktop_earnings::ServiceMeta {
+        slug: "custom-box".into(),
+        name: "Box".into(),
+        status: "active".into(),
+        ..Default::default()
+    };
+    live.upsert_custom(box_meta);
+    assert_eq!(live.list().len(), base_count + 1);
+    let got = live.get("custom-box").unwrap();
+    assert_eq!(got.name, "Box");
+    assert!(got.custom);
+
+    // Removing a shipped slug is a no-op.
+    live.remove_custom("honeygain");
+    assert!(live.get("honeygain").is_some());
+
+    live.remove_custom("custom-box");
+    assert!(live.get("custom-box").is_none());
+    assert_eq!(live.list().len(), base_count);
+
+    live.set_custom(vec![
+        cashpilot_desktop_earnings::ServiceMeta {
+            slug: "custom-one".into(),
+            name: "One".into(),
+            status: "active".into(),
+            ..Default::default()
+        },
+        live.get("honeygain").unwrap(),
+    ]);
+    assert_eq!(live.list().len(), base_count + 1);
+    assert_eq!(live.get("custom-one").unwrap().name, "One");
+    assert!(live.get("custom-one").unwrap().custom);
+
+    live.set_custom(Vec::new());
+    assert!(live.get("custom-one").is_none());
+    assert_eq!(live.list().len(), base_count);
+}
+
+#[test]
 fn packaged_overlay() {
     let live = LiveEarningsCatalog::new(Arc::new(Catalog::load(services_dir()).unwrap()), None);
     assert_eq!(live.overlay().unwrap().len(), 10);

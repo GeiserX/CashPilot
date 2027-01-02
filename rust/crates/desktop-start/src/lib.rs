@@ -28,7 +28,7 @@ use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
     AllDeploys, CatalogProvider, DesktopApp, Engines, EventSink, HiddenTexts, StartupOptions,
 };
-use cashpilot_desktop_earnings::{EarningsApp, EarningsLink, LiveEarningsCatalog};
+use cashpilot_desktop_earnings::{EarningsApp, EarningsLink, LiveEarningsCatalog, ServiceMeta};
 use cashpilot_desktop_fence::failed_starts::FailedStartRetrier;
 use cashpilot_desktop_fence::gated::{FENCE_GUARD, GatedStarts};
 use cashpilot_desktop_fence::reconcile::{Reconciler, run_fence};
@@ -62,6 +62,16 @@ const STOPPED_FILE: &str = "fence_gated_stopped";
 const SETTLING_DIR: &str = "image_update_settling";
 /// Which containers do not start by themselves because only proxies may be used.
 const HOLDS_DIR: &str = "direct_holds";
+
+pub(crate) fn custom_service_meta(slug: &str, name: &str) -> ServiceMeta {
+    ServiceMeta {
+        slug: slug.to_owned(),
+        name: name.to_owned(),
+        status: "active".to_owned(),
+        custom: true,
+        ..Default::default()
+    }
+}
 
 /// The parts that a test gives itself.
 pub struct Parts {
@@ -232,6 +242,7 @@ impl Desktop {
             Arc::clone(&app),
             Arc::clone(&services),
             Arc::clone(&earnings),
+            Arc::clone(&earnings_catalog),
             Arc::clone(&fleet),
             Arc::clone(&native),
         );
@@ -281,6 +292,7 @@ impl Desktop {
         self.open_activity(&app_dir);
         // The services of the user are in the store, which is open only now.
         self.services.own_services();
+        self.sync_earnings_custom_services();
 
         let (first, done) = watch::channel(false);
         // It outlives a round that fails, so that the two loops below still wait for it.
@@ -312,6 +324,18 @@ impl Desktop {
         self.keep(on, |this, _| this.fleet.keep_the_miners());
         self.keep(on, |this, _| this.fleet.keep_the_link());
         Ok(())
+    }
+
+    /// Keep `earnings_catalog` in step with the user's active custom services.
+    pub fn sync_earnings_custom_services(&self) {
+        let custom = self
+            .services
+            .catalog_provider()
+            .own()
+            .into_iter()
+            .map(|svc| custom_service_meta(&svc.slug, &svc.name))
+            .collect();
+        self.earnings_catalog.set_custom(custom);
     }
 
     /// What a start does only where the user is. The window calls it after [`Self::start`]. The

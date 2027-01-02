@@ -194,6 +194,15 @@ pub fn delete_payout(tx: &Transaction<'_>, id: i64) -> rusqlite::Result<bool> {
     Ok(tx.execute("DELETE FROM payouts WHERE id = ?1", [id])? > 0)
 }
 
+/// Whether `slug` is an active (not soft-deleted) user custom service.
+pub fn is_active_custom_service(conn: &Connection, slug: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM custom_services WHERE slug = ?1 AND deleted = 0)",
+        [slug],
+        |row| row.get(0),
+    )
+}
+
 /// Go `ClearRemoved` (`removed.go:60-63`).
 pub fn clear_removed(tx: &Transaction<'_>, slug: &str) -> rusqlite::Result<()> {
     tx.execute("DELETE FROM removed_services WHERE slug = ?1", [slug])?;

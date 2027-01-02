@@ -287,10 +287,10 @@ pub(super) async fn show(
     Path(slug): Path<String>,
 ) -> Reply {
     authorize(caller, false)?;
-    let service = app.service(&slug)?;
-    let policy = service.cashout;
     let today = (app.clock)().date_naive();
     let db = app.db()?;
+    let (service, is_custom) = app.service_in(&db, &slug)?;
+    let policy = service.cashout;
     let supplied = app.progress.get(&slug);
     let (mut progress, holding_meta) = match supplied {
         Some(snapshot) => (snapshot.clone(), None),
@@ -451,10 +451,17 @@ pub(super) async fn show(
     let estimate = progress.project(policy, tier, rates);
     let rounded = |b: f64| format!("{b:.12}").parse::<f64>().unwrap_or(b);
     let current = balance.map(rounded);
+    let record_currency = if policy.prefer_payout_currency {
+        declared
+    } else if is_custom {
+        Some("USD")
+    } else {
+        None
+    };
     let response = json!({
         "slug":slug, "current_balance":current, "balance_known":balance.is_some(),
         "balance_currency":currency,
-        "record_currency":if policy.prefer_payout_currency { declared } else { None },
+        "record_currency":record_currency,
         "min_amount":minimum, "min_amount_exclusive":policy.min_exclusive,
         "min_amount_currency":minimum.and(currency).or(declared),
         "comparable":progress.largest_balance.is_none()

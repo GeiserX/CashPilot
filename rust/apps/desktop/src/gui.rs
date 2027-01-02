@@ -351,8 +351,12 @@ async fn get_app_state(
 async fn state_of(desktop: &Desktop, locale: String) -> Result<AppState, String> {
     desktop.app.ready()?;
     // First: the bell, the outdated services and the scaling of this answer come from them.
-    let services = Arc::clone(&desktop.services);
-    let own = tauri::async_runtime::spawn_blocking(move || services.own_services());
+    let desktop_own = desktop.clone();
+    let own = tauri::async_runtime::spawn_blocking(move || {
+        let own = desktop_own.services.own_services();
+        desktop_own.sync_earnings_custom_services();
+        own
+    });
     let own = own.await.map_err(|e| e.to_string())?;
     let mut state = desktop.earnings.get_app_state().await?;
     desktop.fill_dashboard(&mut state).await?;
