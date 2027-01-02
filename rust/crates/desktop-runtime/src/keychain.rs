@@ -1443,8 +1443,15 @@ mod os_impl {
 
     pub fn check_for_cleanup() -> Result<(), KeychainError> {
         use secret_service::Error;
+        use std::io::ErrorKind;
 
         let denied = |e: Error| KeychainError::LockedOrDenied(e.to_string());
+        // zbus reports the socket of a bus that is not there in a variant of its own, and
+        // secret-service does not know it.
+        let no_bus = |e: &Error| {
+            matches!(e, Error::Zbus(zbus::Error::Connection(io, _))
+                if matches!(io.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused))
+        };
         run_rt(async {
             // Only a missing bus, service or collection permits file-only cleanup.
             // A failed lock check or a denied search must leave the folder usable.
@@ -1452,6 +1459,7 @@ mod os_impl {
                 .await
                 .map_err(|e| {
                     if matches!(&e, Error::Unavailable)
+                        || no_bus(&e)
                         || matches!(&e, Error::Zbus(zbus::Error::MethodError(name, ..))
                         if name.as_str() == "org.freedesktop.DBus.Error.ServiceUnknown")
                     {

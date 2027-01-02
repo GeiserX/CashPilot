@@ -1958,6 +1958,11 @@ const NODE: &str = "cashpilot-mysterium";
 
 /// A synthetic keystore, with no usable key or real node.
 fn node_archive(id: &str, selected: &str) -> Vec<u8> {
+    node_archive_with(id, selected, &[])
+}
+
+/// The same with more files, each of them no text.
+fn node_archive_with(id: &str, selected: &str, no_text: &[&str]) -> Vec<u8> {
     let mut tar = cashpilot_desktop_native::tar::Writer::new();
     tar.dir("keystore/", 0o700, 0);
     let key = json!({"address": id, "crypto": {"ciphertext": "fixture"}});
@@ -1976,7 +1981,30 @@ fn node_archive(id: &str, selected: &str) -> Vec<u8> {
         0,
         0,
     );
+    for name in no_text {
+        let path = format!("keystore/{name}");
+        tar.file(&path, &[0xff, 0xfe], 0o600, 0, 0);
+    }
     tar.finish()
+}
+
+/// The same rule as for a node on the host: only a key file and `remember.json` must be text.
+#[test]
+fn a_file_that_is_no_text_hides_a_restored_identity_only_when_it_should_hold_one() {
+    use cashpilot_desktop_runtime::handover::native_node::restored_mystnodes_identity;
+    let id = "a".repeat(40);
+    let with = |name| restored_mystnodes_identity(&node_archive_with(&id, &id, &[name]));
+    assert_eq!(with("Archive.zip"), Some(id.clone()));
+    assert_eq!(with("UTC--second"), None);
+
+    let mut tar = cashpilot_desktop_native::tar::Writer::new();
+    let key = json!({"address": id, "crypto": {"ciphertext": "fixture"}}).to_string();
+    tar.file("keystore/UTC--fixture", key.as_bytes(), 0o600, 0, 0);
+    let mut damaged = cashpilot_desktop_native::tar::Writer::new();
+    damaged.file("keystore/UTC--fixture", key.as_bytes(), 0o600, 0, 0);
+    damaged.file("keystore/remember.json", &[0xff, 0xfe], 0o600, 0, 0);
+    assert_eq!(restored_mystnodes_identity(&tar.finish()), Some(id));
+    assert_eq!(restored_mystnodes_identity(&damaged.finish()), None);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
