@@ -126,14 +126,12 @@ fn python_parity() {
     .join("services");
     assert!(root.is_dir(), "missing 4.0.7 services");
     let hashes = include_bytes!("catalog-407.sha256.bin");
-    assert_eq!(hashes.len(), 1787 * 32);
-    let mut reference = hashes.chunks_exact(32);
+    let (digests, remainder) = hashes.as_chunks::<32>();
+    assert!(remainder.is_empty());
+    assert_eq!(digests.len(), 1787);
+    let mut reference = digests.iter();
     let mut check = |name: &str, actual: &Value| {
-        assert_eq!(
-            fingerprint(actual).as_slice(),
-            reference.next().unwrap(),
-            "{name}"
-        );
+        assert_eq!(fingerprint(actual), *reference.next().unwrap(), "{name}");
     };
     let catalog = Catalog::load(&root).unwrap();
     assert_eq!(catalog.diagnostics(), []);
