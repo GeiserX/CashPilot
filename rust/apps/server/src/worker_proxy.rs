@@ -1256,6 +1256,8 @@ pub async fn open_worker_stream(
             tr(locale, "api.worker_communication_failed", Value::Null),
         )
     };
+    // The worker's own text stays here: the page has a translated one for each of these codes.
+    let refused = |status| ApiError::new(status, json!({"error": STREAM_REFUSED}));
     let Outgoing { registered, tls } = outgoing(store, worker_id, true, locale).await?;
     let worker = try_worker(store, worker_id)?;
     let (base, key, addr) =
@@ -1268,7 +1270,7 @@ pub async fn open_worker_stream(
             url::Host::Domain(_) => None,
         });
         if !target.is_some_and(plain_ok) {
-            return Err(failed());
+            return Err(refused(StatusCode::FORBIDDEN));
         }
     }
     let url = crate::worker_url::join_path(&base, path);
@@ -1298,10 +1300,9 @@ pub async fn open_worker_stream(
                 tr(locale, "api.worker_refused_our_key", Value::Null),
             )
             .with_kind(ApiErrorKind::WorkerRefusedKey)),
-            // Nothing to open there, or not now. The worker's own text stays here: the page has a
-            // translated one for this code.
-            status @ (StatusCode::NOT_FOUND | StatusCode::CONFLICT) => {
-                Err(ApiError::new(status, json!({"error": STREAM_REFUSED})))
+            // Nothing to open there, not now, or not over this way.
+            status @ (StatusCode::NOT_FOUND | StatusCode::CONFLICT | StatusCode::FORBIDDEN) => {
+                Err(refused(status))
             }
             status => Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,

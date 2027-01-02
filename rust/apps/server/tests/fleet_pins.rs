@@ -1292,10 +1292,17 @@ async fn the_server_calls_a_pinned_worker_over_pinned_tls_only() {
 }
 
 #[tokio::test]
-async fn a_refused_stream_passes_on_404_and_409_but_never_the_worker_s_text() {
+async fn a_refused_stream_passes_on_403_404_and_409_but_never_the_worker_s_text() {
     let server = Server::new().await;
     let (_, id) = reachable(&server, "a", true).await;
-    for (answered, passed_on) in [(404, 404), (409, 409), (400, 502), (500, 502), (503, 502)] {
+    for (answered, passed_on) in [
+        (403, 403),
+        (404, 404),
+        (409, 409),
+        (400, 502),
+        (500, 502),
+        (503, 502),
+    ] {
         let path = format!("/api/refuse/{answered}");
         let Err(err) =
             open_worker_stream(&server.store, id, &path, "echo", &[], "en", |_| false).await
@@ -1314,7 +1321,7 @@ async fn a_plain_stream_needs_the_caller_s_consent_and_ends_when_the_worker_is_p
     let server = Server::new().await;
     let (worker, id) = reachable(&server, "a", false).await;
     assert!(ask(&server, id, "/api/status").await.is_ok());
-    assert_eq!(stream(&server, id, false).await.err(), Some(503));
+    assert_eq!(stream(&server, id, false).await.err(), Some(403));
     let mut io = stream(&server, id, true).await.unwrap();
     echo(&mut io).await;
     server.expect(&worker, "waiting").await;
