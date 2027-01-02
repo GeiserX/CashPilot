@@ -1,0 +1,72 @@
+name: browser fixes proof
+on:
+  push:
+    branches: ["proof/browser-fixes-**"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [clippy, green, round1, worker, rest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Run it
+        env:
+          PART: ${{ matrix.part }}
+          CARGO_PROFILE_TEST_DEBUG: 0
+          CARGO_PROFILE_DEV_DEBUG: 0
+        run: |
+          P="-p cashpilot-worker -p cashpilot-docker-peer -p cashpilot-config -p cashpilot-server"
+          case $PART in
+          clippy) cargo fmt --all --check; cargo clippy --locked --all-targets $P -- -D warnings;;
+          green) cargo test --locked --all-targets --no-fail-fast $P;;
+          round1) set +e; bash ../.proof/round1.sh;;
+          *) set +e; bash ../.proof/breaks.sh $PART;;
+          esac
+  programs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - run: |
+          mkdir out
+          for code in new old; do
+            [ $code = new ] || git checkout -q 2b5cc5010eb21f2da5431b2717ddd2b28196919a -- crates/docker-peer Cargo.lock
+            cargo build --locked --release -p cashpilot-docker-peer --example peer; strip -o out/$code target/release/examples/peer
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: peer, path: rust/out, retention-days: 1}
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {code: fixed, ref: "", want: "400 403"}
+          - {code: listed, ref: 90a456529cb904b3cff35cf046b4d47549210b5b, want: "403 403"}
+          - {code: before, ref: b9e185d342f7ad7d22c2fb3ebc3cc1bfccef89ba, want: "400 400"}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Run it
+        env:
+          REF: ${{ matrix.ref }}
+          WANT: ${{ matrix.want }}
+        run: |
+          cp ../tests/e2e/browser_beside.py /tmp/keep.py
+          if [ -n "$REF" ]; then git checkout -q "$REF"; cp /tmp/keep.py ../tests/e2e/browser_beside.py; fi
+          cargo build --locked --release -p cashpilot-server -p cashpilot-worker -p cashpilot-socket-proxy
+          rc=0; python3 -B ../tests/e2e/browser_beside.py target/release | tee /tmp/out || rc=$?
+          got=$(sed -nE 's/^(PASS|FAIL) .*: ([0-9]+), wanted.*/\2/p' /tmp/out | tr '\n' ' ')
+          echo "rc=$rc got=$got"; [ "$got" = "$WANT " ]; [ -n "$REF" ] || [ "$rc" = 0 ]
