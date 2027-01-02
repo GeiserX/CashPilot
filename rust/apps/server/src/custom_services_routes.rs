@@ -626,6 +626,9 @@ async fn update_custom_service(
         Ok(p) => p,
         Err(r) => return r,
     };
+    // Held until the new definition is saved. An edit that overlaps a delete would bring the
+    // service back, and a first deploy records its copies only when it is done.
+    let claim = state.actions.try_claim(&slug);
     let previous = match load_custom_service(&state.store, &slug) {
         Ok(Some(p)) => p,
         Ok(None) => {
@@ -636,6 +639,9 @@ async fn update_custom_service(
         }
         Err(r) => return r,
     };
+    if claim.is_none() {
+        return being_deployed(tr, &slug);
+    }
     let (def, warnings) = match validate(tr, &payload, Some(&previous)) {
         Ok(v) => v,
         Err(msg) => return detail(StatusCode::BAD_REQUEST, msg),
@@ -687,6 +693,13 @@ async fn update_custom_service(
     Json(json!({ "warnings": warnings, "deployed": deployed })).into_response()
 }
 
+fn being_deployed(tr: Tr, slug: &str) -> Response {
+    detail(
+        StatusCode::CONFLICT,
+        tr.t("api.being_deployed_right_now_try", json!({ "slug": slug })),
+    )
+}
+
 /// Port of `app/main.py:api_delete_custom_service` (`DELETE /api/custom-services/{slug}`).
 async fn delete_custom_service(
     State(state): State<CustomSvcState>,
@@ -720,10 +733,7 @@ async fn delete_custom_service(
         );
     }
     if claim.is_none() {
-        return detail(
-            StatusCode::CONFLICT,
-            tr.t("api.being_deployed_right_now_try", json!({ "slug": slug })),
-        );
+        return being_deployed(tr, &slug);
     }
     let deleted = state.store.with_connection_mut(|conn| {
         let tx = conn.transaction()?;
@@ -763,6 +773,60 @@ pub(crate) fn routes(actions: ActionState) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A delete holds the claim of the service until the definition is gone. An edit that ran
+    /// into it would write the definition again.
+    #[tokio::test]
+    async fn an_edit_during_a_delete_never_brings_the_service_back() {
+        const SLUG: &str = "custom-held";
+        let dir = tempfile::tempdir().unwrap();
+        let options = cashpilot_store_server::OpenOptions {
+            allow_ephemeral_key: true,
+            ..Default::default()
+        };
+        let (store, _) = ServerStore::open(dir.path(), options).unwrap();
+        let store = Arc::new(store);
+        let auth = cashpilot_server_auth::AuthState::new(
+            store.clone(),
+            cashpilot_config::secrets::Secret::new("fixture-secret-key"),
+            cashpilot_server_auth::BearerKeys::default(),
+            0.0,
+            cashpilot_server_auth::SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap();
+        let state = CustomSvcState {
+            store: store.clone(),
+            actions: ActionState::new(Arc::new(auth), None),
+        };
+        let before = json!({"name": "Held", "image": "nginx:1.27", "env": []});
+        save_custom_service(&store, SLUG, &before).unwrap();
+        let edit = || {
+            let mut headers = axum::http::HeaderMap::new();
+            headers.insert("content-type", "application/json".parse().unwrap());
+            let body = json!({"name": "Held", "image": "nginx:1.28", "env": []}).to_string();
+            let path = Path(SLUG.to_owned());
+            update_custom_service(
+                State(state.clone()),
+                Tr::EN,
+                path,
+                headers,
+                Bytes::from(body),
+            )
+        };
+
+        // Stands for a delete that is between its checks and the removal.
+        let delete = state.actions.try_claim(SLUG).unwrap();
+        assert_eq!(edit().await.status(), StatusCode::CONFLICT);
+        let kept = load_custom_service(&store, SLUG).unwrap().unwrap();
+        assert_eq!(kept["image"], "nginx:1.27");
+        store
+            .with_connection(|c| c.execute("DELETE FROM custom_services", []))
+            .unwrap();
+        drop(delete);
+        assert_eq!(edit().await.status(), StatusCode::NOT_FOUND);
+        assert!(load_custom_service(&store, SLUG).unwrap().is_none());
+    }
 
     #[test]
     fn image_refs_match_3x() {

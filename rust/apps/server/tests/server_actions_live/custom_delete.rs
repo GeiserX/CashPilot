@@ -1,5 +1,5 @@
-//! A custom service is never deleted under a deploy of it: that would leave a container
-//! that no definition describes (3.x `_custom_deploying`).
+//! A custom service is never deleted or edited under a deploy of it: that would leave a
+//! container that no definition describes (3.x `_custom_deploying`).
 
 use super::live_helpers::{call, count, local_ip};
 use super::*;
@@ -140,6 +140,39 @@ async fn a_custom_service_is_not_deleted_while_its_first_deploy_runs() {
         assert_eq!(status, StatusCode::OK, "{path}: {answer}");
         assert_eq!(count(&held.env, DEFINITIONS), 0, "{path}");
     }
+}
+
+/// The copies of a first deploy are recorded when it is done. An edit before that could not
+/// know that they would share the folder.
+#[tokio::test]
+async fn a_custom_service_is_not_edited_while_its_first_deploy_runs() {
+    let mut held = held_box(StatusCode::OK).await;
+    held.env.store.with_connection(|c| {
+        let info = json!({"docker_available": true, "features": ["instances"]}).to_string();
+        c.execute("UPDATE workers SET system_info=?", [info])
+            .unwrap()
+    });
+    let deploy = held.start(DEPLOY, json!({"env": {}, "instances": 3}));
+    held.reached_worker().await;
+    let edit = json!({"name": "Held", "image": "nginx:1.27", "env": [], "data_path": "/data"});
+    let put = call(&held.env, Method::PUT, DEFINITION, edit.clone());
+    let (status, answer) = tokio::time::timeout(Duration::from_secs(10), put)
+        .await
+        .expect("the edit waited for the deploy");
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(
+        answer["detail"],
+        "custom-held is being deployed right now. Try again when it is done."
+    );
+
+    held.gate.send_replace(true);
+    let (status, answer) = deploy.await.unwrap();
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(*held.creates.borrow(), 3);
+    let (status, answer) = call(&held.env, Method::PUT, DEFINITION, edit).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    let why = answer["detail"].as_str().unwrap();
+    assert!(why.contains("Scale it to one copy"), "{why}");
 }
 
 #[tokio::test]
