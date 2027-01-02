@@ -1,0 +1,287 @@
+[
+ {
+  "name": "fw_nat_any_source",
+  "find": "-A POSTROUTING -s $GUEST_IP/32 -o $VETH_NS",
+  "replace": "-A POSTROUTING -o $VETH_NS"
+ },
+ {
+  "name": "fw_forward_policy_open",
+  "find": "echo \":FORWARD DROP [0:0]\"",
+  "replace": "echo \":FORWARD ACCEPT [0:0]\""
+ },
+ {
+  "name": "fw_input_policy_open",
+  "find": "echo \":INPUT DROP [0:0]\"",
+  "replace": "echo \":INPUT ACCEPT [0:0]\""
+ },
+ {
+  "name": "fw_reply_both_directions",
+  "find": "-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m",
+  "replace": "-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED -m"
+ },
+ {
+  "name": "fw_ranges_accepted",
+  "find": "-d $cidr -m comment --comment cpvm:$name -j DROP",
+  "replace": "-d $cidr -m comment --comment cpvm:$name -j ACCEPT"
+ },
+ {
+  "name": "fw_desktop_ui_hole",
+  "find": "  if ! is_desktop; then\n    echo \"-A FORWARD -i $TAP -o $VETH_NS -d $UI_IP/32",
+  "replace": "  if true; then\n    echo \"-A FORWARD -i $TAP -o $VETH_NS -d ${UI_IP:-}/32"
+ },
+ {
+  "name": "fw_desktop_lan_reaches_worker",
+  "find": "-A PREROUTING -s $VH_IP/32 -i $VETH_NS",
+  "replace": "-A PREROUTING -i $VETH_NS"
+ },
+ {
+  "name": "fw_host_addrs_error_ignored",
+  "find": "addrs=$(host_addrs) || return 1\n  nets=",
+  "replace": "addrs=$(host_addrs) || true\n  nets="
+ },
+ {
+  "name": "fw_connected_not_dropped",
+  "find": "--comment cpvm:connected-$cidr -j DROP",
+  "replace": "--comment cpvm:connected-$cidr -j RETURN"
+ },
+ {
+  "name": "fw_egress_error_ignored",
+  "find": "ip=$(egress_ip) || return 1\n  echo \"-A FORWARD",
+  "replace": "ip=$(egress_ip) || true\n  echo \"-A FORWARD"
+ },
+ {
+  "name": "fw_host_in_accepts",
+  "find": "echo \"-A CPVM-IN -i $VETH_HOST -m comment --comment $TAG -j DROP\"\n      ;;\n  esac\n}\n\n# Desktop mode: no port",
+  "replace": "echo \"-A CPVM-IN -i $VETH_HOST -m comment --comment $TAG -j ACCEPT\"\n      ;;\n  esac\n}\n\n# Desktop mode: no port"
+ },
+ {
+  "name": "fw_desktop_dnat_passes",
+  "find": "--ctstate DNAT -m comment --comment $TAG -j DROP\"",
+  "replace": "--ctstate DNAT -m comment --comment $TAG -j $pass\""
+ },
+ {
+  "name": "fw_desktop_dest_drops_gone",
+  "find": "      for d in $dsts; do",
+  "replace": "      for d in; do"
+ },
+ {
+  "name": "fw_mangle_accepts",
+  "find": "[ \"$1\" != mangle-CPVM-FWD ] || pass=RETURN",
+  "replace": ":"
+ },
+ {
+  "name": "fw_jump_not_first",
+  "find": "ipt -t \"$table\" -I \"$hook\" 1 -j \"$chain\" || return 1\n      changed=1",
+  "replace": "ipt -t \"$table\" -A \"$hook\" -j \"$chain\" || return 1\n      changed=1"
+ },
+ {
+  "name": "fw_desktop_change_without_cut",
+  "find": "  guard_cut \"the host's rules were rewritten\" || return 1\n",
+  "replace": ""
+ },
+ {
+  "name": "fw_policy_left_open",
+  "find": "      ipt -P FORWARD DROP || return 1\n",
+  "replace": ""
+ },
+ {
+  "name": "fence_legacy_not_emptied",
+  "find": "then ns_backend_empty \"$b\" || true; fi",
+  "replace": "then :; fi"
+ },
+ {
+  "name": "fence_readback_skipped",
+  "find": "  fp_same \"$live\" \"$want\" || return 1\n  printf",
+  "replace": "  printf"
+ },
+ {
+  "name": "fence_same_always",
+  "find": "fp_same() { [ \"$(fp_norm <<<\"$1\")\" = \"$(fp_norm <<<\"$2\")\" ]; }",
+  "replace": "fp_same() { true; }"
+ },
+ {
+  "name": "fence_base_unchecked",
+  "find": "[ \"$(ns_base \"$live\")\" = \"$(ns_base \"$(cat \"$golden\")\")\" ]\n    return",
+  "replace": "return 0"
+ },
+ {
+  "name": "fence_save_error_ignored",
+  "find": "out=$(lim 15 ip netns exec \"$1\" \"$s-save\" 2>/dev/null) || return 1",
+  "replace": "out=$(lim 15 ip netns exec \"$1\" \"$s-save\" 2>/dev/null) || true"
+ },
+ {
+  "name": "fence_drift_not_cut",
+  "find": "      link_cut || { guard_fail \"drift, and the guest could not be cut off\"; return 1; }",
+  "replace": "      :"
+ },
+ {
+  "name": "fence_change_not_cut",
+  "find": "    guard_cut \"$reason\" || { guard_fail \"the guest could not be cut off to rewrite the fence\"; return 1; }\n",
+  "replace": ""
+ },
+ {
+  "name": "fence_conflict_ignored",
+  "find": "    if [ -n \"$r\" ]; then\n      guard_cut \"the route $r overlaps",
+  "replace": "    if false; then\n      guard_cut \"the route $r overlaps"
+ },
+ {
+  "name": "fence_outside_ns_ignored",
+  "find": "  if ! guest_in_ns; then\n    guard_cut",
+  "replace": "  if false; then\n    guard_cut"
+ },
+ {
+  "name": "fence_raise_over_cut",
+  "find": "  elif ! cuts_current; then\n",
+  "replace": "  elif false; then\n"
+ },
+ {
+  "name": "fence_raise_hold_not_reread",
+  "find": "  link_connect || return\n  if guest_held_down; then link_cut; fi",
+  "replace": "  link_connect || return"
+ },
+ {
+  "name": "fence_net_up_leaves_tap",
+  "find": "net_up() {\n  local rc=0\n  nsx ip link set \"$TAP\" down 2>/dev/null || true",
+  "replace": "net_up() {\n  local rc=0"
+ },
+ {
+  "name": "fence_unreadable_is_down",
+  "find": "|| { echo unreadable; return 0; }\n  if grep",
+  "replace": "|| { echo down; return 0; }\n  if grep"
+ },
+ {
+  "name": "sleep_hold_ignored",
+  "find": "sleep_held() { [ -e \"$RUN_DIR/asleep\" ]; }",
+  "replace": "sleep_held() { false; }"
+ },
+ {
+  "name": "sleep_no_cut",
+  "find": "    guest_cut_now \"$why\"\n    [ \"$(hold_read)\"",
+  "replace": "    [ \"$(hold_read)\""
+ },
+ {
+  "name": "sleep_unrecorded_stays_on",
+  "find": "stopped until you start it again\" off",
+  "replace": "stopped until you start it again\""
+ },
+ {
+  "name": "wake_keeps_public_ip",
+  "find": "if rm -f \"$STATE/egress\" && [ ! -e \"$STATE/egress\" ] && gen_bump",
+  "replace": "if gen_bump"
+ },
+ {
+  "name": "wake_keeps_generation",
+  "find": "[ ! -e \"$STATE/egress\" ] && gen_bump; then",
+  "replace": "[ ! -e \"$STATE/egress\" ]; then"
+ },
+ {
+  "name": "wake_ends_newer_sleep",
+  "find": "[ \"$(hold_read)\" != \"$hold\" ] || rm -f \"$RUN_DIR/asleep\"",
+  "replace": "rm -f \"$RUN_DIR/asleep\""
+ },
+ {
+  "name": "wake_does_not_wait",
+  "find": "  flock -w \"$((GUARD_LIMIT + 5))\" 9 || true\n",
+  "replace": ""
+ },
+ {
+  "name": "rollback_golden_lost",
+  "find": "      if state_commit --locked \"$_FR_GOLDEN_PREV\" \"$STATE/fence.golden\"; then",
+  "replace": "      if true; then"
+ },
+ {
+  "name": "rollback_dirty_mark_cleared",
+  "find": "  if [ \"$_FR_INHERITED_DIRTY\" = 1 ]; then\n    # Preserve an inherited dirty marker until a complete, verified publish.\n    :",
+  "replace": "  if [ \"$_FR_INHERITED_DIRTY\" = 1 ]; then\n    rm -f \"$STATE/fence.publishing\""
+ },
+ {
+  "name": "rollback_stop_marker_not_restored",
+  "find": "  _start_restore_stopped || rrc=1\n",
+  "replace": ""
+ },
+ {
+  "name": "rollback_over_newer_stop",
+  "find": "  if stop_held; then return 1; fi\n  _start_restore_stopped",
+  "replace": "  _start_restore_stopped"
+ },
+ {
+  "name": "rollback_unit_not_verified",
+  "find": "    _start_verify_unit_stopped || rb_state=failed\n",
+  "replace": "    :\n"
+ },
+ {
+  "name": "rollback_leak_mark_not_restored",
+  "find": "  for f in \"${gone[@]}\"; do\n    { : >\"$f\"; } 2>/dev/null && continue",
+  "replace": "  for f in \"${gone[@]}\"; do\n    continue"
+ },
+ {
+  "name": "proof_leak_not_held",
+  "find": "    if [ -z \"${SELFTEST_LEAK_WAS:-}\" ] || ! leak_held; then leak_hold; fi",
+  "replace": "    :"
+ },
+ {
+  "name": "proof_leak_hold_not_written",
+  "find": "  if ! { : >\"$STATE/leak\"; } 2>/dev/null; then",
+  "replace": "  if false; then"
+ },
+ {
+  "name": "proof_refused_is_fine",
+  "find": "case \"$r\" in reached | refused) ;; *) return 0 ;; esac",
+  "replace": "case \"$r\" in reached) ;; *) return 0 ;; esac"
+ },
+ {
+  "name": "proof_changed_fence_kept",
+  "find": "  if [ \"$leak\" != true ] && [ \"$snap1\" != \"$snap0\" ]; then",
+  "replace": "  if false; then"
+ },
+ {
+  "name": "proof_without_live_control",
+  "find": "  if [ \"$live\" = 0 ]; then\n    bad=1;",
+  "replace": "  if [ \"$live\" = 0 ]; then\n    bad=$bad;"
+ },
+ {
+  "name": "undo_while_guard_runs",
+  "find": "  flock -w 60 9 || die \"a guard pass",
+  "replace": "  flock -w 60 9 || say \"a guard pass"
+ },
+ {
+  "name": "undo_without_install_lock",
+  "find": "install_lock || die \"an install, another remove",
+  "replace": "install_lock || say \"an install, another remove"
+ },
+ {
+  "name": "undo_fence_with_guest_alive",
+  "find": "{ { [ -n \"$gpids\" ] || pidfile_guest_left; } && ! link_cut; }",
+  "replace": "false"
+ },
+ {
+  "name": "undo_one_backend",
+  "find": "  for b in iptables iptables-legacy iptables-nft; do",
+  "replace": "  for b in iptables; do"
+ },
+ {
+  "name": "undo_mangle_left",
+  "find": "printf '%s\\n' \"${HOST_CHAINS[@]}\" \"mangle CPVM-FWD FORWARD\"",
+  "replace": "printf '%s\\n' \"${HOST_CHAINS[@]}\""
+ },
+ {
+  "name": "undo_rules_unread_is_clean",
+  "find": "    left+=(\"host firewall rules (they could not be read)\")\n  elif grep",
+  "replace": "    :\n  elif grep"
+ },
+ {
+  "name": "undo_deletes_users_user",
+  "find": "  if ! is_desktop || [ \"$(json_bool \"$L_USER_CREATED\")\" = true ]; then\n    if id \"$SVC_USER\" >/dev/null 2>&1; then\n      userdel",
+  "replace": "  if true; then\n    if id \"$SVC_USER\" >/dev/null 2>&1; then\n      userdel"
+ },
+ {
+  "name": "undo_deletes_users_trusted_zone",
+  "find": "    host_rules_remove keep-firewalld\n",
+  "replace": "    host_rules_remove\n"
+ },
+ {
+  "name": "undo_entry_points_too_early",
+  "find": "    if [ -z \"$left\" ] && ! desktop_entry_points_remove; then",
+  "replace": "    if ! desktop_entry_points_remove; then"
+ }
+]
