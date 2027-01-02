@@ -6,8 +6,8 @@ use axum::{
 };
 use cashpilot_payout_store::{Recorded, server};
 use cashpilot_payouts::{
-    CashoutEntry, Progress, Projection, Rates, SeriesPoint, Tier, balance_usd_rate,
-    daily_rate_series, discontinued_balance, lifetime_earned, utc_day,
+    CashoutEntry, Lifetime, Payout, Progress, Projection, Rates, SeriesPoint, Tier,
+    balance_usd_rate, daily_rate_series, discontinued_balance, lifetime_earned, utc_day,
 };
 use cashpilot_pricing::is_points;
 use chrono::NaiveDate;
@@ -281,6 +281,31 @@ fn mapped_progress(
     Some((progress, meta))
 }
 
+fn custom_lifetime(payouts: &[Payout<'_>]) -> Lifetime {
+    let mut total = 0.0;
+    let mut confirmed_count = 0;
+    let mut all_priced = true;
+    for row in payouts.iter().filter(|p| p.confirmed) {
+        confirmed_count += 1;
+        let rate =
+            if row.currency.trim().is_empty() || row.currency.trim().eq_ignore_ascii_case("USD") {
+                Some(1.0)
+            } else {
+                row.fx_rate_usd.filter(|r| r.is_finite() && *r > 0.0)
+            };
+        match rate {
+            Some(r) => total += row.amount * r,
+            None => all_priced = false,
+        }
+    }
+    let earned = (confirmed_count > 0 && all_priced && total.is_finite())
+        .then(|| format!("{total:.12}").parse::<f64>().unwrap_or(total));
+    Lifetime {
+        earned,
+        confirmed_count,
+    }
+}
+
 pub(super) async fn show(
     State(app): State<Arc<App>>,
     caller: Role,
@@ -424,13 +449,17 @@ pub(super) async fn show(
     }
     let balance = progress.current_balance;
     let ledger = confirmed.iter().map(|r| r.as_payout()).collect::<Vec<_>>();
-    let lifetime = lifetime_earned(
-        lifetime_balance,
-        &unit,
-        policy,
-        &ledger,
-        effective_node_lifetime,
-    );
+    let lifetime = if is_custom {
+        custom_lifetime(&ledger)
+    } else {
+        lifetime_earned(
+            lifetime_balance,
+            &unit,
+            policy,
+            &ledger,
+            effective_node_lifetime,
+        )
+    };
     let fiat = live_rates
         .fiat
         .iter()

@@ -662,16 +662,42 @@ async fn manual_payout_and_progress_succeed_for_active_custom_service_and_404_wh
 
     let after = get(&app, "/api/services/custom-my-app/payout-progress").await;
     assert_eq!(after["confirmed_payout_count"], 1);
+    assert_eq!(after["lifetime_earned"], 25.0);
     assert_eq!(after["record_currency"], "USD");
 
+    // Adding an unpriced past-dated EUR cash-out keeps the count and turns the USD total unknown.
+    let unpriced = add(
+        &app,
+        json!({
+            "platform": "custom-my-app",
+            "amount": 10.0,
+            "currency": "EUR",
+            "method": "SEPA",
+            "date": "2026-02-15"
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(unpriced["ok"], true);
+    assert_eq!(unpriced["currency"], "EUR");
+    assert_eq!(unpriced["priced"], false);
+    let unpriced_id = unpriced["id"].as_i64().unwrap();
+
+    let mixed = get(&app, "/api/services/custom-my-app/payout-progress").await;
+    assert_eq!(mixed["confirmed_payout_count"], 2);
+    assert!(mixed["lifetime_earned"].is_null(), "mixed={mixed}");
+    assert_eq!(mixed["record_currency"], "USD");
+
     let listed = get(&app, &format!("{BASE}?platform=custom-my-app")).await;
-    assert_eq!(listed["confirmed"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["confirmed"].as_array().unwrap().len(), 2);
     assert_eq!(listed["confirmed"][0]["id"], id);
     assert_eq!(listed["confirmed"][0]["platform"], "custom-my-app");
     assert_eq!(listed["confirmed"][0]["amount"], 20.0);
     assert_eq!(listed["confirmed"][0]["currency"], "EUR");
     assert_eq!(listed["confirmed"][0]["fx_rate_usd"], 1.25);
     assert_eq!(listed["confirmed"][0]["method"], "SEPA");
+    assert_eq!(listed["confirmed"][1]["id"], unpriced_id);
+    assert!(listed["confirmed"][1]["fx_rate_usd"].is_null());
 
     admin_db
         .execute(
@@ -703,19 +729,20 @@ async fn manual_payout_and_progress_succeed_for_active_custom_service_and_404_wh
     .await;
 
     let still_listed = get(&app, &format!("{BASE}?platform=custom-my-app")).await;
-    assert_eq!(still_listed["confirmed"].as_array().unwrap().len(), 1);
-    assert_eq!(still_listed["confirmed"][0]["id"], id);
+    assert_eq!(still_listed["confirmed"].as_array().unwrap().len(), 2);
 
-    let removed = call(
-        &app,
-        Some(Caller::Writer),
-        "DELETE",
-        &format!("{BASE}/{id}"),
-        "",
-        200,
-    )
-    .await;
-    assert_eq!(removed, json!({"ok": true, "id": id, "removed": true}));
+    for row_id in [id, unpriced_id] {
+        let removed = call(
+            &app,
+            Some(Caller::Writer),
+            "DELETE",
+            &format!("{BASE}/{row_id}"),
+            "",
+            200,
+        )
+        .await;
+        assert_eq!(removed, json!({"ok": true, "id": row_id, "removed": true}));
+    }
     assert_eq!(
         get(&app, &format!("{BASE}?platform=custom-my-app")).await,
         json!({"confirmed": [], "probable": []})

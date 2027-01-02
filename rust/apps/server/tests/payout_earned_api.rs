@@ -539,6 +539,21 @@ async fn custom_service_created_via_api_accepts_manual_payout_and_counts_in_tota
     assert_eq!(usd_out["priced"], true);
     let usd_id = usd_out["id"].as_i64().unwrap();
 
+    let progress_usd = get_json(&app, &format!("/api/services/{slug}/payout-progress")).await;
+    assert_eq!(
+        progress_usd["confirmed_payout_count"], 1,
+        "progress_usd={progress_usd}"
+    );
+    assert_eq!(
+        progress_usd["lifetime_earned"],
+        json!(25.0),
+        "progress_usd={progress_usd}"
+    );
+    assert_eq!(
+        progress_usd["record_currency"], "USD",
+        "progress_usd={progress_usd}"
+    );
+
     let (st, eur_out) = send_admin_json(
         &app,
         "POST",
@@ -559,10 +574,15 @@ async fn custom_service_created_via_api_accepts_manual_payout_and_counts_in_tota
     );
     assert_eq!(eur_out["ok"], true);
     assert_eq!(eur_out["currency"], "EUR");
+    assert_eq!(eur_out["priced"], false);
     let eur_id = eur_out["id"].as_i64().unwrap();
 
     let progress = get_json(&app, &format!("/api/services/{slug}/payout-progress")).await;
     assert_eq!(progress["confirmed_payout_count"], 2, "progress={progress}");
+    assert!(
+        progress["lifetime_earned"].is_null(),
+        "25 USD plus unpriced 10 EUR must yield null lifetime_earned: {progress}"
+    );
     assert_eq!(progress["record_currency"], "USD", "progress={progress}");
 
     let summary = get_json(&app, "/api/earnings/summary").await;
