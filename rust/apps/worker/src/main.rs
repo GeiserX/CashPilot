@@ -1054,16 +1054,21 @@ fn gvisor_probe() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Every unit test in this binary holds this. One of them sends SIGTERM to the whole process, and
+/// that may not reach a test that runs beside it.
+#[cfg(all(test, unix))]
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::process::Command;
 
-    // NOTE: This test sends SIGTERM to the entire test process (`std::process::id()`) and therefore
-    // MUST remain the only unit test in this binary so it cannot kill sibling tests running in
-    // parallel. All scenarios run in it, one after the other.
+    // NOTE: This test sends SIGTERM to the entire test process (`std::process::id()`). All
+    // scenarios run in it, one after the other.
     #[test]
     fn sigterm_is_never_lost_during_startup_or_the_http_handoff() {
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().join("data");
         std::fs::create_dir_all(&data_dir).unwrap();
@@ -1158,7 +1163,7 @@ mod tests {
 
 #[cfg(all(test, target_os = "linux"))]
 mod diag_dump_tests {
-    use super::platform_diag_dump;
+    use super::{ONE_AT_A_TIME, platform_diag_dump};
     use cashpilot_worker::procnet::{AF_INET_NUM, SocketRow};
     use std::net::TcpListener;
 
@@ -1181,6 +1186,7 @@ mod diag_dump_tests {
     /// limit counts what was read, not what was kept.
     #[test]
     fn a_dump_that_reached_its_limit_is_cut() {
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let open: Vec<TcpListener> = (0..3)
             .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
             .collect();
