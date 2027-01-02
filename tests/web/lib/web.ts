@@ -28,9 +28,34 @@ export function cut(src: string, start: string, end: string): string {
   return src.slice(from, to);
 }
 
+/**
+ * Each script element of a page: its start tag and its body. A browser reads the tag
+ * name in any case and ends the body at the first `</script`, so this does the same,
+ * by position and without a regular expression for the tag.
+ */
+export function scriptElements(html: string): { tag: string; body: string }[] {
+  const lower = html.toLowerCase();
+  const found: { tag: string; body: string }[] = [];
+  let at = 0;
+  for (;;) {
+    const start = lower.indexOf('<script', at);
+    if (start < 0) return found;
+    at = start + '<script'.length;
+    if (!' \t\n\r\f/>'.includes(lower[at] ?? '')) continue; // another tag, such as <scripts>
+    const open = lower.indexOf('>', at);
+    if (open < 0) return found;
+    const close = lower.indexOf('</script', open);
+    found.push({ tag: html.slice(start, open + 1), body: html.slice(open + 1, close < 0 ? html.length : close) });
+    if (close < 0) return found;
+    at = close;
+  }
+}
+
 /** One function of an indented script, by name. */
 export function functionSource(src: string, name: string): string {
-  return `${cut(src, `  function ${name}(`, '\n  }\n')}\n  }\n`;
+  const head = ['  function ', '  async function '].map(kind => `${kind}${name}(`).find(line => src.includes(`\n${line}`));
+  if (!head) throw new Error(`no function ${name}`);
+  return `${cut(src, head, '\n  }\n')}\n  }\n`;
 }
 
 /** Runs `code` with `globals` in place of the page's, and returns the `names` it declares. */
@@ -49,3 +74,20 @@ export const { t, CPI18N } = loadI18n();
 
 export const escapeHtml = (s: unknown) => String(s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/** Runs `body` with the page in another time zone. */
+export function inZone<T>(zone: string, body: () => T): T {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    return body();
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+}
+
+/** Lets every promise that is ready run. */
+export async function settle() {
+  for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+}

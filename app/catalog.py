@@ -1206,9 +1206,10 @@ def priority_key(service: dict[str, Any]) -> tuple[bool, int]:
 def catalog_order_key(service: dict[str, Any]) -> tuple[bool, int, str, bytes]:
     """The order of the Catalog page: priority first, then category, then name.
 
-    filterCatalog in app/static/js/app.js sorts the page this way, and
-    tests/test_catalog_page_order_js.py checks that it matches this key. Use it
-    for any other list of the catalog, such as the onboarding sign-up step.
+    filterCatalog in app/static/js/app.js sorts the page the same way.
+    tests/web/catalog_page_order.test.ts checks the page's priority, category and
+    name order, but does not compare it with this function. Use it for any other
+    list of the catalog, such as the onboarding sign-up step.
     Ignore case and combining marks. Equal keys keep the catalog order.
     """
     name = unicodedata.normalize("NFD", str(service.get("name", "")).lower())

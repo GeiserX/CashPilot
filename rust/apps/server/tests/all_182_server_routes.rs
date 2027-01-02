@@ -1838,25 +1838,34 @@ async fn f4_m1c_token_enrolled_worker_cannot_reissue_with_shared_key() {
     );
 }
 
-/// F4 (M2b): `POST /register` with a wrong setup token MUST be rejected.
+/// F4 (M2b): `POST /register` with a wrong setup token MUST be rejected, whatever the
+/// password: the first-run form reads a 403 as "the token is wrong" and then also shows
+/// its own password error. No account may be left behind.
 #[tokio::test]
 async fn f4_m2b_register_rejects_wrong_setup_token() {
     let env = setup_server(false, false);
-    let pw = test_strong_pw_bang();
-    let mut req = Request::post("/register")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(format!(
-            "setup_token=completely-wrong-token&username=owner&password={pw}&password_confirm={pw}"
-        )))
-        .unwrap();
-    req.extensions_mut()
-        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 44444))));
-    let resp = env.app.clone().oneshot(req).await.unwrap();
-    assert_eq!(
-        resp.status(),
-        StatusCode::FORBIDDEN,
-        "wrong setup token must be rejected with 403"
-    );
+    let (pw, short) = (test_strong_pw_bang(), test_short_pw());
+    for (password, confirm) in [(&pw, &pw), (&short, &short), (&pw, &short)] {
+        let mut req = Request::post("/register")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "setup_token=completely-wrong-token&username=owner&password={password}&password_confirm={confirm}"
+            )))
+            .unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 44444))));
+        let resp = env.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::FORBIDDEN,
+            "wrong setup token must be rejected with 403"
+        );
+    }
+    let users: i64 = env.store.with_connection(|conn| {
+        conn.query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))
+            .unwrap()
+    });
+    assert_eq!(users, 0, "a refused first-run form must create no account");
 }
 
 /// F4 (M3d): `POST /login` MUST enforce the login rate limiter (6th attempt returns 429).

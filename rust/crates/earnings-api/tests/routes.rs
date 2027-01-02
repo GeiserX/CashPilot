@@ -52,7 +52,7 @@ async fn get(app: &Router, route: &str, status: u16) -> Value {
     serde_json::from_slice(&body).unwrap()
 }
 
-// tests/test_beads_batch_19.py, test_earnings_age_js.py, test_lifetime_earned.py.
+// tests/test_beads_batch_19.py, tests/web/earnings_age.test.ts, test_lifetime_earned.py.
 #[tokio::test]
 async fn empty_unknown_and_measured_zero_are_distinct() {
     let empty = app(&[], Context::default());
