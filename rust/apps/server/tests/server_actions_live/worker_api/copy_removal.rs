@@ -2,8 +2,21 @@
 
 use super::*;
 
-const COPY: &str = "/api/proxies/1/copies/1/honeygain";
-const ON_WORKER: &str = "/api/proxied/honeygain/1";
+/// The proxy `seed_proxy` makes, with its copy, as proxy `id`. Running removals are kept per proxy
+/// for the whole process, so every test here has its own `id`. Returns the path of the copy.
+fn seed(env: &TestEnv, id: i64) -> String {
+    seed_proxy(env, false);
+    env.store.with_connection(|c| {
+        c.execute("DELETE FROM proxied_copies", []).unwrap();
+        c.execute("UPDATE proxies SET id=?", [id]).unwrap();
+        c.execute(
+            "INSERT INTO proxied_copies(proxy_id,worker_id,slug) VALUES(?,1,'honeygain')",
+            [id],
+        )
+        .unwrap();
+    });
+    format!("/api/proxies/{id}/copies/1/honeygain")
+}
 
 fn removing(env: &TestEnv) -> Vec<bool> {
     env.store.with_connection(|c| {
@@ -25,14 +38,15 @@ async fn heartbeat(env: &TestEnv) {
 }
 
 /// Waits for the worker to be asked `times` times, then for the answer to be stored.
-async fn asked(env: &TestEnv, seen: &Capture, times: usize, then: &[bool]) {
+async fn asked(env: &TestEnv, seen: &Capture, id: i64, times: usize, then: &[bool]) {
+    let path = format!("/api/proxied/honeygain/{id}");
     let mut count = 0;
     for _ in 0..200 {
         count = {
             let seen = seen.0.lock().unwrap();
             let removals = seen
                 .iter()
-                .filter(|s| s.method == Method::DELETE && s.path == ON_WORKER);
+                .filter(|s| s.method == Method::DELETE && s.path == path);
             removals.count()
         };
         if count == times && removing(env) == then {
@@ -49,9 +63,9 @@ async fn asked(env: &TestEnv, seen: &Capture, times: usize, then: &[bool]) {
 #[tokio::test]
 async fn a_refusal_lists_the_copy_as_it_was() {
     let (env, seen) = setup().await;
-    seed_proxy(&env, false);
+    let copy = seed(&env, 61);
     set_worker_mode(&seen, WorkerMode::Busy);
-    let (status, body) = call(&env, Method::DELETE, COPY, json!({})).await;
+    let (status, body) = call(&env, Method::DELETE, &copy, json!({})).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["detail"], "busy");
     assert_eq!(removing(&env), [false]);
@@ -59,36 +73,36 @@ async fn a_refusal_lists_the_copy_as_it_was() {
     // No removal waits, so the next heartbeat asks for none.
     heartbeat(&env).await;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-    asked(&env, &seen, 1, &[false]).await;
+    asked(&env, &seen, 61, 1, &[false]).await;
 }
 
 #[tokio::test]
 async fn a_refusal_on_the_retry_lists_the_copy_again() {
-    for refusal in [WorkerMode::Busy, WorkerMode::KeyRefused] {
+    for (id, refusal) in [(62, WorkerMode::Busy), (63, WorkerMode::KeyRefused)] {
         let (env, seen) = setup().await;
-        seed_proxy(&env, false);
+        let copy = seed(&env, id);
         // 503: the worker may still be removing it.
         set_worker_mode(&seen, WorkerMode::Worker5xx);
-        let (status, body) = call(&env, Method::DELETE, COPY, json!({})).await;
+        let (status, body) = call(&env, Method::DELETE, &copy, json!({})).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{body}");
         assert_eq!(body["status"], "removing");
         assert_eq!(removing(&env), [true]);
 
         // Still no answer: it waits for the heartbeat after this one.
         heartbeat(&env).await;
-        asked(&env, &seen, 2, &[true]).await;
+        asked(&env, &seen, id, 2, &[true]).await;
 
         set_worker_mode(&seen, refusal);
         heartbeat(&env).await;
-        asked(&env, &seen, 3, &[false]).await;
+        asked(&env, &seen, id, 3, &[false]).await;
     }
 }
 
 #[tokio::test]
 async fn a_proxy_says_whether_its_copies_run_or_are_being_removed() {
     let (env, seen) = setup().await;
-    seed_proxy(&env, false);
-    let delete = || call(&env, Method::DELETE, "/api/proxies/1", json!({}));
+    let copy = seed(&env, 64);
+    let delete = || call(&env, Method::DELETE, "/api/proxies/64", json!({}));
     let (status, body) = delete().await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(
@@ -97,7 +111,7 @@ async fn a_proxy_says_whether_its_copies_run_or_are_being_removed() {
     );
 
     set_worker_mode(&seen, WorkerMode::Worker5xx);
-    call(&env, Method::DELETE, COPY, json!({})).await;
+    call(&env, Method::DELETE, &copy, json!({})).await;
     let (status, body) = delete().await;
     assert_eq!(status, StatusCode::CONFLICT);
     let text = body["detail"].as_str().unwrap();
@@ -107,7 +121,7 @@ async fn a_proxy_says_whether_its_copies_run_or_are_being_removed() {
     // One copy that stays is enough to ask for its removal.
     env.store.with_connection(|c| {
         c.execute(
-            "INSERT INTO proxied_copies(proxy_id,worker_id,slug) VALUES(1,1,'grass')",
+            "INSERT INTO proxied_copies(proxy_id,worker_id,slug) VALUES(64,1,'grass')",
             [],
         )
         .unwrap();
@@ -124,7 +138,7 @@ async fn a_proxy_says_whether_its_copies_run_or_are_being_removed() {
     });
     set_worker_mode(&seen, WorkerMode::Normal);
     heartbeat(&env).await;
-    asked(&env, &seen, 2, &[]).await;
+    asked(&env, &seen, 64, 2, &[]).await;
     assert_eq!(delete().await.0, StatusCode::OK);
     assert_eq!(count(&env, "SELECT count(*) FROM proxies"), 0);
 }

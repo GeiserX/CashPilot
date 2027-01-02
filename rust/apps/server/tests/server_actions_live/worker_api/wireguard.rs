@@ -3,15 +3,20 @@
 
 use super::*;
 
+/// A WireGuard file with the private key `n`.
+fn file(endpoint: &str, n: u8) -> String {
+    let key = |n: u8| STANDARD.encode([n; 32]);
+    format!(
+        "[Interface]\nPrivateKey={}\nAddress=10.0.0.9/32\n[Peer]\nPublicKey={}\nEndpoint={endpoint}\nAllowedIPs=0.0.0.0/0",
+        key(n),
+        key(200)
+    )
+}
+
 /// A WireGuard proxy `id`, and a worker that takes copies. `TestTunnel` is kept per proxy for the
 /// whole process, so every test here has its own `id`.
 fn vpn(env: &TestEnv, id: i64) {
-    let key = |n: u8| STANDARD.encode([n; 32]);
-    let config = format!(
-        "[Interface]\nPrivateKey={}\nAddress=10.0.0.9/32\n[Peer]\nPublicKey={}\nEndpoint=example.org:51820\nAllowedIPs=0.0.0.0/0",
-        key(1),
-        key(2)
-    );
+    let config = file("example.org:51820", 1);
     let definition = json!({"name": "Home VPN", "kind": "wireguard", "host": "example.org",
         "port": 51820, "wg_config": config});
     let definition = env.store.fernet().encrypt_value(&definition.to_string());
@@ -83,7 +88,7 @@ async fn refused_with(env: &TestEnv, path: &str, body: Value, says: &str) {
 async fn a_copy_that_needs_a_second_tunnel_is_refused() {
     let (env, seen) = setup().await;
     copy_fixture(&env);
-    vpn(&env, 1);
+    vpn(&env, 53);
     insert_worker(&env.store, "b2", "Other", "", "online", None, "[]");
     let none: &[&str] = &[];
     let raw: &[&str] = &["NET_RAW"];
@@ -98,14 +103,14 @@ async fn a_copy_that_needs_a_second_tunnel_is_refused() {
         (vec![(1, "grass", false)], raw, false),
         (vec![(1, "grass", true)], none, false),
     ] {
-        copies(&env, 1, &rows);
+        copies(&env, 53, &rows);
         deployed(&env, caps);
         seen.0.lock().unwrap().clear();
         if fits {
-            let (status, answer) = call(&env, Method::POST, ADD, add()).await;
+            let (status, answer) = call(&env, Method::POST, "/api/proxies/53/copies", add()).await;
             assert_eq!(status, StatusCode::OK, "{rows:?} {caps:?}: {answer}");
         } else {
-            refused_with(&env, ADD, add(), SECOND).await;
+            refused_with(&env, "/api/proxies/53/copies", add(), SECOND).await;
             seen.empty();
         }
     }
@@ -115,11 +120,11 @@ async fn a_copy_that_needs_a_second_tunnel_is_refused() {
 async fn a_service_routed_through_the_vpn_needs_it_for_itself() {
     let (env, seen) = setup().await;
     copy_fixture(&env);
-    vpn(&env, 1);
+    vpn(&env, 54);
     let mut body = honey();
-    body["route"] = json!(1);
+    body["route"] = json!(54);
     body["route_acknowledged"] = json!(["account_risk"]);
-    copies(&env, 1, &[(1, "grass", false)]);
+    copies(&env, 54, &[(1, "grass", false)]);
     refused_with(&env, "/api/deploy/honeygain?worker_id=1", body, SECOND).await;
     seen.empty();
 }
@@ -128,14 +133,14 @@ async fn a_service_routed_through_the_vpn_needs_it_for_itself() {
 async fn a_worker_too_old_for_wireguard_is_not_asked() {
     let (env, seen) = setup().await;
     copy_fixture(&env);
-    vpn(&env, 1);
+    vpn(&env, 55);
     features(&env, &[]);
     let mut routed = honey();
-    routed["route"] = json!(1);
+    routed["route"] = json!(55);
     routed["route_acknowledged"] = json!(["account_risk"]);
     for (path, body) in [
-        ("/api/proxies/1/test?worker_id=1", json!({})),
-        (ADD, add()),
+        ("/api/proxies/55/test?worker_id=1", json!({})),
+        ("/api/proxies/55/copies", add()),
         ("/api/deploy/honeygain?worker_id=1", routed),
     ] {
         refused_with(&env, path, body, OLD).await;
@@ -202,7 +207,116 @@ async fn a_test_without_an_answer_holds_the_file_for_half_a_minute() {
     pass(25).await;
     refused_with(&env, test, json!({}), RUNNING).await;
     pass(6).await;
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    let (status, answer) = call(&env, Method::POST, test, json!({})).await;
+    // A task of its own lets the file go.
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let (status, answer) = call(&env, Method::POST, test, json!({})).await;
+            if status == StatusCode::OK {
+                return;
+            }
+            assert!(answer.to_string().contains(RUNNING), "{answer}");
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the file is still held");
+}
+
+/// The definition of a proxy as it is stored, with its secrets.
+fn stored(env: &TestEnv, id: i64) -> Value {
+    let text: String = env.store.with_connection(|c| {
+        c.query_row(
+            "SELECT definition_encrypted FROM proxies WHERE id=?",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    serde_json::from_str(&env.store.fernet().decrypt_value(&text).unwrap()).unwrap()
+}
+
+/// The page never gets the file back, so an edit that does not send one keeps the stored one.
+#[tokio::test]
+async fn an_edit_keeps_replaces_or_drops_the_wireguard_file() {
+    let (env, seen) = setup().await;
+    vpn(&env, 56);
+    copies(&env, 56, &[(1, "grass", false)]);
+    let path = "/api/proxies/56";
+    let edit = async |body: Value| call(&env, Method::PATCH, path, body).await;
+    let first = file("example.org:51820", 1);
+
+    for body in [
+        json!({"name": "VPN one"}),
+        json!({"name": "VPN two", "kind": "wireguard", "wg_config": ""}),
+        json!({"name": "VPN three", "host": "other.example.net", "port": 1}),
+    ] {
+        let (status, view) = edit(body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        let now = stored(&env, 56);
+        assert_eq!(now["name"], body["name"]);
+        assert_eq!(now["wg_config"], json!(first), "{body}");
+        assert_eq!(
+            (&now["host"], &now["port"]),
+            (&json!("example.org"), &json!(51820))
+        );
+    }
+
+    // Without a file there is no VPN, and the refused edit changes nothing.
+    copies(&env, 56, &[]);
+    let before = stored(&env, 56);
+    let (status, answer) = edit(json!({"clear_wg_config": true})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(stored(&env, 56), before);
+
+    let second = file("203.0.113.9:443", 3);
+    let (status, view) = edit(json!({"wg_config": second})).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    let now = stored(&env, 56);
+    assert_eq!(now["wg_config"], json!(second));
+    assert_eq!(
+        (&now["host"], &now["port"]),
+        (&json!("203.0.113.9"), &json!(443))
+    );
+    assert_eq!(view["wg"]["endpoint"], "203.0.113.9:443");
+
+    let other = json!({"kind": "socks5", "host": "pr.example.net", "port": 1080});
+    let (status, view) = edit(other).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["secrets"]["wg_config"], false);
+    assert_eq!(view["wg"], Value::Null);
+    let now = stored(&env, 56);
+    assert_eq!(now["wg_config"], "");
+    assert!(now["wg"].is_null(), "the old VPN is still described");
+    seen.empty();
+}
+
+/// A SOCKS5 proxy has no use for a file it is sent, so the keys in it are not kept.
+#[tokio::test]
+async fn another_kind_of_proxy_does_not_keep_a_wireguard_file() {
+    let (env, _) = setup().await;
+    let body = json!({"name": "P", "kind": "socks5", "host": "pr.example.net", "port": 1080,
+        "wg_config": file("example.org:51820", 1)});
+    let (status, view) = call(&env, Method::POST, "/api/proxies", body).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(stored(&env, view["id"].as_i64().unwrap())["wg_config"], "");
+}
+
+/// MystNodes carries its traffic over UDP: a VPN passes it, a SOCKS5 proxy does not.
+#[tokio::test]
+async fn a_service_on_udp_runs_through_a_vpn_and_asks_for_the_no_inbound_tick() {
+    let (env, _) = setup().await;
+    vpn(&env, 57);
+    let needs = "/api/proxies/57/copies/needs?slug=mysterium";
+    let (status, answer) = call(&env, Method::GET, needs, Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["refusal"], Value::Null, "{answer}");
+    let asked = answer["needs"].to_string();
+    assert!(asked.contains("no_inbound"), "{answer}");
+
+    let plain = json!({"kind": "socks5", "host": "pr.example.net", "port": 1080});
+    let (status, view) = call(&env, Method::PATCH, "/api/proxies/57", plain).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    let (_, answer) = call(&env, Method::GET, needs, Value::Null).await;
+    let refusal = answer["refusal"].as_str().unwrap();
+    assert!(refusal.contains("UDP"), "{refusal}");
 }

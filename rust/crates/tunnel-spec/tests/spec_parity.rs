@@ -260,6 +260,57 @@ fn secret_files_for_all_kinds() {
     assert_eq!(files["login_server"], "https://hs.example");
 }
 
+/// The tunnel reads the keys from its own files: `wg setconf` takes nothing but keys, and the
+/// server's address is a file of its own, so a server that moves is followed.
+#[test]
+fn a_wireguard_tunnel_gets_its_files_and_every_private_key_is_masked() {
+    let [private, public, shared] = [1u8, 2, 3].map(|n| {
+        let pair = ["AQEB", "AgIC", "AwMD"][usize::from(n) - 1];
+        format!("{}{}=", pair.repeat(10), &pair[..3])
+    });
+    let config = format!(
+        "[Interface]\nPrivateKey = {private}\nAddress = 10.64.12.7/32\nDNS = 10.64.0.1\n\
+         [Peer]\nPublicKey = {public}\nPresharedKey = {shared}\nAllowedIPs = 0.0.0.0/0, ::/0\n\
+         Endpoint = vpn.example.net:51820\n"
+    );
+    let proxy = json!({"kind": "wireguard", "wg_config": config});
+    let proxy = proxy.as_object().unwrap();
+    let files =
+        secret_files_with_ip(proxy, Some("198.51.100.4"), "p7", Some("203.0.113.9")).unwrap();
+    for (name, value) in [
+        ("kind", "wireguard"),
+        ("own_ip", "198.51.100.4"),
+        ("proxy_host", "vpn.example.net"),
+        ("proxy_ip", "203.0.113.9"),
+        ("proxy_port", "51820"),
+        ("wg_peer_pub", public.as_str()),
+        ("wg_address", "10.64.12.7/32"),
+        ("wg_mtu", "1420"),
+        ("wg_dns", "10.64.0.1"),
+    ] {
+        assert_eq!(files[name], value, "{name}");
+    }
+    let conf = &files["wg_conf"];
+    assert!(conf.contains(&private) && conf.contains(&shared));
+    for gone in ["Address", "DNS", "Endpoint", "vpn.example.net"] {
+        assert!(!conf.contains(gone), "{gone}");
+    }
+
+    // Each key on its own, not only the whole file: an error can quote one line of it.
+    let from_proxy = redact::proxy_secret_values(proxy);
+    assert!(from_proxy.contains(&config));
+    for secrets in [from_proxy, redact::file_secrets(&files)] {
+        let line = format!("bad line: {private} {shared} {public}");
+        assert_eq!(
+            redact::redact(&line, &secrets),
+            format!("bad line: *** *** {public}")
+        );
+    }
+    assert!(wireguard::secret_values("").is_empty());
+    let socks = BTreeMap::from([("kind".to_owned(), "socks5".to_owned())]);
+    assert!(redact::file_secrets(&socks).is_empty());
+}
+
 #[test]
 fn wireguard_partial_allowed_ips_refused_with_valid_key() {
     let pub_key = format!("{}A=", "B".repeat(42));

@@ -2093,6 +2093,7 @@ async fn an_online_box_without_docker_records_no_service_as_missing() {
             true,
         ),
         ("every box is offline", vec![("offline", sees, "[]")], false),
+        ("there is no box at all", vec![], false),
         // What a blind box does report still counts.
         (
             "the blind one lists it",
@@ -2121,7 +2122,8 @@ async fn an_online_box_without_docker_records_no_service_as_missing() {
             .with_connection(|c| {
                 c.execute(
                     "INSERT INTO deployments (slug, container_id, deployed_at, status)
-                     VALUES ('honeygain', 'c1', '2026-06-14 12:00:00', 'running')",
+                     VALUES ('honeygain', 'c1', '2026-06-14 12:00:00', 'running'),
+                            ('grass', '', '2026-06-14 12:00:00', 'external')",
                     [],
                 )
             })
@@ -2153,6 +2155,19 @@ async fn an_online_box_without_docker_records_no_service_as_missing() {
         );
         let listed = boxes.iter().any(|b| b.2 != "[]");
         assert_eq!(events("check_ok ") > 0, listed, "{case}");
+        // No box reports a service that is only tracked, and that is not a fault.
+        let tracked: i64 = store
+            .with_connection(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM health_events WHERE slug = 'grass'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(tracked, 0, "{case}");
+        let alerts = store.list_alerts_by_kind("missing", 10).unwrap();
+        assert!(alerts.iter().all(|a| a.subject != "grass"), "{alerts:?}");
     }
 }
 
@@ -2169,6 +2184,9 @@ async fn a_phone_is_offline_after_three_missed_reports_and_a_box_after_three_min
         (old_phone, 46, Some("45 minutes")),
         (docker, 2, None),
         (docker, 4, Some("3 minutes")),
+        // A box whose report cannot be read is no phone.
+        ("{}", 4, Some("3 minutes")),
+        ("not json", 4, Some("3 minutes")),
     ] {
         let case = format!("{info} silent for {silent} minutes");
         let dir = tempfile::tempdir().unwrap();

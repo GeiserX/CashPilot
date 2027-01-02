@@ -1904,6 +1904,194 @@ mod tests {
         }
     }
 
+    /// The single line of `text`, read where a line without a type is SOCKS5.
+    fn one(text: &str) -> Line {
+        let mut lines = parse_lines(Tr::EN, text, "socks5").unwrap();
+        assert_eq!(lines.len(), 1, "{text}");
+        lines.remove(0)
+    }
+
+    /// Sellers write a proxy in many ways, and a wrong guess sends the password to another host.
+    #[test]
+    fn a_proxy_line_is_read_in_the_only_way_that_makes_sense() {
+        for (text, host, port, user, password) in [
+            (
+                "alice:12345:proxy.example.com:8080",
+                "proxy.example.com",
+                8080,
+                "alice",
+                "12345",
+            ),
+            (
+                "1.2.3.4:1080:me:p@ssword",
+                "1.2.3.4",
+                1080,
+                "me",
+                "p@ssword",
+            ),
+            (
+                "1.2.3.4:1080:a@example.com:8080",
+                "1.2.3.4",
+                1080,
+                "a@example.com",
+                "8080",
+            ),
+            ("1.2.3.4:1080:me:pa,ss", "1.2.3.4", 1080, "me", "pa,ss"),
+            ("me:pa ss@1.2.3.4:1080", "1.2.3.4", 1080, "me", "pa ss"),
+            (
+                "me:p@ss:w@rd@gate.example.net:7000",
+                "gate.example.net",
+                7000,
+                "me",
+                "p@ss:w@rd",
+            ),
+            // After the third separator the rest is the password.
+            (
+                "gate.example.net,7000,me,pa,ss",
+                "gate.example.net",
+                7000,
+                "me",
+                "pa,ss",
+            ),
+            (
+                "gate.example.net 7000 me pa ss",
+                "gate.example.net",
+                7000,
+                "me",
+                "pa ss",
+            ),
+            (
+                "gate.example.net\t7000\tme\tpa\tss",
+                "gate.example.net",
+                7000,
+                "me",
+                "pa\tss",
+            ),
+        ] {
+            let line = one(text);
+            assert_eq!(line.error, "", "{text}");
+            assert_eq!((line.host.as_str(), line.port), (host, port), "{text}");
+            assert_eq!(
+                (line.username.as_str(), line.password.as_str()),
+                (user, password),
+                "{text}"
+            );
+        }
+        for text in [
+            "user.name:12345:proxy.example.com:8080",
+            "alice.example:1234:pw@gate.example.net:8080",
+        ] {
+            let line = one(text);
+            assert_eq!(line.error, Tr::EN.s("err.proxy_import.ambiguous_shape"));
+            assert!(line.host.is_empty() && line.username.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn any_password_survives_every_way_to_write_it() {
+        let signs: Vec<char> = "abXY019/@:'\"$!%^&*()[]{}<>?=+~`|\\;-_.".chars().collect();
+        let mut seed = 4u32;
+        let mut next = |below: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % below
+        };
+        let hidden = |text: &str| -> String { text.bytes().map(|b| format!("%{b:02X}")).collect() };
+        for _ in 0..300 {
+            let length = 1 + next(24);
+            let password: String = (0..length).map(|_| signs[next(signs.len())]).collect();
+            let user = format!("u_{}", next(1000));
+            let encoded = format!("{}:{}", hidden(&user), hidden(&password));
+            for text in [
+                format!("socks5://{encoded}@gate.example.net:7000"),
+                format!("http://{encoded}@gate.example.net:7000"),
+                format!("{user}:{password}@gate.example.net:7000"),
+                format!("203.0.113.9:7000:{user}:{password}"),
+            ] {
+                let line = one(&text);
+                assert_eq!(
+                    (line.error.as_str(), &line.username, &line.password),
+                    ("", &user, &password),
+                    "{text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_pasted_list_has_limits_and_finds_the_line_that_is_there_twice() {
+        let read = |text: &str| parse_lines(Tr::EN, text, "socks5");
+        let list =
+            |n: usize| -> String { (0..n).map(|i| format!("a.example:{}\n", i + 1)).collect() };
+        assert_eq!(read(&list(MAX_LINES)).unwrap().len(), MAX_LINES);
+        assert!(read(&list(MAX_LINES + 1)).is_err());
+        assert!(read(&"x".repeat(MAX_CHARS + 1)).is_err());
+        // A comment is no line, but the numbers are the ones of the pasted text.
+        let commented = format!("{}a.example:1", "# c\n".repeat(MAX_LINES));
+        assert_eq!(read(&commented).unwrap()[0].number, MAX_LINES + 1);
+
+        let same =
+            read("socks5://u:p@gate.example.net:7000\nhttp://u:p@GATE.example.net:7000").unwrap();
+        assert_eq!(same[1].duplicate_of_line, Some(1));
+        // One gateway gives another exit for another session, in the user name or the password.
+        let sessions = ["u-sid-a:p", "u-sid-b:p", "u:p_session-01", "u:p_session-02"]
+            .map(|login| format!("gate.example.net:7000:{login}"))
+            .join("\n");
+        assert!(read(&sessions).unwrap().iter().all(Line::ok));
+    }
+
+    /// The page shows the lines it refuses, and a refused line can hold a password anywhere.
+    #[test]
+    fn a_refused_line_shows_nothing_of_itself() {
+        for text in [
+            "sk_live_TOKEN123@gate.example.net:8080",
+            "buyer pa55word:8080",
+            "buyer:pa55word",
+            "https://buyer:pa55word@gate.example.net:443",
+            "gate.example.net:x:buyer:pa55word",
+        ] {
+            let line = one(text);
+            assert!(!line.error.is_empty(), "{text}");
+            let view = line.view().to_string();
+            for part in ["TOKEN123", "pa55word", "buyer", "sk_live"] {
+                assert!(!view.contains(part), "{text}: {view}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_imported_proxy_gets_a_name_of_its_own() {
+        let names = |text: &str, prefix: &str, taken: &[&str]| -> Vec<String> {
+            let lines = parse_lines(Tr::EN, text, "socks5").unwrap();
+            let taken = taken.iter().map(|n| (*n).to_owned()).collect();
+            let found = line_names(&lines, prefix, &taken);
+            lines.iter().map(|l| found[&l.number].clone()).collect()
+        };
+        let three = "a.example:1\nb.example:2\na.example:1:u:p";
+        assert_eq!(
+            names(three, "", &[]),
+            ["a.example:1", "b.example:2", "a.example:1 #2"]
+        );
+        assert_eq!(names(three, " isp ", &[]), ["isp 1", "isp 2", "isp 3"]);
+        // A stored name is skipped, however it is written.
+        assert_eq!(
+            names(three, "isp", &["ISP 1", "isp 3"]),
+            ["isp 2", "isp 4", "isp 5"]
+        );
+        assert_eq!(
+            names(three, "", &["a.example:1"]),
+            ["a.example:1 #2", "b.example:2", "a.example:1 #3"]
+        );
+        // A long host is cut, and its number stays.
+        let host = format!("{}.{}.example.net", "a".repeat(40), "b".repeat(29));
+        let long: Vec<String> = (0..3).map(|n| format!("{host}:8080:user{n}:pw")).collect();
+        let stored: String = format!("{host}:8080").chars().take(80).collect();
+        let found = names(&long.join("\n"), "", &[&stored]);
+        for (name, end) in found.iter().zip([" #2", " #3", " #4"]) {
+            assert!(name.ends_with(end), "{name}");
+            assert_eq!(name.chars().count(), 80, "{name}");
+        }
+    }
+
     #[test]
     fn derived_device_ids_match_3x() {
         // hashlib.shake_256(b"abcdef12-p1").hexdigest(4), and the upper-case id

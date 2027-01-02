@@ -1044,6 +1044,33 @@ async fn collect_status_inner(state: &Arc<WorkerState>, include_stats: bool) -> 
 mod tests {
     use super::*;
 
+    /// Docker keeps the time of the last stop on a running container, and writes year 1 for
+    /// one that never stopped. Neither says since when a container is down.
+    #[test]
+    fn only_a_stopped_container_says_when_it_stopped() {
+        let facts = |status: &str, finished: &str| {
+            let inspected = json!({
+                "State": {"FinishedAt": finished, "ExitCode": 3},
+                "HostConfig": {"RestartPolicy": {"Name": ""}},
+            });
+            let mut entry = Map::new();
+            stop_facts(&inspected, status, &mut entry);
+            Value::Object(entry)
+        };
+        let at = "2026-06-15T09:00:00.123456789Z";
+        for status in ["running", "restarting", "paused", "created"] {
+            assert_eq!(facts(status, at), json!({}), "{status}");
+        }
+        for status in ["exited", "dead"] {
+            assert_eq!(
+                facts(status, at),
+                json!({"finished_at": at, "exit_code": 3, "restart_policy": "no"})
+            );
+            let never = facts(status, "0001-01-01T00:00:00Z");
+            assert_eq!(never, json!({"exit_code": 3, "restart_policy": "no"}));
+        }
+    }
+
     #[test]
     fn parse_stats_reads_memory_when_cpu_counters_are_missing() {
         let stats = json!({

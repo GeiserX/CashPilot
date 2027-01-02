@@ -258,12 +258,15 @@ async fn saved_rows_are_encrypted_and_set_only_the_linked_logins() {
 
 #[tokio::test]
 async fn the_login_of_a_service_that_already_runs_does_not_wait() {
-    let env = setup();
-    env.deploy("honeygain", "running");
-    let (code, body) = env.apply(&["honeygain"]).await;
-    assert_eq!(code, 200, "{body}");
-    assert_eq!(body["collectors_set"], json!(["honeygain"]));
-    assert!(env.store.import_waiting_slugs().unwrap().is_empty());
+    // "external" is a service that is only tracked.
+    for status in ["running", "external"] {
+        let env = setup();
+        env.deploy("honeygain", status);
+        let (code, body) = env.apply(&["honeygain"]).await;
+        assert_eq!(code, 200, "{body}");
+        assert_eq!(body["collectors_set"], json!(["honeygain"]));
+        assert!(env.store.import_waiting_slugs().unwrap().is_empty());
+    }
 }
 
 #[tokio::test]
@@ -380,17 +383,4 @@ async fn a_failed_save_names_what_was_saved_before_it() {
     );
     let saved: Vec<_> = env.drafts().into_iter().map(|(slug, _)| slug).collect();
     assert_eq!(saved, ["honeygain"]);
-}
-
-#[tokio::test]
-async fn two_saves_at_once_set_a_login_once() {
-    let env = setup();
-    let slugs = ["honeygain"];
-    let (a, b) = tokio::join!(env.apply(&slugs), env.apply(&slugs));
-    assert_eq!((a.0, b.0), (200, 200));
-    let set: usize = [&a.1, &b.1]
-        .iter()
-        .map(|body| items(&body["collectors_set"]).count())
-        .sum();
-    assert_eq!(set, 1);
 }

@@ -95,10 +95,13 @@ impl Fleet {
 
     /// One health check; the text of the alert it leaves, if any.
     async fn alert(&self) -> Option<String> {
-        assert_eq!(
-            run_health_check_at(&self.jobs, now()).await,
-            Outcome::Success
-        );
+        self.alert_after(0).await
+    }
+
+    /// The same, with this many minutes gone by.
+    async fn alert_after(&self, minutes: i64) -> Option<String> {
+        let at = now() + Duration::minutes(minutes);
+        assert_eq!(run_health_check_at(&self.jobs, at).await, Outcome::Success);
         let mut rows = self.store.list_alerts_by_kind("container", 10).unwrap();
         assert!(rows.len() <= 1, "one alert per service: {rows:?}");
         rows.pop().map(|a| {
@@ -231,4 +234,54 @@ async fn a_node_waiting_for_the_fence_says_the_same_about_a_dashboard_stop() {
             .contains("stop it from the dashboard, which keeps this alert quiet"),
         "{rows:?}"
     );
+}
+
+/// Docker never starts such a container again, so the owner is told why it stays down.
+#[tokio::test]
+async fn a_container_that_docker_will_not_restart_is_named_as_such() {
+    for (policy, named) in [("no", true), ("unless-stopped", false), ("always", false)] {
+        let fleet = Fleet::new();
+        let mut row = down(1);
+        row["restart_policy"] = json!(policy);
+        fleet.add_box("alpha", json!([row]));
+        let message = fleet.alert().await.expect("down for three hours");
+        assert_eq!(
+            message.contains("restart policy is \"no\""),
+            named,
+            "{policy}: {message}"
+        );
+        assert_eq!(message.contains("restart policy"), named, "{message}");
+    }
+}
+
+/// An old worker does not say when a container stopped, so the time runs from the first check.
+#[tokio::test]
+async fn without_a_stop_time_the_half_hour_starts_at_the_first_check() {
+    let fleet = Fleet::new();
+    let mut row = down(1);
+    row.as_object_mut().unwrap().remove("finished_at");
+    fleet.add_box("alpha", json!([row]));
+    for (minutes, alerts) in [(0, false), (29, false), (30, true)] {
+        let found = fleet.alert_after(minutes).await;
+        assert_eq!(found.is_some(), alerts, "{minutes}: {found:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_container_of_someone_else_or_an_app_on_a_phone_is_no_alert() {
+    let fleet = Fleet::new();
+    let mut foreign = down(1);
+    foreign["deployed_by"] = json!("external");
+    fleet.add_box("alpha", json!([foreign]));
+    let phone = fleet.add_box("pixel", json!([down(1)]));
+    fleet
+        .store
+        .with_connection(|c| {
+            c.execute(
+                "UPDATE workers SET system_info = '{\"os\":\"Android\"}' WHERE id = ?1",
+                [phone],
+            )
+        })
+        .unwrap();
+    assert_eq!(fleet.alert().await, None);
 }

@@ -89,6 +89,8 @@ async fn a_hold_the_disk_did_not_take_still_keeps_the_node_stopped() {
     std::fs::set_permissions(h.dir.path().join(IDENTITY_FILE), read_only).unwrap();
     lan_fence::guard(&h.state).await;
     assert!(h.did("stop cashpilot-mysterium"));
+    let on_disk = std::fs::read_to_string(h.dir.path().join(IDENTITY_FILE)).unwrap();
+    assert_eq!(on_disk, MINE, "the disk took the hold");
     let held = lan_fence::guard(&h.state).await;
     assert!(held[NODE].contains(OTHER), "{held:?}");
     assert!(!h.did("start cashpilot-mysterium"), "{:?}", h.log());
