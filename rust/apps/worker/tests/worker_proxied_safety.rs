@@ -1523,3 +1523,81 @@ async fn wireguard_config_without_full_tunnel_allowed_ips_is_refused() {
         "expected AllowedIPs full-tunnel refusal, got: {b}"
     );
 }
+
+#[tokio::test]
+async fn routed_wallet_service_accepts_catalog_image_and_signed_custom_image() {
+    use cashpilot_worker::step_up;
+
+    let h = make_harness(FakeDocker::default()).await;
+    let docker_conf = h.state.catalog.get("proxybase-xyz").unwrap().data()["docker"].clone();
+    let catalog_image = docker_conf["image"].as_str().unwrap().to_owned();
+    let cmd = docker_conf.get("command").and_then(Value::as_str);
+
+    // 1. Custom image without approval is refused (403 step_up_required) for both routed and copy.
+    for routed in [true, false] {
+        let (st, b) = send(
+            &h.app,
+            Method::POST,
+            "/api/proxied/proxybase-xyz/7/deploy",
+            Some(json!({
+                "earner": {"image": "attacker/proxybase:1", "command": cmd, "env": {}},
+                "proxy": serde_json::from_str::<Value>(SOCKS5_PROXY).unwrap(),
+                "routed": routed
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "routed={routed}: {b}");
+        assert_eq!(
+            b["detail"]["error"], "step_up_required",
+            "routed={routed}: {b}"
+        );
+    }
+
+    // 2. Catalog image needs no approval for both routed=true and routed=false.
+    for (pid, routed) in [(7, false), (8, true)] {
+        let h2 = make_harness(FakeDocker::default()).await;
+        let (st, b) = send(
+            &h2.app,
+            Method::POST,
+            &format!("/api/proxied/proxybase-xyz/{pid}/deploy"),
+            Some(json!({
+                "earner": {"image": catalog_image, "command": cmd, "env": {}},
+                "proxy": serde_json::from_str::<Value>(SOCKS5_PROXY).unwrap(),
+                "routed": routed
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "catalog image routed={routed}: {b}");
+    }
+
+    // 3. Custom image succeeds when carrying a valid owner-signed ACTION_CUSTOM_IMAGE approval.
+    let h3 = make_harness(FakeDocker::default()).await;
+    let target = step_up::deploy_target(
+        "proxybase-xyz",
+        "custom/proxybase:1",
+        cmd,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    );
+    let approval = step_up::sign(
+        TOK,
+        step_up::ACTION_CUSTOM_IMAGE,
+        &target,
+        300,
+        None,
+        "nonce-routed-wallet-ok",
+    )
+    .unwrap();
+    let (st, b) = send(
+        &h3.app,
+        Method::POST,
+        "/api/proxied/proxybase-xyz/9/deploy",
+        Some(json!({
+            "earner": {"image": "custom/proxybase:1", "command": cmd, "env": {}, "approval": approval},
+            "proxy": serde_json::from_str::<Value>(SOCKS5_PROXY).unwrap(),
+            "routed": true
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "approved custom wallet image: {b}");
+}

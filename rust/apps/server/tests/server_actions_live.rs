@@ -1476,3 +1476,6 @@ mod route_refusals;
 
 #[path = "server_actions_live/custom_services_gaps.rs"]
 mod custom_services_gaps;
+
+#[path = "server_actions_live/route_at_deploy_gaps.rs"]
+mod route_at_deploy_gaps;

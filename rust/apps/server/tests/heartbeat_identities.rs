@@ -1223,3 +1223,218 @@ async fn a_hold_past_its_time_ends_only_when_the_copy_proves_its_recorded_id() {
         [id_row("1", Y, "active"), id_row("u1", X, "retired")]
     );
 }
+
+#[tokio::test]
+async fn routed_copy_heartbeat_proves_unanswered_deploy_while_plain_copy_does_not() {
+    let t0 = Utc.with_ymd_and_hms(2026, 6, 1, 10, 0, 0).unwrap();
+    let (id_keys, _) = proxyrack_id_keys();
+    let key_name = &id_keys[0];
+    let pr_uuid = "ab".repeat(32);
+
+    for routed in [true, false] {
+        let (_dir, store) = test_store();
+        let routers = router_at(store.clone(), t0);
+        let (wid, own_key) = join_fleet(
+            &routers,
+            json!({
+                "name": "box",
+                "client_id": "client-a",
+                "system_info": {"os": "linux", "containers_listed": true, "docker_available": true},
+                "containers": []
+            }),
+        )
+        .await;
+
+        let enc_uuid = store.fernet().encrypt_value(&pr_uuid).unwrap();
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO device_identities \
+                     (slug, worker_id, instance, kind, name, value_encrypted, source, status, first_seen, last_seen, holders) \
+                     VALUES ('proxyrack', ?1, 'u1', 'env', ?2, ?3, 'deploy', 'active', '2026-06-01 09:50:00', '2026-06-01 09:50:00', 1)",
+                    params![wid, key_name, enc_uuid],
+                )
+            })
+            .unwrap();
+
+        let mut env_map = BTreeMap::new();
+        env_map.insert(key_name.clone(), pr_uuid.clone());
+        let digest = identity_digest(&id_keys, &env_map, &own_key).unwrap();
+        let mut entry = json!({
+            "slug": "proxyrack",
+            "proxy_id": 1,
+            "container_id": "e1",
+            "status": "running",
+            "identity_digest": digest
+        });
+        if routed {
+            entry["routed"] = json!(true);
+        }
+        let (st, _) = send_heartbeat_with_key(
+            &routers,
+            &own_key,
+            json!({
+                "name": "box",
+                "client_id": "client-a",
+                "containers": [],
+                "system_info": {
+                    "os": "linux",
+                    "docker_available": true,
+                    "containers_listed": true,
+                    "proxied_listed": true,
+                    "routes_read": true,
+                    "features": ["deploy_deadline"],
+                    "proxied": [entry]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "routed={routed}");
+
+        let active: Vec<IdentityRow> = read_identities(&store, "proxyrack", wid)
+            .into_iter()
+            .filter(|r| r.status == "active")
+            .collect();
+        let held_row = IdentityRow {
+            instance: "u1".into(),
+            name: key_name.clone(),
+            value: pr_uuid.clone(),
+            status: "active".into(),
+        };
+        let copy1_row = IdentityRow {
+            instance: "1".into(),
+            name: key_name.clone(),
+            value: pr_uuid.clone(),
+            status: "active".into(),
+        };
+        if routed {
+            assert_eq!(
+                active,
+                vec![copy1_row, held_row],
+                "routed copy must promote u1 to 1"
+            );
+        } else {
+            assert_eq!(
+                active,
+                vec![held_row],
+                "plain copy must not promote u1 to 1"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn routed_copy_without_proof_keeps_hold_past_deadline_across_all_six_cases() {
+    let t0 = Utc.with_ymd_and_hms(2026, 6, 1, 10, 0, 0).unwrap();
+    let t_over = t0 + Duration::hours(7);
+    let (id_keys, _) = proxyrack_id_keys();
+    let key_name = &id_keys[0];
+    let pr_uuid = "ab".repeat(32);
+
+    type RoutedHoldCase<'a> = (&'a str, Option<Vec<Value>>, bool, Option<bool>);
+    let cases: [RoutedHoldCase<'_>; 6] = [
+        (
+            "no-digest",
+            Some(vec![
+                json!({"slug": "proxyrack", "proxy_id": 1, "routed": true, "status": "running", "container_id": "e1"}),
+            ]),
+            true,
+            None,
+        ),
+        ("unreadable-list", None, true, None),
+        (
+            "unreadable-routes",
+            Some(vec![
+                json!({"slug": "proxyrack", "proxy_id": 1, "status": "running", "container_id": "e1"}),
+            ]),
+            true,
+            Some(false),
+        ),
+        (
+            "routes-read-control",
+            Some(vec![
+                json!({"slug": "proxyrack", "proxy_id": 1, "status": "running", "container_id": "e1"}),
+            ]),
+            false,
+            Some(true),
+        ),
+        ("gone-control", Some(vec![]), false, None),
+        (
+            "missing-earner-control",
+            Some(vec![
+                json!({"slug": "proxyrack", "proxy_id": 1, "routed": true, "status": "missing", "container_id": ""}),
+            ]),
+            false,
+            None,
+        ),
+    ];
+
+    for (label, proxied, expected_held, routes_read) in cases {
+        let (_dir, store) = test_store();
+        let routers0 = router_at(store.clone(), t0);
+        let (wid, own_key) = join_fleet(
+            &routers0,
+            json!({
+                "name": "box",
+                "client_id": "client-a",
+                "system_info": {"os": "linux", "containers_listed": true, "docker_available": true},
+                "containers": []
+            }),
+        )
+        .await;
+
+        let enc_uuid = store.fernet().encrypt_value(&pr_uuid).unwrap();
+        store
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO device_identities \
+                     (slug, worker_id, instance, kind, name, value_encrypted, source, status, first_seen, last_seen, holders) \
+                     VALUES ('proxyrack', ?1, 'u1', 'env', ?2, ?3, 'deploy', 'active', '2026-06-01 09:50:00', '2026-06-01 09:50:00', 1)",
+                    params![wid, key_name, enc_uuid],
+                )
+            })
+            .unwrap();
+
+        let mut info = json!({
+            "os": "linux",
+            "docker_available": true,
+            "containers_listed": true,
+            "features": ["deploy_deadline"],
+            "proxied": proxied
+        });
+        if let Some(rr) = routes_read {
+            info["routes_read"] = json!(rr);
+        }
+        let routers_over = router_at(store.clone(), t_over);
+        let (st, _) = send_heartbeat_with_key(
+            &routers_over,
+            &own_key,
+            json!({
+                "name": "box",
+                "client_id": "client-a",
+                "containers": [{"slug": "other", "instance": 1, "container_id": "o1"}],
+                "system_info": info
+            }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "case={label}");
+
+        let active: Vec<IdentityRow> = read_identities(&store, "proxyrack", wid)
+            .into_iter()
+            .filter(|r| r.status == "active")
+            .collect();
+        if expected_held {
+            assert_eq!(
+                active.len(),
+                1,
+                "case={label}: expected u1 to stay active, got {active:?}"
+            );
+            assert_eq!(active[0].instance, "u1", "case={label}");
+        } else {
+            assert!(
+                active.is_empty(),
+                "case={label}: expected u1 to be released, got {active:?}"
+            );
+        }
+    }
+}

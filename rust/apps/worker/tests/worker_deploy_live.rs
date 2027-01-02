@@ -5331,3 +5331,5 @@ fn no_log_line_of_the_worker_holds_the_wallet_phrase() {
     assert!(log.contains("Deploy of sia-hostd refused"), "{log}");
     assert!(!log.contains("abandon abandon"));
 }
+#[path = "worker_deploy_live/route_at_deploy_gaps.rs"]
+mod route_at_deploy_gaps;

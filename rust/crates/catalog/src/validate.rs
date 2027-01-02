@@ -416,7 +416,7 @@ fn daily_reward(r: &Value, service: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::own_link;
+    use super::{own_link, service};
     use serde_json::json;
 
     #[test]
@@ -433,6 +433,23 @@ mod tests {
                 own_link(&json!(format!("https://{target}/claim")), &service),
                 allowed
             );
+        }
+    }
+
+    #[test]
+    fn catalog_refuses_slugs_that_name_a_tunnel() {
+        for (slug, refused) in [("tunnel", true), ("tunnel-x", true), ("tunnelbear", false)] {
+            let mut data = json!({
+                "name": "X",
+                "slug": slug,
+                "category": "bandwidth",
+                "status": "active",
+                "description": "x",
+                "docker": {"image": "x/x:1"}
+            });
+            let mut warn = |_: &'static str| {};
+            let res = service(&mut data, &mut warn);
+            assert_eq!(res.is_err(), refused, "slug={slug:?} res={res:?}");
         }
     }
 }
