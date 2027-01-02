@@ -561,15 +561,8 @@ pub async fn bind(
     );
     if let Some(ui_url) = env.raw("CASHPILOT_UI_URL").map(str::trim) {
         state.ui_url = ui_url.to_owned();
-        if !state.ui_url.is_empty() {
-            *state
-                .fence
-                .fleet_exits
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-        }
     }
-    heartbeat::link::configure(&mut state, &settings);
+    heartbeat::link::configure(&mut state, env, &settings);
     if let Some(exits) = env.raw("CASHPILOT_FENCE_EXITS").map(str::trim) {
         state.fence.fence_exits_env = exits.to_owned();
     }
