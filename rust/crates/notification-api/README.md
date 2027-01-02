@@ -41,7 +41,7 @@ and tax reminders. Admin saves use actor `api` and UID 0. Only an owner
 with a positive UID receives synthetic device fields.
 
 The tests cover cases from `test_notify_prefs.py`, `test_main_routes.py`,
-`test_ui_health_endpoint.py`, `test_collector_error_taxonomy.py`,
+`test_collector_error_taxonomy.py`,
 `test_device_id_masking.py` and `test_reminder_bell.py`. They also check
 schema rejection, audit rollback, restart, HTTP methods and redirects.
 

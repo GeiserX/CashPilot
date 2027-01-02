@@ -434,6 +434,61 @@ async fn a_second_lost_route_that_stays_still_names_the_first_one() {
     assert_eq!(bx.ledger("proxyrack"), ledger);
 }
 
+/// The box took the last copy away too, and the server could not write that down.
+#[tokio::test]
+async fn a_removed_copy_the_server_could_not_write_down_is_named_too() {
+    let bx = scripted_box().await;
+    let id = rack(&bx, &uuid('a'), "rack");
+    reports_routes(&bx, &[9, 7]);
+    let ledger = bx.ledger("proxyrack");
+    bx.sql(
+        "CREATE TRIGGER deny BEFORE UPDATE OF system_info ON workers \
+         WHEN NEW.system_info NOT LIKE '%\"proxy_id\":9%' \
+         BEGIN SELECT RAISE(ABORT,'disk full');END;",
+    );
+
+    bx.answer(403, route_locked());
+    bx.answer(200, json!({"status": "removed"}));
+    bx.answer(200, json!({"status": "removed"}));
+    let body = json!({"value": uuid('b'), "step_up_password": runtime_pw()});
+    let (status, answer) = change(&bx, id, body).await;
+    assert_eq!(status, 500, "{answer}");
+    assert_eq!(bx.taken().len(), 3, "nothing is deployed");
+    let message = answer["detail"].as_str().unwrap();
+    assert!(
+        message.contains("Its copy through proxy 7, proxy 9 had already been removed"),
+        "{message}"
+    );
+    assert_eq!(bx.ledger("proxyrack"), ledger);
+}
+
+/// The copy is gone, and the service's record cannot be saved without its route.
+#[tokio::test]
+async fn a_record_that_cannot_lose_its_route_says_the_copy_is_gone() {
+    let bx = scripted_box().await;
+    let env = json!({"UUID": uuid('a'), "DEVICE_NAME": "rack"});
+    let route = json!({"proxy_id": 7});
+    let spec = json!({"image": "proxyrack/pop", "env": env, "route": route});
+    common::record(&bx.env, 1, "proxyrack", spec);
+    bx.sql(
+        "CREATE TRIGGER deny BEFORE INSERT ON deployments \
+         BEGIN SELECT RAISE(ABORT,'disk full');END;",
+    );
+    let body = json!({"env": env, "route": 0, "step_up_password": runtime_pw()});
+    let (status, answer) = bx.post("/api/deploy/proxyrack?worker_id=1", body).await;
+    assert_eq!(status, 500, "{answer}");
+    assert_eq!(
+        sent(&bx.taken()),
+        [("DELETE", "/api/proxied/proxyrack/7")],
+        "nothing is deployed"
+    );
+    let message = answer["detail"].as_str().unwrap();
+    assert!(
+        message.contains("Its copy through proxy 7 had already been removed"),
+        "{message}"
+    );
+}
+
 /// The server has the route on record, so the copy goes before the new id is written down.
 #[tokio::test]
 async fn an_id_that_cannot_be_saved_after_the_route_went_says_the_copy_is_gone() {

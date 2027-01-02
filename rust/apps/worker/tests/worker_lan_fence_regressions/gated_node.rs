@@ -84,6 +84,10 @@ async fn a_node_that_came_back_as_itself_runs_and_its_record_goes() {
 #[tokio::test]
 async fn a_hold_the_disk_did_not_take_still_keeps_the_node_stopped() {
     use std::os::unix::fs::PermissionsExt;
+    // Root can write a file of any mode.
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
     let h = node_that_is(OTHER).await;
     let read_only = std::fs::Permissions::from_mode(0o444);
     std::fs::set_permissions(h.dir.path().join(IDENTITY_FILE), read_only).unwrap();

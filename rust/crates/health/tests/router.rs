@@ -1,4 +1,4 @@
-//! Mirrors test_ui_health_endpoint, test_worker_heartbeat_health,
+//! Mirrors test_worker_heartbeat_health,
 //! test_worker_docker_health and test_cleartext_refusal without opening a socket.
 
 use std::{

@@ -521,6 +521,7 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
             post(
                 |AxumState(d): AxumState<FakeDocker>, AxumPath(id): AxumPath<String>| async move {
                     let mut st = d.inner.lock().unwrap();
+                    st.calls.push(format!("POST /containers/{id}/stop"));
                     if let Some(c) = st.containers.get_mut(&id) {
                         c["State"] = json!({"Status": "exited", "Running": false});
                         JsonResp(StatusCode::NO_CONTENT, Value::Null)

@@ -437,14 +437,17 @@ pub(super) fn reported(worker: &WorkerRecord, slug: &str) -> Vec<i64> {
     found
 }
 
+/// `left`: a service leaves its proxies for the box's own IP. A copy the box took away is added
+/// there at once, so a later error can still name it.
 pub(crate) async fn remove_copy(
     state: &ActionState,
     pid: i64,
     wid: i64,
     slug: &str,
     lang: &str,
-    leaving: bool,
+    left: Option<&mut Vec<i64>>,
 ) -> Result<Value, ApiError> {
+    let leaving = left.is_some();
     let _copy_lock = copy_lock(pid, wid, slug).await;
     let p = match proxy(&state.store, pid, lang) {
         Ok(p) => Some(p),
@@ -510,6 +513,9 @@ pub(crate) async fn remove_copy(
     } else {
         json!({"status":"removed","containers":[],"note":tr(lang,"api.worker_no_longer_exists_only",Value::Null)})
     };
+    if let Some(left) = left {
+        left.push(pid);
+    }
     state.store.with_connection_mut(|c|->rusqlite::Result<()>{
         let tx=c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM proxied_copies WHERE proxy_id=? AND worker_id=? AND slug=?",params![pid,wid,slug])?;
@@ -546,7 +552,7 @@ pub(super) async fn remove_all(
     let mut pending = false;
     let mut removed = Vec::new();
     for pid in pids {
-        let result = remove_copy(state, pid, wid, slug, lang, false).await?;
+        let result = remove_copy(state, pid, wid, slug, lang, None).await?;
         if result["status"] == "removing" {
             pending = true
         } else {

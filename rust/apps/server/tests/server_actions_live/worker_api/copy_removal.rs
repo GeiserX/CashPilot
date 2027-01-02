@@ -37,18 +37,21 @@ async fn heartbeat(env: &TestEnv) {
     crate::common::send_heartbeat(env, "box-id", "Demo box", &url, &key).await;
 }
 
+/// How often the worker was asked to remove the copy.
+fn asks(seen: &Capture, id: i64) -> usize {
+    let path = format!("/api/proxied/honeygain/{id}");
+    let seen = seen.0.lock().unwrap();
+    let removals = seen
+        .iter()
+        .filter(|s| s.method == Method::DELETE && s.path == path);
+    removals.count()
+}
+
 /// Waits for the worker to be asked `times` times, then for the answer to be stored.
 async fn asked(env: &TestEnv, seen: &Capture, id: i64, times: usize, then: &[bool]) {
-    let path = format!("/api/proxied/honeygain/{id}");
     let mut count = 0;
     for _ in 0..200 {
-        count = {
-            let seen = seen.0.lock().unwrap();
-            let removals = seen
-                .iter()
-                .filter(|s| s.method == Method::DELETE && s.path == path);
-            removals.count()
-        };
+        count = asks(seen, id);
         if count == times && removing(env) == then {
             return;
         }
@@ -93,7 +96,14 @@ async fn a_refusal_on_the_retry_lists_the_copy_again() {
         asked(&env, &seen, id, 2, &[true]).await;
 
         set_worker_mode(&seen, refusal);
-        heartbeat(&env).await;
+        // The server can still be busy with the retry before, and then a heartbeat starts none.
+        for _ in 0..200 {
+            heartbeat(&env).await;
+            if asks(&seen, id) > 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
         asked(&env, &seen, id, 3, &[false]).await;
     }
 }

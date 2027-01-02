@@ -56,6 +56,8 @@ struct FakeContainer {
 #[derive(Default)]
 struct FakeDockerState {
     next_id: usize,
+    /// Every create request as Docker got it, also of containers that are gone again.
+    create_requests: Vec<String>,
     containers: BTreeMap<String, FakeContainer>, // keyed by id
     networks: BTreeMap<String, Value>,           // keyed by name
     images: BTreeMap<String, Value>,
@@ -444,6 +446,7 @@ async fn fake_create_container(
     let name = q.get("name").cloned().unwrap_or_default();
     let mut s = st.lock().unwrap();
     s.call_log.push(format!("POST /containers/create {name}"));
+    s.create_requests.push(format!("{name} {body}"));
     if let Some((code, msg)) = s.fail_create_status.clone() {
         return (
             StatusCode::from_u16(code).unwrap_or(StatusCode::CONFLICT),
@@ -2256,6 +2259,46 @@ async fn shutdown_during_tunnel_pull_names_service_for_redeploy_start_and_proxy_
                 "proxy-test detail should fit proxy test, got: {detail}"
             ),
             _ => unreachable!(),
+        }
+    }
+}
+
+/// Docker shows a create request to everyone who can inspect the container.
+#[tokio::test]
+async fn the_wireguard_keys_go_in_files_never_in_what_docker_records() {
+    const PRIVATE: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    const SHARED: &str = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    let config = valid_wg_config() + &format!("PresharedKey = {SHARED}\n");
+    assert!(config.contains(PRIVATE));
+    let body = json!({
+        "earner": {"image": "earnapp/earnapp:latest", "env": {}, "volumes": {}, "ports": {}},
+        "proxy": {"kind": "wireguard", "wg_config": config},
+        "expected_container": "none",
+    });
+    let path = "/api/proxied/earnapp/12/deploy";
+    let (status, body) = send_json(&router, Method::POST, path, Some(body), Some("en")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let s = docker.lock().unwrap();
+    let tunnel = s
+        .find_by_id_or_name(body["tunnel_id"].as_str().unwrap())
+        .unwrap();
+    assert!(
+        s.create_requests
+            .iter()
+            .any(|r| r.starts_with(&tunnel.name))
+    );
+    for key in [PRIVATE, SHARED] {
+        assert!(
+            tunnel.secrets.values().any(|file| file.contains(key)),
+            "the tunnel did not get the key"
+        );
+        for request in &s.create_requests {
+            assert!(!request.contains(key), "{request}");
         }
     }
 }

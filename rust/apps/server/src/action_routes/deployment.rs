@@ -586,20 +586,28 @@ impl Confirmation<'_> {
         }
         self.verify(ACTION_LEAVE_ROUTE, &format!("{slug}|{id}"))
             .await?;
-        for (gone, &pid) in pids.iter().enumerate() {
-            if let Err(mut e) =
-                routed::remove_copy(self.state, pid, id, slug, self.lang, true).await
-            {
-                say_route_left(store, &mut e, self.svc, slug, &pids[..gone], self.lang);
-                return Err(e);
+        let mut left = Vec::with_capacity(pids.len());
+        let signed = async {
+            for &pid in pids {
+                routed::remove_copy(self.state, pid, id, slug, self.lang, Some(&mut left)).await?;
             }
+            if let Some(mut record) = get_recorded_spec(store, slug, id)
+                && let Some(obj) = record.as_object_mut()
+                && obj.remove("route").is_some()
+            {
+                save_deployment_records(store, slug, id, "remote", &record)?;
+            }
+            crate::worker_proxy::sign_for_worker_for(store, id, ACTION_LEAVE_ROUTE, slug, self.lang)
         }
-        if let Some(mut record) = get_recorded_spec(store, slug, id)
-            && let Some(obj) = record.as_object_mut()
-            && obj.remove("route").is_some()
-        {
-            save_deployment_records(store, slug, id, "remote", &record)?;
-        }
-        crate::worker_proxy::sign_for_worker_for(store, id, ACTION_LEAVE_ROUTE, slug, self.lang)
+        .await;
+        signed.map_err(|mut e| {
+            if !left.is_empty() && e.plain_text {
+                // A plain 500 has no room for the names of the copies.
+                e.plain_text = false;
+                e.detail = json!("Internal Server Error.");
+            }
+            say_route_left(store, &mut e, self.svc, slug, &left, self.lang);
+            e
+        })
     }
 }

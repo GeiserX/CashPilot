@@ -62,7 +62,7 @@ sit outside the interval executor's instance limit and shutdown.
 | Source in app | Cases in tests |
 | --- | --- |
 | main.py lifespan, interval jobs and shutdown | test_main_routes.py, test_health_check_runs_apart.py, test_retention_on_startup.py, test_rates_do_not_hold_startup.py, test_vacuum_survives_restarts.py |
-| main.py collection lock, attempt stamps, deadline and health | test_collection_run_timeout.py, test_cancelled_collection_run.py, test_ui_health_endpoint.py |
+| main.py collection lock, attempt stamps, deadline and health | test_collection_run_timeout.py, test_cancelled_collection_run.py |
 | update_check.py independent cooldowns | test_update_check_retry_after_failure.py, test_update_security_releases.py |
 | main.py and database.py device link retry window | test_device_link_retry.py, test_retrying_device_notice.py |
 | image_updates.py, claims.py and routers/claims.py per-service timing | [images/tests.rs](../../apps/server/src/action_routes/images/tests.rs), test_claims.py |
