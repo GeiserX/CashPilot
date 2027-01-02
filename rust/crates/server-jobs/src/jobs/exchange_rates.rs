@@ -22,13 +22,13 @@
 //!   the way a 3.x `ValueError` does: earlier coins stay, the clock does not advance.
 //!   CoinGecko sends JSON numbers, not such strings.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
-use cashpilot_pricing::Rates;
+use cashpilot_pricing::{Rates, is_iso4217_fiat, is_valid_quote_date};
 use cashpilot_scheduler::Outcome;
 use serde_json::Value;
 
@@ -89,6 +89,8 @@ fn unix_now() -> f64 {
 pub struct ExchangeRatesCache {
     /// USD -> fiat rates (always contains `"USD": 1.0`).
     pub fiat: BTreeMap<String, f64>,
+    /// Quote date (`YYYY-MM-DD`) returned by Frankfurter v2 for each fiat currency.
+    pub fiat_dates: BTreeMap<String, String>,
     /// Crypto token -> USD per unit.
     pub crypto_usd: BTreeMap<String, f64>,
     /// Unix timestamp of the last HTTP 200 from CoinGecko (`0.0` if never fetched).
@@ -111,6 +113,7 @@ impl ExchangeRatesCache {
         fiat.insert("USD".to_owned(), 1.0);
         Self {
             fiat,
+            fiat_dates: BTreeMap::new(),
             crypto_usd: BTreeMap::new(),
             crypto_last_fetch: 0.0,
             fiat_last_fetch: 0.0,
@@ -272,10 +275,13 @@ impl LiveRates {
             client.clone()
         };
         let (crypto_base, fiat_base) = quote_bases(overrides);
+        let requested_day = DateTime::<Utc>::from_timestamp(now.floor() as i64, 0)
+            .map(|dt| dt.date_naive())
+            .unwrap_or_else(|| Utc::now().date_naive());
 
         let (crypto_res, fiat_res) = tokio::join!(
             fetch_crypto(&http, crypto_base),
-            fetch_fiat(&http, fiat_base)
+            fetch_fiat(&http, fiat_base, requested_day)
         );
 
         let mut cache = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
@@ -288,7 +294,8 @@ impl LiveRates {
             cache.crypto_last_fetch = now;
         }
         if let Some(new_fiat) = fiat_res {
-            cache.fiat = new_fiat;
+            cache.fiat = new_fiat.rates;
+            cache.fiat_dates = new_fiat.dates;
             cache.fiat_last_fetch = now;
         }
         cache.last_fetch = cache.crypto_last_fetch.min(cache.fiat_last_fetch);
@@ -403,44 +410,72 @@ async fn fetch_crypto(client: &HttpClient, base: &str) -> CryptoFetch {
     out
 }
 
-/// A currency code as the product writes them: letters and digits, with the
-/// separators a token or network name can carry. Matches the earnings-import rule.
-fn is_fiat_code(code: &str) -> bool {
-    !code.is_empty()
-        && code.len() <= 32
-        && code.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '$')
-        && code
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "$._-".contains(c))
+struct FiatSnapshot {
+    rates: BTreeMap<String, f64>,
+    dates: BTreeMap<String, String>,
 }
 
-/// Port of `app/exchange_rates.py:_fetch_fiat` (`151-169`).
-/// Returns `Some(new_rates)` (`"USD": 1.0` plus every Frankfurter rate as `float()`
-/// gives it, zeros and negatives included; `to_usd` ignores rates that are not
-/// positive) on HTTP 200. 3.x builds the new map locally, so anything that raises
-/// (invalid JSON, a non-object body or `rates`, a rate `float()` rejects) returns
-/// `None` and leaves the cached fiat rates and staleness clock untouched.
-async fn fetch_fiat(client: &HttpClient, base: &str) -> Option<BTreeMap<String, f64>> {
-    let url = format!("{}/v1/latest?from=USD", base.trim_end_matches('/'));
+fn parse_canonical_date(raw: &str) -> Option<NaiveDate> {
+    let day = NaiveDate::parse_from_str(raw, "%Y-%m-%d").ok()?;
+    (raw == day.format("%Y-%m-%d").to_string()).then_some(day)
+}
+
+/// Fetch live USD->fiat quotes from Frankfurter v2 using an explicit UTC date
+/// (`/v2/rates?base=USD&date={YYYY-MM-DD}`). Only the 155 circulating ISO-4217
+/// fiat currencies are accepted; crypto, metals, non-ISO codes, future-dated
+/// quotes, and quotes older than `MAX_CARRY_FORWARD_DAYS` are rejected.
+/// On any HTTP, JSON, schema, or empty-result failure, returns `None` so the
+/// cached fiat map and staleness clock stay untouched.
+async fn fetch_fiat(
+    client: &HttpClient,
+    base: &str,
+    requested_day: NaiveDate,
+) -> Option<FiatSnapshot> {
+    let url = format!(
+        "{}/v2/rates?base=USD&date={}",
+        base.trim_end_matches('/'),
+        requested_day.format("%Y-%m-%d"),
+    );
     let resp = client.get(&url, &[], None, true).await.ok()?;
     if resp.status != 200 {
         return None;
     }
     let data: Value = serde_json::from_slice(&resp.body).ok()?;
-    let obj = data.as_object()?;
-    let mut new_rates = BTreeMap::new();
-    new_rates.insert("USD".to_owned(), 1.0);
-    if let Some(raw_rates) = obj.get("rates") {
-        for (code, raw_rate) in raw_rates.as_object()? {
-            // The code becomes a currency key the dashboard shows, so a value
-            // from the rate provider that is not a currency code is dropped here.
-            if !is_fiat_code(code) {
-                continue;
-            }
-            new_rates.insert(code.clone(), py_float(raw_rate)?);
+    let rows = data.as_array()?;
+    let requested_num = day_number(requested_day);
+    let mut rates = BTreeMap::new();
+    let mut dates = BTreeMap::new();
+    let mut best_day: BTreeMap<String, i64> = BTreeMap::new();
+    rates.insert("USD".to_owned(), 1.0);
+    for entry in rows {
+        let obj = entry.as_object()?;
+        if obj.get("base").and_then(Value::as_str) != Some("USD") {
+            return None;
+        }
+        let quote = obj.get("quote").and_then(Value::as_str)?;
+        let date_str = obj.get("date").and_then(Value::as_str)?;
+        let rate = obj
+            .get("rate")
+            .and_then(Value::as_f64)
+            .filter(|r| r.is_finite() && *r > 0.0)?;
+        let quote_day = parse_canonical_date(date_str)?;
+        if !is_iso4217_fiat(quote) || quote == "USD" {
+            continue;
+        }
+        let quote_num = day_number(quote_day);
+        if !is_valid_quote_date(quote_num, requested_num) {
+            continue;
+        }
+        if best_day.get(quote).is_none_or(|&prev| quote_num >= prev) {
+            rates.insert(quote.to_owned(), rate);
+            dates.insert(quote.to_owned(), date_str.to_owned());
+            best_day.insert(quote.to_owned(), quote_num);
         }
     }
-    Some(new_rates)
+    if rates.len() <= 1 {
+        return None;
+    }
+    Some(FiatSnapshot { rates, dates })
 }
 
 fn day_number(day: NaiveDate) -> i64 {
@@ -458,19 +493,28 @@ async fn fetch_daily_fiat_currency(
     if start > end {
         return Err(DailyFiatError::Unavailable);
     }
-    let url = format!(
-        "{}/v1/{}..{}?from=USD&to={currency}",
-        base.trim_end_matches('/'),
-        start.format("%Y-%m-%d"),
-        end.format("%Y-%m-%d"),
-    );
+    let currency = currency.trim().to_ascii_uppercase();
+    let url = if start == end {
+        format!(
+            "{}/v2/rates?base=USD&quotes={currency}&date={}",
+            base.trim_end_matches('/'),
+            start.format("%Y-%m-%d"),
+        )
+    } else {
+        format!(
+            "{}/v2/rates?base=USD&quotes={currency}&from={}&to={}",
+            base.trim_end_matches('/'),
+            start.format("%Y-%m-%d"),
+            end.format("%Y-%m-%d"),
+        )
+    };
     let response = client
         .clone()
         .with_timeout(HTTP_TIMEOUT)
         .get(&url, &[], None, false)
         .await
         .map_err(|_| DailyFiatError::Unavailable)?;
-    if response.status == 404 {
+    if matches!(response.status, 404 | 422) {
         return Err(DailyFiatError::UnknownFiat);
     }
     if response.status != 200 {
@@ -478,36 +522,34 @@ async fn fetch_daily_fiat_currency(
     }
     let payload: Value =
         serde_json::from_slice(&response.body).map_err(|_| DailyFiatError::Unavailable)?;
-    if payload.get("base").and_then(Value::as_str) != Some("USD") {
-        return Err(DailyFiatError::Unavailable);
-    }
-    let dates = payload
-        .get("rates")
-        .and_then(Value::as_object)
-        .ok_or(DailyFiatError::Unavailable)?;
+    let rows = payload.as_array().ok_or(DailyFiatError::Unavailable)?;
     let mut output = BTreeMap::new();
-    for (day_text, quoted) in dates {
-        let day = NaiveDate::parse_from_str(day_text, "%Y-%m-%d")
-            .map_err(|_| DailyFiatError::Unavailable)?;
-        if day_text.as_str() != day.format("%Y-%m-%d").to_string() || day > end {
+    for entry in rows {
+        let obj = entry.as_object().ok_or(DailyFiatError::Unavailable)?;
+        if obj.get("base").and_then(Value::as_str) != Some("USD")
+            || obj.get("quote").and_then(Value::as_str) != Some(currency.as_str())
+        {
             return Err(DailyFiatError::Unavailable);
         }
-        let raw = quoted
-            .as_object()
-            .and_then(|object| object.get(currency))
+        let day_text = obj
+            .get("date")
+            .and_then(Value::as_str)
             .ok_or(DailyFiatError::Unavailable)?;
-        let rate = raw.as_f64().ok_or(DailyFiatError::Unavailable)?;
-        if !rate.is_finite() || rate <= 0.0 {
+        let day = parse_canonical_date(day_text).ok_or(DailyFiatError::Unavailable)?;
+        if day > end {
             return Err(DailyFiatError::Unavailable);
         }
+        let rate = obj
+            .get("rate")
+            .and_then(Value::as_f64)
+            .filter(|r| r.is_finite() && *r > 0.0)
+            .ok_or(DailyFiatError::Unavailable)?;
         output.insert(day_number(day), rate);
     }
-    if output.is_empty()
-        || output
-            .keys()
-            .next()
-            .is_some_and(|opening| *opening > day_number(start))
-    {
+    let Some((&opening, _)) = output.first_key_value() else {
+        return Err(DailyFiatError::Unavailable);
+    };
+    if !is_valid_quote_date(opening, day_number(start)) {
         return Err(DailyFiatError::Unavailable);
     }
     Ok(output)
@@ -600,21 +642,5 @@ mod tests {
             quote_bases(&only_fiat),
             (DEFAULT_COINGECKO_BASE, "http://fiat")
         );
-    }
-}
-
-#[cfg(test)]
-mod fiat_code_tests {
-    use super::is_fiat_code;
-
-    #[test]
-    fn a_currency_code_is_accepted_and_other_text_is_not() {
-        assert!(is_fiat_code("USD"));
-        assert!(is_fiat_code("EUR"));
-        assert!(is_fiat_code("P2P"));
-        assert!(!is_fiat_code(""));
-        assert!(!is_fiat_code("<b>"));
-        assert!(!is_fiat_code("a b"));
-        assert!(!is_fiat_code(&"X".repeat(33)));
     }
 }

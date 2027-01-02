@@ -148,6 +148,7 @@ async fn refresh_mock_quotes(rates: &LiveRates) {
     // KAS  = 0.0  (0 crypto quote still prices at 0.0, NOT stored 10.0)
     // EUR  = 0.80 (live fiat overrides stored 1.0 -> 80 / 0.80 = 100.0)
     // BTC, XMR omitted (BTC falls back to stored 100000.0; XMR stays unpriced)
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let mock = spawn_mock(
         Router::new()
             .route(
@@ -160,12 +161,14 @@ async fn refresh_mock_quotes(rates: &LiveRates) {
                 }),
             )
             .route(
-                "/v1/latest",
-                get(|| async {
-                    Json(json!({
-                        "base": "USD",
-                        "rates": { "EUR": 0.80 }
-                    }))
+                "/v2/rates",
+                get(move || {
+                    let day = today.clone();
+                    async move {
+                        Json(json!([
+                            {"date": day, "base": "USD", "quote": "EUR", "rate": 0.80}
+                        ]))
+                    }
                 }),
             ),
     )
@@ -443,7 +446,7 @@ async fn exchange_rates_endpoint_and_metrics_agree_on_live_quotes_and_staleness(
                 get(|| async { Json(json!({ "mysterium": { "usd": 0.25 } })) }),
             )
             .route(
-                "/v1/latest",
+                "/v2/rates",
                 get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
             ),
     )

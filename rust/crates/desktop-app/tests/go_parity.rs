@@ -891,7 +891,7 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
 
     let state = app.get_app_state().await.unwrap();
     assert_eq!(state.outdated_services, vec!["migrated".to_owned()]);
-    assert_eq!(state.currencies.len(), 44);
+    assert_eq!(state.currencies.len(), 156);
 
     // Check Go JSON shapes: EarningsRecord has no `id` and omits empty `error`/`errorKind`.
     let json = serde_json::to_value(&state).unwrap();

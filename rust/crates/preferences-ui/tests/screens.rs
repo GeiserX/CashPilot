@@ -86,7 +86,7 @@ fn history_preserves_calendar_days_units_precision_and_groups() {
         "Preguntas sobre pagos",
         "0,00 EUR",
         "0,00000001 TOK",
-        "12,50 JPY",
+        "12,5 JPY",
         "Bank",
         "datetime=\"2024-02-29\"",
         "datetime=\"2026-03-01\"",

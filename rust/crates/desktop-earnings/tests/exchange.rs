@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 const COINGECKO_BODY: &str = r#"{"mysterium":{"usd":0.25}}"#;
-const FRANKFURTER_BODY: &str = r#"{"amount":1,"base":"USD","rates":{"EUR":0.9,"GBP":0.8}}"#;
+const FRANKFURTER_BODY: &str = r#"[{"date":"2026-11-02","base":"USD","quote":"EUR","rate":0.9},{"date":"2026-11-02","base":"USD","quote":"GBP","rate":0.8}]"#;
 
 /// Go `toggleHandler` for both servers; `down` fails at the transport.
 #[derive(Default)]
@@ -233,41 +233,41 @@ async fn daily_rates_come_whole_or_not_at_all() {
     assert_eq!(ask("usd").await, Ok(BTreeMap::from([(saturday, 1.0)])));
     assert_eq!(src.hits.load(Ordering::SeqCst), 0, "USD needs no request");
 
-    let good = r#"{"base":"USD","rates":{"2025-11-14":{"EUR":0.9},"2025-11-17":{"EUR":0.8}}}"#;
+    let good = r#"[{"date":"2025-11-14","base":"USD","quote":"EUR","rate":0.9},{"date":"2025-11-17","base":"USD","quote":"EUR","rate":0.8}]"#;
     *src.fr_body.lock().unwrap() = Some(good);
     let want = BTreeMap::from([(saturday - 1, 0.9), (monday, 0.8)]);
     assert_eq!(ask(" eur ").await, Ok(want));
     assert_eq!(
         *src.last_url.lock().unwrap(),
-        "http://fr/2025-11-15..2025-11-17?from=USD&to=EUR"
+        "http://fr/v2/rates?base=USD&quotes=EUR&from=2025-11-15&to=2025-11-17"
     );
 
     for (why, body) in [
         (
             "another base",
-            r#"{"base":"EUR","rates":{"2025-11-14":{"EUR":0.9}}}"#,
+            r#"[{"date":"2025-11-14","base":"EUR","quote":"EUR","rate":0.9}]"#,
         ),
         (
             "no first day",
-            r#"{"base":"USD","rates":{"2025-11-17":{"EUR":0.9}}}"#,
+            r#"[{"date":"2025-11-17","base":"USD","quote":"EUR","rate":0.9}]"#,
         ),
         (
             "a day after the end",
-            r#"{"base":"USD","rates":{"2025-11-14":{"EUR":0.9},"2025-11-18":{"EUR":0.9}}}"#,
+            r#"[{"date":"2025-11-14","base":"USD","quote":"EUR","rate":0.9},{"date":"2025-11-18","base":"USD","quote":"EUR","rate":0.9}]"#,
         ),
         (
             "a short date",
-            r#"{"base":"USD","rates":{"2025-11-1":{"EUR":0.9}}}"#,
+            r#"[{"date":"2025-11-1","base":"USD","quote":"EUR","rate":0.9}]"#,
         ),
         (
             "a rate of zero",
-            r#"{"base":"USD","rates":{"2025-11-14":{"EUR":0.9},"2025-11-17":{"EUR":0}}}"#,
+            r#"[{"date":"2025-11-14","base":"USD","quote":"EUR","rate":0.9},{"date":"2025-11-17","base":"USD","quote":"EUR","rate":0}]"#,
         ),
         (
             "a day without the currency",
-            r#"{"base":"USD","rates":{"2025-11-14":{"EUR":0.9},"2025-11-17":{"GBP":1}}}"#,
+            r#"[{"date":"2025-11-14","base":"USD","quote":"EUR","rate":0.9},{"date":"2025-11-17","base":"USD","quote":"GBP","rate":1}]"#,
         ),
-        ("no rates", r#"{"base":"USD","rates":{}}"#),
+        ("no rates", r#"[]"#),
         ("not JSON", "<html>"),
     ] {
         *src.fr_body.lock().unwrap() = Some(body);

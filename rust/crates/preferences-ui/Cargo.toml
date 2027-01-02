@@ -13,6 +13,7 @@ csr = ["leptos/csr"]
 
 [dependencies]
 cashpilot-i18n = { path = "../i18n" }
+cashpilot-pricing = { path = "../pricing" }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 leptos = { version = "0.8", default-features = false }
 serde_json = { version = "1", features = ["float_roundtrip"] }

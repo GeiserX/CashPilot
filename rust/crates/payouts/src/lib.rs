@@ -67,8 +67,12 @@ impl Rates<'_> {
 
     /// The empty currency uses the dashboard's USD default.
     pub fn format_amount(self, value: f64, currency: &str) -> String {
-        if self.is_fiat(currency) || !value.is_finite() {
+        if !value.is_finite() {
             return format!("{value:.2}");
+        }
+        if self.is_fiat(currency) {
+            let places = cashpilot_pricing::fiat_decimals(currency);
+            return format!("{value:.places$}");
         }
         let places = if value == 0.0 {
             8

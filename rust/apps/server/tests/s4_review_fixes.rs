@@ -3061,19 +3061,22 @@ async fn daily_fixture() -> LiveRates {
         let served = served.clone();
         async move {
             match uri.to_string().as_str() {
-                "/v1/2026-11-03..2026-11-30?from=USD&to=EUR"
+                "/v2/rates?base=USD&quotes=EUR&from=2026-11-03&to=2026-11-30"
                     if !served.swap(true, Ordering::SeqCst) =>
                 {
-                    Json(json!({"base":"USD","rates":{"2026-11-03":{"EUR":0.91}}})).into_response()
+                    Json(json!([{"date":"2026-11-03","base":"USD","quote":"EUR","rate":0.91}]))
+                        .into_response()
                 }
-                "/v1/2024-06-03..2024-06-30?from=USD&to=EUR" => {
-                    Json(json!({"base":"USD","rates":{"2024-06-01":{"EUR":0.93}}})).into_response()
+                "/v2/rates?base=USD&quotes=EUR&from=2024-06-03&to=2024-06-30" => {
+                    Json(json!([{"date":"2024-06-01","base":"USD","quote":"EUR","rate":0.93}]))
+                        .into_response()
                 }
-                "/v1/2026-11-03..2026-11-30?from=USD&to=XYZ" => {
-                    Json(json!({"base":"USD","rates":{"2026-11-03":{"XYZ":0.83}}})).into_response()
+                "/v2/rates?base=USD&quotes=XYZ&from=2026-11-03&to=2026-11-30" => {
+                    Json(json!([{"date":"2026-11-03","base":"USD","quote":"XYZ","rate":0.83}]))
+                        .into_response()
                 }
-                s if s.ends_with("to=ZZZ") || s.ends_with("to=JPY") => {
-                    StatusCode::NOT_FOUND.into_response()
+                s if s.contains("quotes=ZZZ") || s.contains("quotes=JPY") => {
+                    StatusCode::UNPROCESSABLE_ENTITY.into_response()
                 }
                 _ => StatusCode::SERVICE_UNAVAILABLE.into_response(),
             }

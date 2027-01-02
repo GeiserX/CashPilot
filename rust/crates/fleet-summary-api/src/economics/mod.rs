@@ -13,12 +13,6 @@ fn money(v: f64) -> f64 {
     round(v, 4)
 }
 
-const FRANKFURTER_CURRENCIES: &[&str] = &[
-    "AUD", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF", "IDR", "ILS",
-    "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD",
-    "THB", "TRY", "USD", "ZAR",
-];
-
 struct Tariff {
     currency: String,
     local: Option<f64>,
@@ -104,7 +98,7 @@ impl Snapshot {
         if let Some(list) = self.raw["fiat_currencies"].as_array() {
             list.iter().any(|c| c.as_str() == Some(cur))
         } else {
-            FRANKFURTER_CURRENCIES.contains(&cur)
+            cashpilot_pricing::is_iso4217_fiat(cur)
         }
     }
 

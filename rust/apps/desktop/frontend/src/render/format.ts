@@ -66,6 +66,23 @@ export function coinAmount(value: number): string {
   return amount.toFixed(places).replace(/(\.\d\d\d*?)0+$/, "$1");
 }
 
+// ISO 4217 minor units matching rust/crates/pricing/src/currencies.rs.
+const ZERO_DECIMAL_FIAT = new Set([
+  "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW",
+  "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
+]);
+
+const THREE_DECIMAL_FIAT = new Set([
+  "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND",
+]);
+
+export function fiatDecimals(currency: string): number {
+  const code = (currency || "USD").trim().toUpperCase();
+  if (ZERO_DECIMAL_FIAT.has(code)) return 0;
+  if (THREE_DECIMAL_FIAT.has(code)) return 3;
+  return 2;
+}
+
 /**
  * Format an amount in a currency, degrading gracefully for reward tokens.
  *
@@ -86,14 +103,16 @@ export function formatBalance(value: number, currency: string, pool = false): st
   }
   // A pool pays in a coin, never in fiat.
   if (pool) return `${coinAmount(amount)} ${code}`;
+  const decimals = fiatDecimals(code);
   try {
     return new Intl.NumberFormat(intlLocale(), {
       style: "currency",
       currency: code,
-      maximumFractionDigits: 2,
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
     }).format(amount);
   } catch {
-    return `${amount.toFixed(2)} ${code}`;
+    return `${amount.toFixed(decimals)} ${code}`;
   }
 }
 

@@ -1802,15 +1802,15 @@ async fn exchange_rates_fetches_coingecko_and_frankfurter_and_preserves_cache_se
 
     let fiat_q = Arc::clone(&seen_fiat_query);
     let fiat_router = Router::new().route(
-        "/v1/latest",
+        "/v2/rates",
         get(move |uri: Uri| {
             let fiat_q = Arc::clone(&fiat_q);
             async move {
                 *fiat_q.lock().unwrap() = uri.query().map(str::to_owned);
-                Json(json!({
-                    "base": "USD",
-                    "rates": { "EUR": 0.92, "GBP": 0.79 }
-                }))
+                Json(json!([
+                    {"date": "2025-12-17", "base": "USD", "quote": "EUR", "rate": 0.92},
+                    {"date": "2025-12-17", "base": "USD", "quote": "GBP", "rate": 0.79}
+                ]))
             }
         }),
     );
@@ -1844,7 +1844,10 @@ async fn exchange_rates_fetches_coingecko_and_frankfurter_and_preserves_cache_se
         seen_crypto_query.lock().unwrap().as_deref(),
         Some(format!("ids={expected_ids}&vs_currencies=usd").as_str())
     );
-    assert_eq!(seen_fiat_query.lock().unwrap().as_deref(), Some("from=USD"));
+    assert_eq!(
+        seen_fiat_query.lock().unwrap().as_deref(),
+        Some("base=USD&date=2025-12-17")
+    );
 
     let after = rates.cache_snapshot();
     assert!(!after.crypto_rates_stale(t1 + 60.0));
@@ -1871,8 +1874,12 @@ async fn exchange_rates_fetches_coingecko_and_frankfurter_and_preserves_cache_se
     ))
     .await;
     let updated_ff = spawn_mock(Router::new().route(
-        "/v1/latest",
-        get(|| async { Json(json!({ "base": "USD", "rates": { "EUR": 0.80 } })) }),
+        "/v2/rates",
+        get(|| async {
+            Json(json!([
+                {"date": "2025-12-17", "base": "USD", "quote": "EUR", "rate": 0.80}
+            ]))
+        }),
     ))
     .await;
     let overrides2 = EndpointOverrides::new()
@@ -1913,8 +1920,12 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
     ))
     .await;
     let ff_200 = spawn_mock(Router::new().route(
-        "/v1/latest",
-        get(|| async { Json(json!({ "rates": { "EUR": 0.92 } })) }),
+        "/v2/rates",
+        get(|| async {
+            Json(json!([
+                {"date": "2025-12-17", "base": "USD", "quote": "EUR", "rate": 0.92}
+            ]))
+        }),
     ))
     .await;
     let rates = LiveRates::new();
@@ -1943,7 +1954,7 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
     ))
     .await;
     let ff_503 = spawn_mock(Router::new().route(
-        "/v1/latest",
+        "/v2/rates",
         get(|| async { (StatusCode::SERVICE_UNAVAILABLE, "down") }),
     ))
     .await;
@@ -1965,8 +1976,14 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
 
     // Seed a full fiat map (and a fiat clock) so step 3 would catch a wipe.
     let ff_full = spawn_mock(Router::new().route(
-        "/v1/latest",
-        get(|| async { Json(json!({ "rates": { "EUR": 0.92, "GBP": 0.79, "JPY": 150.0 } })) }),
+        "/v2/rates",
+        get(|| async {
+            Json(json!([
+                {"date": "2025-12-17", "base": "USD", "quote": "EUR", "rate": 0.92},
+                {"date": "2025-12-17", "base": "USD", "quote": "GBP", "rate": 0.79},
+                {"date": "2025-12-17", "base": "USD", "quote": "JPY", "rate": 150.0}
+            ]))
+        }),
     ))
     .await;
     rates2
@@ -1993,7 +2010,7 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
     ))
     .await;
     let bad_ff = spawn_mock(
-        Router::new().route("/v1/latest", get(|| async { (StatusCode::OK, "not-json") })),
+        Router::new().route("/v2/rates", get(|| async { (StatusCode::OK, "not-json") })),
     )
     .await;
     let short_client = HttpClient::new(Duration::from_millis(80));
@@ -2020,6 +2037,7 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
 async fn exchange_rates_job_runs_at_startup_and_every_15_min_and_chains_collect() {
     use cashpilot_scheduler::{Action, Clock, Origin, Restored, Scheduler};
 
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let mock = spawn_mock(
         Router::new()
             .route(
@@ -2027,8 +2045,15 @@ async fn exchange_rates_job_runs_at_startup_and_every_15_min_and_chains_collect(
                 get(|| async { Json(json!({ "mysterium": { "usd": 0.25 } })) }),
             )
             .route(
-                "/v1/latest",
-                get(|| async { Json(json!({ "rates": { "EUR": 0.80 } })) }),
+                "/v2/rates",
+                get(move || {
+                    let day = today.clone();
+                    async move {
+                        Json(json!([
+                            {"date": day, "base": "USD", "quote": "EUR", "rate": 0.80}
+                        ]))
+                    }
+                }),
             ),
     )
     .await;
@@ -2107,7 +2132,7 @@ async fn refresh_quotes(
                 "/api/v3/simple/price",
                 get(move || async move { Json(crypto) }),
             )
-            .route("/v1/latest", get(move || async move { Json(fiat) })),
+            .route("/v2/rates", get(move || async move { Json(fiat) })),
     )
     .await;
     rates
@@ -2133,10 +2158,14 @@ fn every_coin(usd: f64) -> serde_json::Value {
 const QUOTE_T0: f64 = 1_766_020_000.0;
 const QUOTE_T1: f64 = QUOTE_T0 + 900.0;
 
+fn valid_fiat_2025_12_18() -> serde_json::Value {
+    json!([{ "date": "2025-12-18", "base": "USD", "quote": "EUR", "rate": 0.92 }])
+}
+
 /// Seeds every coin at 1.0 (crypto clock at `QUOTE_T0`).
 async fn seeded_rates() -> cashpilot_server_jobs::LiveRates {
     let rates = cashpilot_server_jobs::LiveRates::new();
-    refresh_quotes(&rates, every_coin(1.0), json!({ "rates": {} }), QUOTE_T0).await;
+    refresh_quotes(&rates, every_coin(1.0), valid_fiat_2025_12_18(), QUOTE_T0).await;
     let seeded = rates.cache_snapshot();
     assert_eq!(
         seeded.crypto_usd.len(),
@@ -2155,7 +2184,7 @@ async fn exchange_rates_null_usd_price_skips_only_that_coin() {
     refresh_quotes(
         &rates,
         json!({ "mysterium": { "usd": null }, "uprock": {}, "bitcoin": { "usd": 2.0 } }),
-        json!({ "rates": {} }),
+        valid_fiat_2025_12_18(),
         QUOTE_T1,
     )
     .await;
@@ -2179,7 +2208,7 @@ async fn exchange_rates_non_numeric_price_keeps_earlier_writes_and_freezes_the_c
             "airtor-protocol": { "usd": "abc" },
             "uprock": { "usd": 7.0 },
         }),
-        json!({ "rates": {} }),
+        valid_fiat_2025_12_18(),
         QUOTE_T1,
     )
     .await;
@@ -2202,7 +2231,7 @@ async fn exchange_rates_non_numeric_price_keeps_earlier_writes_and_freezes_the_c
     refresh_quotes(
         &rates,
         json!({ "mysterium": { "usd": 6.0 }, "airtor-protocol": { "usd": [1] } }),
-        json!({ "rates": {} }),
+        valid_fiat_2025_12_18(),
         QUOTE_T1 + 900.0,
     )
     .await;
@@ -2226,7 +2255,7 @@ async fn exchange_rates_zero_negative_and_bool_prices_are_stored_like_float() {
             "tether": { "usd": " 1_000.5 " },
             "usd-coin": { "usd": false },
         }),
-        json!({ "rates": {} }),
+        valid_fiat_2025_12_18(),
         QUOTE_T1,
     )
     .await;
@@ -2247,6 +2276,7 @@ async fn exchange_rates_zero_negative_and_bool_prices_are_stored_like_float() {
 /// crypto quote; only a non-finite quote, or a fiat rate that is not positive, stays out.
 #[tokio::test]
 async fn exchange_rates_job_mirrors_zero_and_negative_crypto_quotes_for_collectors() {
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let mock = spawn_mock(
         Router::new()
             .route(
@@ -2260,8 +2290,15 @@ async fn exchange_rates_job_mirrors_zero_and_negative_crypto_quotes_for_collecto
                 }),
             )
             .route(
-                "/v1/latest",
-                get(|| async { Json(json!({ "rates": { "EUR": 0.80, "CHF": 0 } })) }),
+                "/v2/rates",
+                get(move || {
+                    let day = today.clone();
+                    async move {
+                        Json(json!([
+                            {"date": day, "base": "USD", "quote": "EUR", "rate": 0.80}
+                        ]))
+                    }
+                }),
             ),
     )
     .await;
@@ -2305,7 +2342,7 @@ async fn exchange_rates_non_object_entry_skips_falsy_and_stops_at_truthy() {
             "tether": "x",
             "usd-coin": { "usd": 9.0 },
         }),
-        json!({ "rates": {} }),
+        valid_fiat_2025_12_18(),
         QUOTE_T1,
     )
     .await;
@@ -2328,7 +2365,7 @@ async fn exchange_rates_mixed_batch_updates_the_good_coins_and_advances_the_cloc
     let rates = seeded_rates().await;
     let mut body = every_coin(2.0);
     body["pearl-2"] = json!(false);
-    refresh_quotes(&rates, body, json!({ "rates": {} }), QUOTE_T1).await;
+    refresh_quotes(&rates, body, valid_fiat_2025_12_18(), QUOTE_T1).await;
     let snap = rates.cache_snapshot();
     let updated = snap.crypto_usd.values().filter(|p| **p == 2.0).count();
     assert_eq!(updated, cashpilot_server_jobs::CRYPTO_IDS.len() - 1);
@@ -2337,35 +2374,41 @@ async fn exchange_rates_mixed_batch_updates_the_good_coins_and_advances_the_cloc
     assert!(!snap.crypto_rates_stale(QUOTE_T1 + 60.0));
 }
 
-/// Frankfurter rates are stored as `float()` gives them (plus `USD: 1.0`); `to_usd`'s
-/// positive-rate guard keeps a zero or negative rate from pricing anything. A rate
-/// `float()` rejects raises before `_fiat_rates` is replaced: map and clock stay.
+/// Frankfurter v2 requires positive finite numeric rates in a JSON array; any
+/// malformed payload (non-positive, non-numeric, wrong base, non-array, empty)
+/// fails closed and keeps the last-known fiat map and clock untouched.
 #[tokio::test]
 async fn exchange_rates_fiat_map_is_stored_as_given_and_to_usd_guards_it() {
     let rates = cashpilot_server_jobs::LiveRates::new();
     refresh_quotes(
         &rates,
         json!({}),
-        json!({ "rates": { "EUR": 0, "GBP": "0.8", "JPY": true, "CHF": -1 } }),
+        json!([
+            {"date": "2025-12-18", "base": "USD", "quote": "GBP", "rate": 0.8},
+            {"date": "2025-12-18", "base": "USD", "quote": "JPY", "rate": 150.0}
+        ]),
         QUOTE_T0,
     )
     .await;
     let snap = rates.cache_snapshot();
     assert_eq!(snap.fiat.get("USD"), Some(&1.0));
-    assert_eq!(snap.fiat.get("EUR"), Some(&0.0));
     assert_eq!(snap.fiat.get("GBP"), Some(&0.8));
-    assert_eq!(snap.fiat.get("JPY"), Some(&1.0));
-    assert_eq!(snap.fiat.get("CHF"), Some(&-1.0));
+    assert_eq!(snap.fiat.get("JPY"), Some(&150.0));
+    assert_eq!(
+        snap.fiat_dates.get("GBP").map(String::as_str),
+        Some("2025-12-18")
+    );
     assert_eq!(snap.fiat_last_fetch, QUOTE_T0);
-    assert_eq!(snap.to_usd(10.0, "EUR"), None);
-    assert_eq!(snap.to_usd(10.0, "CHF"), None);
     assert!((snap.to_usd(8.0, "GBP").unwrap() - 10.0).abs() < 1e-9);
 
     for bad in [
-        json!({ "rates": { "EUR": "x", "GBP": 0.5 } }),
-        json!({ "rates": { "EUR": null } }),
-        json!({ "rates": null }),
-        json!({ "rates": [] }),
+        json!([{"date": "2025-12-18", "base": "USD", "quote": "EUR", "rate": "x"}]),
+        json!([{"date": "2025-12-18", "base": "USD", "quote": "EUR", "rate": 0}]),
+        json!([{"date": "2025-12-18", "base": "USD", "quote": "EUR", "rate": -1}]),
+        json!([{"date": "2025-12-18", "base": "USD", "quote": "EUR", "rate": null}]),
+        json!([{"date": "2025-12-18", "base": "EUR", "quote": "GBP", "rate": 0.8}]),
+        json!([]),
+        json!({ "rates": { "EUR": 0.9 } }),
         json!([1, 2]),
     ] {
         refresh_quotes(&rates, json!({}), bad, QUOTE_T1).await;
@@ -2389,7 +2432,7 @@ async fn exchange_rates_fullwidth_digit_price_stops_the_batch_and_freezes_the_cl
             "airtor-protocol": { "usd": "１２３" },
             "uprock": { "usd": 7.0 },
         }),
-        json!({ "rates": {} }),
+        valid_fiat_2025_12_18(),
         QUOTE_T1,
     )
     .await;
@@ -2408,11 +2451,13 @@ async fn s7c_exchange_rates_job_refreshes_quotes_without_export_cache() {
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     let daily_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let calls = daily_calls.clone();
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let mock = spawn_mock(Router::new().fallback(move |uri: axum::http::Uri| {
-        if uri.path().contains("..") {
+        if uri.query().is_some_and(|q| q.contains("from=")) {
             calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
-        async { Json(json!({"base":"USD", "rates":{"EUR":0.91}})) }
+        let day = today.clone();
+        async move { Json(json!([{"date": day, "base": "USD", "quote": "EUR", "rate": 0.91}])) }
     }))
     .await;
     let jobs = ServerJobs::new(
@@ -2433,15 +2478,23 @@ async fn s7c_exchange_rates_job_refreshes_quotes_without_export_cache() {
 async fn s7d_daily_fiat_rejects_malformed_rates_and_maps_404() {
     let mock = spawn_mock(Router::new().fallback(|uri: axum::http::Uri| async move {
         let query = uri.query().unwrap_or_default();
-        if query.contains("to=ZZZ") {
+        if query.contains("quotes=ZZZ") {
             return (axum::http::StatusCode::NOT_FOUND, Json(json!({}))).into_response();
         }
-        let rates = if query.contains("to=GBP") {
-            json!({"2026-11-02":{"GBP":0.93}})
+        let body = if query.contains("quotes=GBP") {
+            json!([{"date": "2026-11-02", "base": "USD", "quote": "GBP", "rate": 0.93}])
+        } else if query.contains("quotes=EUR") {
+            json!([
+                {"date": "2026-11-01", "base": "USD", "quote": "EUR", "rate": 0.93},
+                {"date": "2026-11-02", "base": "USD", "quote": "EUR", "rate": true}
+            ])
         } else {
-            json!({"2026-11-01":{"EUR":0.93,"JPY":100},"2026-11-02":{"EUR":true,"JPY":"101"}})
+            json!([
+                {"date": "2026-11-01", "base": "USD", "quote": "JPY", "rate": 100},
+                {"date": "2026-11-02", "base": "USD", "quote": "JPY", "rate": "101"}
+            ])
         };
-        Json(json!({"base":"USD","rates":rates})).into_response()
+        Json(body).into_response()
     }))
     .await;
     let rates = cashpilot_server_jobs::LiveRates::with_provider(

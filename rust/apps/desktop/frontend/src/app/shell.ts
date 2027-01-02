@@ -92,6 +92,28 @@ export function officialLogoMark() {
   `;
 }
 
+const POPULAR_CURRENCIES = [
+  "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY", "INR",
+  "BRL", "MXN", "PLN", "SEK", "NOK", "DKK", "CZK", "HUF", "RON",
+];
+
+function renderCurrencyOptions(currencies: string[], selected: string): string {
+  const available = new Set(currencies);
+  const popular = POPULAR_CURRENCIES.filter((code) => available.has(code));
+  const popularSet = new Set(popular);
+  const remaining = currencies.filter((code) => !popularSet.has(code)).sort();
+  const option = (code: string) =>
+    `<option value="${escapeHtml(code)}" ${code === selected ? "selected" : ""}>${escapeHtml(code)}</option>`;
+  const parts = popular.map(option);
+  if (parts.length > 0 && remaining.length > 0) {
+    parts.push('<option disabled>──────────</option>');
+  }
+  for (const code of remaining) {
+    parts.push(option(code));
+  }
+  return parts.join("");
+}
+
 export function topbar(active: View, current: AppState) {
   // The total was computed IN summary.displayCurrency, so it must be labelled
   // with that -- not with the configured preference, which can differ (the
@@ -110,7 +132,7 @@ export function topbar(active: View, current: AppState) {
         <button class="topbar-runtime ${runtimeUsable(current.runtime) ? "" : "text-warn"} ${active === "runtime" ? "active" : ""}" data-view="runtime" title="${escapeHtml(dockerTitle(current.runtime))}">${topbarRuntimeLabel(current.runtime)}</button>
         <span class="topbar-earnings" title="${ht("main.topbar.totalTitle")}">${escapeHtml(totalText(current.summary, disp))}</span>
         <select class="currency-select" id="currency-select" title="${ht("main.topbar.currencyTitle")}">
-          ${(current.currencies || ["USD", "EUR"]).map((currency) => `<option value="${currency}" ${currency === current.config.displayCurrency ? "selected" : ""}>${currency}</option>`).join("")}
+          ${renderCurrencyOptions(current.currencies || ["USD", "EUR"], current.config.displayCurrency)}
         </select>
         <details class="notification-menu">
           ${renderAlerts(current.notifications, notReady(current, "notifications"))}

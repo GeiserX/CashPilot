@@ -20,14 +20,6 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-/// Exact 44 supported display currencies from Go `app.go:2684-2691`.
-pub const SUPPORTED_CURRENCIES: &[&str] = &[
-    "USD", "EUR", "GBP", "JPY", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "HKD",
-    "HUF", "IDR", "ILS", "INR", "ISK", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON",
-    "SEK", "SGD", "THB", "TRY", "ZAR", "AED", "ARS", "CLP", "COP", "EGP", "MAD", "NGN", "PEN",
-    "SAR", "TWD", "UAH", "VND", "MYST",
-];
-
 /// Default IP-quality list definitions matching Go `internal/ipquality/lists.go:66-75`.
 pub const IP_QUALITY_LISTS: &[(&str, &str)] = &[
     ("dc", "dc_list"),
@@ -42,15 +34,22 @@ pub const IP_QUALITY_LISTS: &[(&str, &str)] = &[
 
 pub const MAX_MINER_DEVICES: usize = 64;
 
+/// Desktop display currencies: all 155 circulating ISO-4217 fiat currencies
+/// from `cashpilot_pricing::ISO4217_FIAT`, plus the `MYST` reward token.
 pub fn is_supported_currency(code: &str) -> bool {
-    SUPPORTED_CURRENCIES.contains(&code)
+    cashpilot_pricing::is_iso4217_fiat(code) || code.trim().eq_ignore_ascii_case("MYST")
 }
 
 pub fn supported_currencies() -> Vec<String> {
-    SUPPORTED_CURRENCIES
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect()
+    let mut out = Vec::with_capacity(cashpilot_pricing::ISO4217_FIAT.len() + 1);
+    out.push("USD".to_owned());
+    for &(code, _) in cashpilot_pricing::ISO4217_FIAT {
+        if code != "USD" {
+            out.push(code.to_owned());
+        }
+    }
+    out.push("MYST".to_owned());
+    out
 }
 
 /// One row in the Settings view (matches Go `EnvSetting` JSON shape).

@@ -165,6 +165,7 @@ async fn metrics_uses_live_quotes_and_falls_back_to_priced_usd_like_3x() {
 
     // Phase B: refresh LiveRates from local mock CoinGecko (MYST=0.25, BTC omitted)
     // and Frankfurter (EUR=0.80 -> 80 EUR = 100 USD).
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
     let mock = spawn_mock(
         Router::new()
             .route(
@@ -172,8 +173,15 @@ async fn metrics_uses_live_quotes_and_falls_back_to_priced_usd_like_3x() {
                 get(|| async { Json(json!({ "mysterium": { "usd": 0.25 } })) }),
             )
             .route(
-                "/v1/latest",
-                get(|| async { Json(json!({ "base": "USD", "rates": { "EUR": 0.80 } })) }),
+                "/v2/rates",
+                get(move || {
+                    let day = today.clone();
+                    async move {
+                        Json(json!([
+                            {"date": day, "base": "USD", "quote": "EUR", "rate": 0.80}
+                        ]))
+                    }
+                }),
             ),
     )
     .await;

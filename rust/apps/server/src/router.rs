@@ -102,6 +102,16 @@ async fn api_exchange_rates(rates: LiveRates, fixed_now: Option<DateTime<Utc>>) 
         .filter(|(_, q)| q.is_finite())
         .map(|(k, v)| (k.as_str(), *v))
         .collect();
+    let fiat_decimals: BTreeMap<&str, usize> = fiat
+        .keys()
+        .map(|&code| (code, cashpilot_pricing::fiat_decimals(code)))
+        .collect();
+    let fiat_dates: BTreeMap<&str, &str> = cache
+        .fiat_dates
+        .iter()
+        .filter(|(k, _)| fiat.contains_key(k.as_str()))
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
     let crypto_usd: BTreeMap<&str, f64> = cache
         .crypto_usd
         .iter()
@@ -115,6 +125,9 @@ async fn api_exchange_rates(rates: LiveRates, fixed_now: Option<DateTime<Utc>>) 
     };
     Json(json!({
         "fiat": fiat,
+        "fiat_decimals": fiat_decimals,
+        "fiat_dates": fiat_dates,
+        "fiat_source": "frankfurter_v2",
         "crypto_usd": crypto_usd,
         "last_updated": last_updated,
         "stale": cache.rates_stale(now),

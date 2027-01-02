@@ -9814,7 +9814,8 @@ const CP = (() => {
   function effectiveDisplayCurrency(nativeCurrency) {
     nativeCurrency = nativeCurrency || 'USD';
     const priced = nativeCurrency === 'USD'
-      || (_exchangeRates.crypto_usd && _exchangeRates.crypto_usd[nativeCurrency]);
+      || (_exchangeRates.crypto_usd && _exchangeRates.crypto_usd[nativeCurrency])
+      || (_exchangeRates.fiat && _exchangeRates.fiat[nativeCurrency]);
     if (!priced) return nativeCurrency;
     if (_displayCurrency !== 'USD' && _exchangeRates.fiat && _exchangeRates.fiat[_displayCurrency]) {
       return _displayCurrency;
@@ -9834,6 +9835,8 @@ const CP = (() => {
       usdAmount = amount;
     } else if (_exchangeRates.crypto_usd && _exchangeRates.crypto_usd[nativeCurrency]) {
       usdAmount = amount * _exchangeRates.crypto_usd[nativeCurrency];
+    } else if (_exchangeRates.fiat && _exchangeRates.fiat[nativeCurrency]) {
+      usdAmount = amount / _exchangeRates.fiat[nativeCurrency];
     } else {
       // Unknown token with no rate — show raw value, in full: toFixed(2)
       // showed 0.000613902892 XMR as "0.00 XMR" whenever XMR had no price.
@@ -9862,10 +9865,20 @@ const CP = (() => {
     }
     // else: no rate, so the value stays in USD and says so.
 
-    // 'whole' writes two decimals and drops them only when the formatter's own
-    // rounding leaves both zero: 1.005 is "1.01", 4.999 is "5".
+    // Currency-specific ISO-4217 minor units: 0 for JPY/KRW/..., 3 for
+    // KWD/BHD/..., 2 for EUR/USD/default. Prefer server-supplied fiat_decimals
+    // when available; inline fallback keeps standalone test extraction working.
+    const serverDecimals = _exchangeRates.fiat_decimals && _exchangeRates.fiat_decimals[currency];
+    const currencyDigits = typeof serverDecimals === 'number'
+      ? serverDecimals
+      : (/^(?:BIF|CLP|DJF|GNF|ISK|JPY|KMF|KRW|PYG|RWF|UGX|VND|VUV|XAF|XOF|XPF)$/.test(currency)
+        ? 0
+        : (/^(?:BHD|IQD|JOD|KWD|LYD|OMR|TND)$/.test(currency) ? 3 : 2));
+
+    // 'whole' writes currency decimals and drops them only when the formatter's
+    // own rounding leaves them zero: 1.005 is "1.01", 4.999 is "5".
     const whole = digits === 'whole';
-    const fractionDigits = whole ? 2 : (digits ?? 2);
+    const fractionDigits = whole ? currencyDigits : (digits ?? currencyDigits);
     try {
       return new Intl.NumberFormat(undefined, {
         style: 'currency',
@@ -9878,7 +9891,10 @@ const CP = (() => {
       const text = displayAmount.toFixed(fractionDigits);
       // Intl does not know this code: show it the same way as above.
       const safeCode = String(currency).replace(/[^A-Za-z0-9$._-]/g, '').slice(0, 32);
-      return (whole ? text.replace(/\.00$/, '') : text) + ' ' + safeCode;
+      const stripped = whole && fractionDigits > 0
+        ? text.replace(new RegExp(`\\.0{${fractionDigits}}$`), '')
+        : text;
+      return stripped + ' ' + safeCode;
     }
   }
 
@@ -9908,15 +9924,23 @@ const CP = (() => {
   }
 
   // A balance or payout in its own unit, without dropping a coin's small units.
-  // Fiat keeps two decimals. Anything else (BTC, XMR, a provider's token) shows
-  // at least eight decimals (one satoshi), and more for a small amount so that
-  // eight significant digits show, up to twelve (one piconero). Trailing zeros
-  // are trimmed back to two. toFixed(2) turned a 0.01599128 BTC payout into
-  // "0.02", and toFixed(4) turned 0.000613902892 XMR into "0.0006". Same rule
-  // as payouts.format_amount.
+  // Fiat uses its ISO-4217 minor units (0 for JPY, 3 for KWD, 2 for EUR/USD).
+  // Anything else (BTC, XMR, a provider's token) shows at least eight decimals
+  // (one satoshi), and more for a small amount so that eight significant digits
+  // show, up to twelve (one piconero). Trailing zeros are trimmed back to two.
+  // Same rule as payouts.format_amount.
   function formatAmount(val, currency) {
     const amount = Number(val);
-    if (isFiatCurrency(currency)) return amount.toFixed(2);
+    if (isFiatCurrency(currency)) {
+      const code = String(currency || 'USD').trim().toUpperCase();
+      const serverDecimals = _exchangeRates.fiat_decimals && _exchangeRates.fiat_decimals[code];
+      const decimals = typeof serverDecimals === 'number'
+        ? serverDecimals
+        : (/^(?:BIF|CLP|DJF|GNF|ISK|JPY|KMF|KRW|PYG|RWF|UGX|VND|VUV|XAF|XOF|XPF)$/.test(code)
+          ? 0
+          : (/^(?:BHD|IQD|JOD|KWD|LYD|OMR|TND)$/.test(code) ? 3 : 2));
+      return amount.toFixed(decimals);
+    }
     const places = Number.isFinite(amount) && amount !== 0
       ? Math.min(12, Math.max(8, 7 - Math.floor(Math.log10(Math.abs(amount)))))
       : 8;

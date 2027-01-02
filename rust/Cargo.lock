@@ -1339,6 +1339,7 @@ dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-desktop-runtime",
  "cashpilot-i18n",
+ "cashpilot-pricing",
  "cashpilot-securevm-core",
  "cashpilot-store-desktop",
  "gethostname",
@@ -1929,6 +1930,7 @@ version = "4.0.1"
 dependencies = [
  "axum",
  "cashpilot-i18n",
+ "cashpilot-pricing",
  "chrono",
  "form_urlencoded",
  "regex",
@@ -2303,6 +2305,7 @@ name = "cashpilot-payouts"
 version = "4.0.1"
 dependencies = [
  "cashpilot-earnings",
+ "cashpilot-pricing",
  "chrono",
  "serde_json",
 ]
@@ -2342,6 +2345,7 @@ name = "cashpilot-preferences-ui"
 version = "4.0.1"
 dependencies = [
  "cashpilot-i18n",
+ "cashpilot-pricing",
  "chrono",
  "leptos",
  "serde_json",

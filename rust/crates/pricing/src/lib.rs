@@ -1,6 +1,11 @@
 //! Offline valuation of current holdings. The caller owns every snapshot,
 //! including its UTC timestamps. No provider, wall clock or ledger writes.
 
+pub mod currencies;
+pub use currencies::{
+    ISO4217_FIAT, MAX_CARRY_FORWARD_DAYS, fiat_decimals, is_iso4217_fiat, is_valid_quote_date,
+};
+
 use std::collections::BTreeMap;
 
 use cashpilot_dashboard::Summary;

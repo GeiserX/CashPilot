@@ -155,7 +155,7 @@ fn quotes_mock() -> QuotesMock {
                 let path = head.split_whitespace().nth(1).unwrap_or_default();
                 if path.starts_with("/api/v3/simple/price?") {
                     crypto.fetch_add(1, Ordering::SeqCst);
-                } else if path.starts_with("/v1/latest?") {
+                } else if path.starts_with("/v2/rates?") {
                     fiat.fetch_add(1, Ordering::SeqCst);
                 }
                 let _ = std::io::Write::write_all(

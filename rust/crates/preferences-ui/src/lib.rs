@@ -153,13 +153,16 @@ fn day(timestamp: &Value) -> Option<String> {
         .then(|| date.to_owned())
 }
 
-fn amount(value: &Value, locale: &str) -> Option<String> {
+fn amount(value: &Value, currency: Option<&str>, locale: &str) -> Option<String> {
     let number = value.as_f64()?;
     let digits = number
         .to_string()
         .split_once('.')
         .map_or(0, |(_, frac)| frac.len());
-    Some(decimal(locale, number, digits.max(2)))
+    let min_digits = currency
+        .filter(|code| cashpilot_pricing::is_iso4217_fiat(code))
+        .map_or(2, cashpilot_pricing::fiat_decimals);
+    Some(decimal(locale, number, digits.max(min_digits)))
 }
 
 fn row(item: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> {
@@ -173,8 +176,10 @@ fn row(item: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> {
         }
         None => Either::Right(unknown.to_owned()),
     };
-    let number = amount(&item["amount"], messages.locale()).unwrap_or_else(|| unknown.to_owned());
-    let currency = text(&item["currency"]).unwrap_or(unknown).to_owned();
+    let currency_raw = text(&item["currency"]);
+    let number = amount(&item["amount"], currency_raw, messages.locale())
+        .unwrap_or_else(|| unknown.to_owned());
+    let currency = currency_raw.unwrap_or(unknown).to_owned();
     view! {
         <tr>
             <th scope="row"><bdi>{platform}</bdi>{method}</th>
