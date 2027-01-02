@@ -276,7 +276,7 @@ async function deployImported(slug: string, statuses: typeof importDeploys): Pro
     });
     if (outcome.kind === "missing") setFeedback(outcome);
     else if (outcome.kind === "blocked") setFeedback({ kind: "failed", text: outcome.message });
-    else if (outcome.kind === "cancelled") setFeedback({ kind: "cancelled", text: cancelledText() });
+    else if (outcome.kind === "cancelled") setFeedback({ kind: "cancelled", text: cancelledText(outcome.stepKind) });
     return outcome.kind === "done" && outcome.answer.kind === "ok" && statuses === importDeploys;
   } catch (error) {
     setFeedback({ kind: "failed", text: deployErrorText(error) });

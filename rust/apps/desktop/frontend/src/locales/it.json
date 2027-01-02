@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "Non siamo riusciti a capire se questo servizio è in esecuzione, quindi qui non viene valutato nulla.",
   "go.health.notRunning": "Non è in esecuzione, quindi non c'è nulla da valutare.",
   "go.health.restarting": "Continua a riavviarsi, quindi non resta mai in esecuzione abbastanza a lungo da guadagnare.",
-  "go.health.exit.login": "L'ultima esecuzione si è fermata perché il fornitore ha rifiutato l'accesso. Controlla l'email e la password salvate.",
+  "go.health.exit.login": "Il registro dell’ultima esecuzione indica che il fornitore ha rifiutato l’accesso. Controlla l’email e la password salvate.",
   "go.health.exit.rateLimited": "Il fornitore rifiuta i suoi accessi per ora perché ci sono stati troppi tentativi. Controlla le credenziali salvate prima che riprovi.",
-  "go.health.exit.network": "L'ultima esecuzione si è fermata perché non ha raggiunto i server del fornitore.",
+  "go.health.exit.network": "Il registro dell’ultima esecuzione indica che non è stato possibile raggiungere i server del fornitore.",
   "go.health.exit.other": "L'ultima esecuzione si è fermata con un errore. I log mostrano quale.",
   "go.health.running.login": "Durante l'esecuzione ha segnalato che il fornitore ha rifiutato l'accesso. Controlla l'email e la password salvate.",
   "go.health.running.rateLimited": "Durante l'esecuzione ha segnalato che il fornitore rifiuta i suoi accessi per ora perché ci sono stati troppi tentativi. Controlla le credenziali salvate prima che riprovi.",
@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Dismesso",
   "app.row.discontinued_title": "Questo servizio è stato dismesso e non genera più guadagni. Rimuovilo quando vuoi; la cronologia dei guadagni viene conservata.",
   "services.lastKnown": "ultimo noto, {date}",
-  "services.noneKnown": "Non è noto alcun saldo."
+  "services.noneKnown": "Non è noto alcun saldo.",
+  "deploy_consent.mystnodes.title": "Usare l’identità ripristinata di MystNodes in Docker?",
+  "deploy_consent.mystnodes.stop": "È stato trovato mysterium-data. Ferma prima il vecchio nodo, anche se si trova su un altro computer. Due nodi non devono mai usare la stessa identità.",
+  "deploy_consent.mystnodes.go": "Il vecchio nodo è fermo. Usa Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club non ha potuto verificare se in Docker esiste un’identità MystNodes ripristinata. Annulla e avvia Docker per riprovare. Un nuovo nodo riceve una nuova identità. Continua solo se non stai ripristinando un vecchio nodo.",
+  "deploy_consent.mystnodes.start": "Avvia un nuovo nodo"
 }

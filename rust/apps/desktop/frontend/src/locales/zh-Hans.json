@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "我们无法判断此服务是否在运行，因此这里不做任何判断。",
   "go.health.notRunning": "它未在运行，因此无从判断。",
   "go.health.restarting": "它不断重启，因此运行时间从来不够长，无法获得收益。",
-  "go.health.exit.login": "服务商拒绝了登录，所以它上次运行已停止。请检查保存的邮箱和密码。",
+  "go.health.exit.login": "上次运行的日志显示，服务商拒绝了登录。请检查保存的邮箱和密码。",
   "go.health.exit.rateLimited": "由于尝试次数过多，服务商暂时拒绝它登录。再次尝试前请检查保存的登录信息。",
-  "go.health.exit.network": "它无法连接到服务商的服务器，所以上次运行已停止。",
+  "go.health.exit.network": "上次运行的日志显示，无法连接到服务商的服务器。",
   "go.health.exit.other": "它上次运行因错误而停止。日志中可以看到是哪个错误。",
   "go.health.running.login": "它在运行时输出了服务商拒绝登录的信息。请检查保存的邮箱和密码。",
   "go.health.running.rateLimited": "它在运行时输出了服务商因尝试次数过多而暂时拒绝它登录的信息。再次尝试前请检查保存的登录信息。",
@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "已停运",
   "app.row.discontinued_title": "此服务已停止运营，不再产生收益。准备好后可将其移除；过往收益记录会保留。",
   "services.lastKnown": "最后已知，{date}",
-  "services.noneKnown": "没有已知余额。"
+  "services.noneKnown": "没有已知余额。",
+  "deploy_consent.mystnodes.title": "要在 Docker 中使用恢复的 MystNodes 身份吗？",
+  "deploy_consent.mystnodes.stop": "发现了 mysterium-data。请先停止旧节点，即使它在另一台电脑上。两个节点绝不能使用同一身份。",
+  "deploy_consent.mystnodes.go": "旧节点已停止。使用 Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club 无法检查 Docker 中是否有已恢复的 MystNodes 身份。请取消并启动 Docker 后重试。新节点会获得新身份。仅在不恢复旧节点时继续。",
+  "deploy_consent.mystnodes.start": "启动新节点"
 }

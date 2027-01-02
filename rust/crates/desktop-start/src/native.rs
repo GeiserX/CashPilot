@@ -156,6 +156,13 @@ pub(crate) enum Place {
     Docker,
 }
 
+pub(crate) enum Target {
+    Program,
+    Offline,
+    Docker,
+    Restored(AdminStep),
+}
+
 pub struct Native {
     app: Arc<DesktopApp>,
     docker: LiveDocker,
@@ -295,19 +302,70 @@ impl Native {
         service: &ServiceRecord,
         image: Option<&str>,
     ) -> Result<bool, String> {
+        Ok(matches!(
+            self.target(service, image).await?,
+            Target::Program | Target::Offline
+        ))
+    }
+
+    pub(crate) async fn target(
+        &self,
+        service: &ServiceRecord,
+        image: Option<&str>,
+    ) -> Result<Target, String> {
+        use cashpilot_docker_engine::api::{self, mystnodes};
         let slug = &service.slug;
         if self.runs_here(slug)? {
-            return Ok(true);
+            return Ok(Target::Program);
         }
-        let own_image = image.is_some_and(|i| !i.trim().is_empty());
-        if own_image
-            || !has_program(service, &self.platform)
-            || get_deployment(&self.app, slug)?.is_some()
+        if !has_program(service, &self.platform) || get_deployment(&self.app, slug)?.is_some() {
+            return Ok(Target::Docker);
+        }
+        let critical = service.raw["docker"]["critical_volumes"]
+            .as_array()
+            .is_some_and(|volumes| volumes.iter().any(|v| v["target"] == mystnodes::TARGET));
+        if slug == "mysterium" && critical {
+            let cancel = self.app.cancellation_token();
+            let Some(session) = mystnodes::connect(&self.docker.engine, &cancel)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                if image.is_some_and(|i| !i.trim().is_empty())
+                    || self.app.routed_services()?.contains(slug)
+                {
+                    return Err(say("go.runtime.mystnodes.unreadable", &[]));
+                }
+                let status = self.app.runtime_status().await;
+                if status.reason == cashpilot_desktop_app::engine_state::REASON_NOT_INSTALLED {
+                    return Ok(Target::Program);
+                }
+                if status.seen.is_some_and(|s| s.ping_ok) || cancel.is_cancelled() {
+                    return Err(say("go.runtime.mystnodes.unreadable", &[]));
+                }
+                return Ok(Target::Offline);
+            };
+            let checked = api::cancellable(
+                &cancel,
+                mystnodes::inspect(&session, &service.docker.image, None),
+            )
+            .await;
+            session.close().await;
+            if let Some(volume_id) = checked.map_err(|e| e.to_string())? {
+                return Ok(Target::Restored(AdminStep {
+                    needed: true,
+                    kind: "mystnodes-volume".into(),
+                    volume_id,
+                    ..AdminStep::default()
+                }));
+            }
+        }
+        if image.is_some_and(|i| !i.trim().is_empty())
             || self.app.routed_services()?.contains(slug)
+            || self.docker_has(slug).await?
         {
-            return Ok(false);
+            return Ok(Target::Docker);
         }
-        Ok(!self.docker_has(slug).await?)
+        Ok(Target::Program)
     }
 
     /// Whether Docker has a container of `slug` that no row names yet. A Docker that does not run
@@ -617,15 +675,41 @@ impl Native {
         step.map_err(|e| self.text_of(&service.slug, e))
     }
 
+    /// Keep any Windows rule in the same question as the new identity.
+    pub(crate) fn offline_step(firewall: &AdminStep) -> AdminStep {
+        AdminStep {
+            needed: true,
+            kind: "mystnodes-offline".into(),
+            ..firewall.clone()
+        }
+    }
+
     /// Download the program of the service if it is not there yet, and run it.
     pub(crate) async fn deploy(&self, wanted: Wanted<'_>) -> Result<DeploymentRecord, String> {
         let slug = &wanted.service.slug;
         let alone = self.alone(slug).await?;
-        // It waited, and somebody can have deployed it in Docker meanwhile.
-        if !self.takes(wanted.service, None).await? {
-            let name = [("name", wanted.service.name.as_str())];
-            return Err(say("go.runtime.native.changeRunning", &name));
-        }
+        // Docker and the exact firewall change may have changed while we waited.
+        let approval = match self.target(wanted.service, None).await? {
+            Target::Offline => {
+                let firewall = self.admin_step(wanted.service)?;
+                if !Self::offline_step(&firewall).approved_by(wanted.approval.as_ref()) {
+                    return Err(say("go.runtime.mystnodes.unreadable", &[]));
+                }
+                firewall.needed.then_some(firewall)
+            }
+            Target::Program
+                if wanted
+                    .approval
+                    .as_ref()
+                    .is_none_or(|s| s.kind != "mystnodes-offline") =>
+            {
+                wanted.approval
+            }
+            _ => {
+                let name = [("name", wanted.service.name.as_str())];
+                return Err(say("go.runtime.native.changeRunning", &name));
+            }
+        };
         if let Some(why) = wanted.asked.ended() {
             return Err(why);
         }
@@ -639,7 +723,7 @@ impl Native {
             service: NativeService::from_catalog(&wanted.service.raw),
             env,
             expected_container: None,
-            admin_approval: wanted.approval,
+            admin_approval: approval,
             leaving: None,
             cancel: wanted.asked.cancel.clone(),
             stopped_by_user: Arc::clone(&wanted.asked.by_user),
