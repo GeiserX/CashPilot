@@ -2422,6 +2422,19 @@ async fn send_worker_deploy_locked(
             json!({"error":"image_update_unsupported","message":"This box's worker is too old for an image update with a check. Update the worker."}),
         ));
     }
+    if spec.get("only_if_running") == Some(&Value::Bool(true))
+        && (!checked
+            || !load_worker(&state.store, worker_id)
+                .is_some_and(|w| w.features().iter().any(|f| f == "earner_secrets_switch")))
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "only_if_running_unsupported",
+                "message": "This box's worker is too old to check whether the earner is still running before replacing it. Update the worker."
+            }),
+        ));
+    }
     let mut body = spec.clone();
     if let Some(obj) = body.as_object_mut() {
         obj.insert(

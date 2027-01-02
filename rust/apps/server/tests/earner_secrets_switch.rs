@@ -543,6 +543,48 @@ async fn deploy_forwards_only_if_running_and_passes_through_container_stopped() 
         Some("wk-oir"),
         &json!([{"slug": "honeygain", "status": "running"}]).to_string(),
     );
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE workers SET system_info = ?1 WHERE id = ?2",
+            rusqlite::params![
+                json!({
+                    "earner_secrets": "env",
+                    "earner_secrets_source": "default",
+                    "features": ["earner_secrets_switch"]
+                })
+                .to_string(),
+                wid
+            ],
+        )
+        .unwrap();
+    });
+
+    // Older worker without `earner_secrets_switch`: the server does not offer the switch
+    // (`can_switch: false`) AND refuses `only_if_running: true` with 409 before contacting it,
+    // so an older worker can never silently ignore the flag and start a stopped earner.
+    let wid_old = common::insert_worker(
+        &env.store,
+        "cid-oir-old",
+        "box-oir-old",
+        &worker_url,
+        "online",
+        Some("wk-oir-old"),
+        &json!([{"slug": "honeygain", "status": "running"}]).to_string(),
+    );
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE workers SET system_info = ?1 WHERE id = ?2",
+            rusqlite::params![
+                json!({
+                    "earner_secrets": "env",
+                    "features": ["image_updates"]
+                })
+                .to_string(),
+                wid_old
+            ],
+        )
+        .unwrap();
+    });
 
     let seed_cred = common::runtime_secret("hg", 9);
     let mut env_map = serde_json::Map::new();
@@ -551,18 +593,46 @@ async fn deploy_forwards_only_if_running_and_passes_through_container_stopped() 
         ["HONEYGAIN", "PASSWORD"].join("_"),
         Value::String(seed_cred),
     );
+    let deploy_body = json!({
+        "env": Value::Object(env_map),
+        "replace_existing": true,
+        "only_if_running": true,
+        "expected_containers": { "1": common::CID }
+    });
+
+    // 1. Older worker: refused before reaching the worker's deploy endpoint.
+    let (st_old, resp_old) = send(
+        &env.app,
+        Method::POST,
+        &format!("/api/deploy/honeygain?worker_id={wid_old}"),
+        Some(&env.owner_cookie),
+        None,
+        Some(deploy_body.clone()),
+    )
+    .await;
+    assert_eq!(
+        st_old,
+        StatusCode::CONFLICT,
+        "older worker without earner_secrets_switch must refuse only_if_running: {resp_old}"
+    );
+    assert_eq!(
+        resp_old["detail"]["error"], "only_if_running_unsupported",
+        "{resp_old}"
+    );
+    assert!(
+        seen.lock().unwrap().is_empty(),
+        "older worker deploy endpoint must not be called when only_if_running is unsupported"
+    );
+
+    // 2. 4.1+ worker advertising earner_secrets_switch: forwards only_if_running and
+    //    preserves the worker's 409 container_stopped refusal.
     let (st, resp) = send(
         &env.app,
         Method::POST,
         &format!("/api/deploy/honeygain?worker_id={wid}"),
         Some(&env.owner_cookie),
         None,
-        Some(json!({
-            "env": Value::Object(env_map),
-            "replace_existing": true,
-            "only_if_running": true,
-            "expected_containers": { "1": common::CID }
-        })),
+        Some(deploy_body),
     )
     .await;
 
