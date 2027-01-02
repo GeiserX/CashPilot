@@ -2517,10 +2517,9 @@ async fn a_failed_exchange_rate_fetch_is_logged_once_per_change() {
         tokio::time::sleep(Duration::from_secs(60)).await;
     }))
     .await;
-    // Taken but not listening, so no other test gets the port.
-    let closed = tokio::net::TcpSocket::new_v4().unwrap();
-    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let refuses = format!("http://{}", closed.local_addr().unwrap());
+    // Nothing listens on port 1 and no test gets it. A port that is taken but not listening does
+    // not do here: macOS lets a connection to it hang instead of refusing it.
+    let refuses = "http://127.0.0.1:1".to_owned();
 
     let rates = cashpilot_server_jobs::LiveRates::new();
     let normal = HttpClient::default();
