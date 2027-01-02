@@ -292,7 +292,7 @@ impl<'a> Layout<'a> {
         self.document("panel.html", context!(page_id, title, css, panel))
     }
 
-    fn document(&self, template: &str, extra: TemplateValue) -> Response {
+    pub(crate) fn document(&self, template: &str, extra: TemplateValue) -> Response {
         let mut random = [0u8; 16];
         if getrandom::fill(&mut random).is_err() {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();

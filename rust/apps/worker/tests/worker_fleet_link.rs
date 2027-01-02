@@ -47,6 +47,9 @@ use tokio::{
     sync::oneshot,
 };
 
+#[path = "worker_fleet_link/viewer.rs"]
+mod viewer;
+
 const SHARED: &str = "shared-fleet-key-0123456789abcdef";
 const SOON: Duration = Duration::from_secs(10);
 

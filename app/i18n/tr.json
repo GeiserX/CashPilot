@@ -831,6 +831,78 @@
     "text": "Bir makine hâlâ bu ID ile çalışıyor; önce hizmeti oradan kaldırın",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Worker'ın tarayıcılarıyla ilgili yanıtı okunamadı.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Bu tarayıcıda başka bir değişiklik sürüyor. Birazdan tekrar deneyin.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Sunucu, tarayıcı listesini okuyamadı veya kaydedemedi. Nedeni günlüğünde yazıyor.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "\"{browser}\" tarayıcısı zaten var.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service}, sunucunun kataloğunda bir tarayıcı uzantısı değil.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Bu worker'da \"{browser}\" adlı bir tarayıcı yok.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Tarayıcı çalışmıyor. Önce onu başlatın.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Önce bu worker'ı Filo sayfasında eşleştirin. Başka bir makinedeki tarayıcı yalnızca sabitlenmiş bağlantı üzerinden açılır.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Sunucu, bu worker'ın eşleştirilip eşleştirilmediğini okuyamadı. Nedeni günlüğünde yazıyor.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Bu sayfayı açmak için panoda oturum açın. Sayfa bir API anahtarıyla açılamaz.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Tarayıcı hâlâ başlatılıyor. Birazdan tekrar deneyin.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Bu tarayıcı worker'da hâlâ var. Tekrar deneyin.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Worker bunu yapamadı. Nedeni günlüğünde yazıyor.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker zamanında yanıt vermedi. Birazdan tekrar deneyin.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Bu tarayıcı zaten izin verilen en fazla sayıda yerde açık ({max}). Birini kapatıp tekrar deneyin.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Zaten izin verilen en fazla sayıda tarayıcı ekranınız açık ({max}). Birini kapatıp tekrar deneyin.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Worker zamanında yanıt vermedi. Hâlâ bunun üzerinde çalışıyor olabilir.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Bu worker 4.1'den eski ve tarayıcı çalıştıramaz. Önce onu güncelleyin.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Kendinizi silemezsiniz",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Sağlayıcının kendi talimatlarıyla kurun. CashPilot Club bakiyesini okuyamaz; bu yüzden kazancınıza sağlayıcının panosundan bakın.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Hizmetler yüklenemedi. API çalışıyor mu?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Yalnızca {platforms}; kazancınıza sağlayıcının panosundan bakın",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Takip edilen havuz.</strong> CashPilot Club bunun için madenci çalıştırmaz. Kendi madencinizi havuza yönlendirin, sonra ödeme adresinizi kaydedin; CashPilot Club havuzun sizin için tuttuğu bakiyeyi okur.",
@@ -6359,6 +6431,10 @@
     "text": "Ana",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Tarayıcılar",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Katalog",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Yeni cüzdanınız",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Ardından katalogda tarayıcı uzantısı olan bir hizmeti açın ve onu bu tarayıcıya ekleyin.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Ad",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Tarayıcı ekle",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Tarayıcı ekle",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Sunucu",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Tarayıcı, sunucusunun bağlantısını kullanır. Henüz proxy kullanamaz.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Bu, bu tarayıcıdaki tüm sitelerde oturumunuzu kapatır ve uzantılarının kaydettiklerini, örneğin bir cüzdanı siler. Bu geri alınamaz.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "{name} ve oturumları silinsin mi?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Tarayıcı durur ve uzantıları artık kazanmaz. Oturumları sunucuda kalır.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "{name} silinsin mi?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Şu anda hiçbir sunucu tarayıcı çalıştıramıyor. Bunun için 4.1 veya daha yeni sürümde çevrimiçi bir worker gerekir.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Liste yenilenemedi. {time} itibarıyla durumu gösteriyor.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Bu tarayıcıya ekle",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Uzantı eklendi. Tarayıcıyı açın ve uzantıda oturum açın.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Uzantı ekleniyor. Bu bir dakika sürebilir.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Tarayıcı, sizin kullandığınızdan ayrı olarak sunucunuzda çalışır.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Tarayıcıyı aç",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Sunucunuzdaki bir tarayıcıda çalıştırın",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} 4.1'den eski ve tarayıcı çalıştıramaz. Önce onu güncelleyin.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Tarayıcılara dön",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Tarayıcıya bağlanılıyor.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Bağlantı sona erdi. Tarayıcı çalışmaya devam ediyor. Bir süre kimse kullanmadığında da bağlantı sona erer.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Tam ekran",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Ekranı seçili olduğu sürece tuşlar bu tarayıcıya gider. Sayfaya dönmek için Esc tuşuna iki kez basın.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Ekran açılamadı. Başka bir makinedeki worker önce bu sunucuyla eşleştirilmelidir; aksi halde yazdığınız parolalar ağdan korumasız geçer.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Bu tarayıcı çalışmıyor.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Gönder",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Tarayıcı başlatılıyor.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Ekran denetimleri",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Metin yaz",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Metin, tarayıcıda seçili olan alana bir kez yazılır. Kaydedilmez.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Tarayıcıya yazılacak metin veya parola",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Nakit çek",

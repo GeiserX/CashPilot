@@ -831,6 +831,78 @@
     "text": "May makina pang tumatakbo gamit ang id na ito; alisin muna roon ang serbisyo",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Hindi mabasa ang sagot ng worker tungkol sa mga browser nito.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "May isa pang pagbabagong ginagawa sa browser na ito. Subukan ulit maya-maya.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Hindi mabasa o ma-save ng server ang listahan nito ng mga browser. Nasa log nito ang dahilan.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Mayroon nang browser na \"{browser}\".",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "Hindi browser extension ang {service} sa catalog ng server.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Walang browser na \"{browser}\" sa worker na ito.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Hindi tumatakbo ang browser. Simulan muna ito.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Ipares muna ang worker na ito sa page na Fleet. Bubukas lang ang browser sa ibang machine sa pamamagitan ng naka-pin na koneksyon.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Hindi mabasa ng server kung naipares na ang worker na ito. Nasa log nito ang dahilan.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Mag-sign in sa dashboard para buksan ang pahinang ito. Hindi ito mabubuksan gamit ang API key.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Nagsisimula pa ang browser. Subukan ulit maya-maya.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Nasa worker pa rin ang browser na ito. Subukan ulit.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Hindi ito nagawa ng worker. Nasa log nito ang dahilan.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Hindi sumagot sa oras ang worker. Subukan ulit maya-maya.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Bukas na ang browser na ito sa pinakamaraming lugar na pinapayagan ({max}). Isara ang isa sa mga iyon, saka subukan ulit.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Bukas na ang pinakamaraming screen ng browser na pinapayagan para sa iyo ({max}). Isara ang isa sa mga iyon, saka subukan ulit.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Hindi sumagot sa oras ang worker. Maaaring ginagawa pa rin nito iyon.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Mas luma sa 4.1 ang worker na ito at hindi makapagpatakbo ng mga browser. I-update muna ito.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Hindi mo puwedeng burahin ang sarili mo",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "I-set up ito gamit ang mga tagubilin ng provider. Hindi mabasa ng CashPilot Club ang balanse nito, kaya tingnan ang kita mo sa dashboard ng provider.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Hindi ma-load ang mga serbisyo. Tumatakbo ba ang API?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Sa {platforms} lang — tingnan ang kita mo sa dashboard ng provider",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Sinusubaybayang pool.</strong> Walang pinapatakbong miner ang CashPilot Club para dito. Ituro ang sarili mong miner sa pool, saka i-save ang payout address mo at babasahin ng CashPilot Club ang balanseng hawak ng pool para sa iyo.",
@@ -6359,6 +6431,10 @@
     "text": "Pangunahin",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Mga browser",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Katalogo",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Ang bago mong wallet",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Pagkatapos, buksan sa catalog ang isang serbisyong browser extension at idagdag ito sa browser na ito.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Pangalan",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Magdagdag ng browser",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Magdagdag ng browser",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Server",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Ginagamit ng browser ang koneksyon ng server nito. Hindi pa ito puwedeng gumamit ng proxy.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Masa-sign out ka nito sa bawat site sa browser na ito at buburahin ang na-save ng mga extension nito, halimbawa ang isang wallet. Hindi na ito maibabalik.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Burahin ang {name} at ang mga login nito?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Hihinto ang browser at hindi na kikita ang mga extension nito. Mananatili sa server ang mga login nito.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Burahin ang {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Walang server na makapagpatakbo ng browser ngayon. Kailangan nito ng online na worker na bersyon 4.1 o mas bago.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Hindi na-refresh ang listahan. Ipinapakita nito ang kalagayan noong {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Idagdag sa browser na ito",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Naidagdag na ang extension. Buksan ang browser at mag-sign in dito.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Idinaragdag ang extension. Maaaring tumagal ito nang isang minuto.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Tumatakbo ang browser sa server mo, hiwalay sa browser na ginagamit mo mismo.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Buksan ang browser",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Patakbuhin ito sa browser sa server mo",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "Mas luma sa 4.1 ang {worker} at hindi makapagpatakbo ng mga browser. I-update muna ito.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Bumalik sa mga browser",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Kumokonekta sa browser.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Natapos ang koneksyon. Tumatakbo pa rin ang browser. Natatapos din ang koneksyon kapag walang gumagamit nito nang ilang panahon.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Buong screen",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Napupunta sa browser na ito ang mga key habang napili ang screen nito. Pindutin ang Esc nang dalawang beses para bumalik sa page.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Hindi mabuksan ang screen. Kailangan munang ipares sa server na ito ang worker na nasa ibang machine, dahil kung hindi, dadaan sa network nang walang proteksyon ang mga password na ita-type mo.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Hindi tumatakbo ang browser na ito.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Ipadala",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Nagsisimula ang browser.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Mga kontrol ng screen",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Mag-type ng text",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Isang beses ita-type ang text sa field na napili sa browser. Hindi ito sine-save.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Text o password na ita-type sa browser",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "I-cash out",
@@ -7212,11 +7416,11 @@
     "source": "e2d0a54968ea"
   },
   "desktops.delete.keep": {
-    "text": "Burahin ang browser, itago ang mga login nito",
+    "text": "Burahin, itago ang mga login",
     "source": "36cf16c9ba13"
   },
   "desktops.delete.profile": {
-    "text": "Burahin ang browser at ang mga login nito",
+    "text": "Burahin kasama ang mga login",
     "source": "06d52b72adf9"
   },
   "desktops.delete.profile_note": {

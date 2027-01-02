@@ -12,6 +12,7 @@ fn desktop(id: &str, status: InstanceStatus) -> DesktopInstance {
         name: format!("Browser {id}"),
         status,
         status_detail: None,
+        status_reason: None,
         warnings: vec![],
         route: Route::Fenced,
         extensions: vec![],
@@ -317,4 +318,15 @@ fn the_best_browser_is_picked_already() {
     assert_eq!(page.matches(" selected").count(), 1);
     let first = page.split("<option").nth(1).unwrap();
     assert!(first.contains(" selected") && first.contains("2/on"));
+}
+
+#[test]
+fn a_name_has_its_own_direction_and_names_its_card() {
+    let mut named = desktop("one", InstanceStatus::Running);
+    named.name = "متصفح".into();
+    let list = html(|m| screen(&[worker(1, Some(vec![named.clone()]))], true, m));
+    assert!(list.contains(r#"aria-label="متصفح""#), "{list}");
+    assert!(list.contains(r#"<h2 dir="auto">متصفح"#), "{list}");
+    let page = html(|m| viewer(1, &named, "/browsers", m));
+    assert!(page.contains(r#"<h1 dir="auto">متصفح"#), "{page}");
 }

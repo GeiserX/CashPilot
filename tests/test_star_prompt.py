@@ -309,12 +309,14 @@ const document = { addEventListener(type, fn) { handlers[type] = fn; } };
 const actions = [];
 const CP = { starPromptDone: action => actions.push(action) };
 new Function('document', 'CP', fs.readFileSync(process.argv[1], 'utf8'))(document, CP);
-const fire = (type, button, isLink) => {
+const fire = (type, button, isLink, onBrowsersPage = false) => {
   const target = {
     dataset: { action: 'starPromptDone', a1: isLink ? 'clicked' : 'dismissed' },
     hasAttribute: () => false,
     closest(selector) {
       if (selector === '[data-action]') return this;
+      // The browsers page runs its own actions.
+      if (selector === '.cp-browsers') return onBrowsersPage ? this : null;
       if (selector === '#star-note a[data-action="starPromptDone"]') return isLink ? this : null;
       throw Error(selector);
     },
@@ -323,6 +325,7 @@ const fire = (type, button, isLink) => {
   handlers[type]({ target, button });
 };
 fire('click', 0, true);
+fire('click', 0, true, true);
 fire('auxclick', 1, true);
 fire('auxclick', 2, true);
 fire('auxclick', 0, true);

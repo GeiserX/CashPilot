@@ -85,9 +85,10 @@ def _scan() -> tuple[set[str], list[str]]:
         text = path.read_text(encoding="utf-8")
         used.update(m.group(1) for m in RUST_REASON_CALL.finditer(text))
         used.update(m.group(1) for m in RUST_ISOLATION_KEY.finditer(text))
-    for path in sorted((ROOT / "rust/apps/server/src").rglob("*.rs")):
-        text = path.read_text(encoding="utf-8")
-        used.update(m.group(1) for m in RUST_SERVER_API_KEY.finditer(text))
+    for folder in ("rust/apps/server/src", "rust/crates/pages-api/src"):
+        for path in sorted((ROOT / folder).rglob("*.rs")):
+            text = path.read_text(encoding="utf-8")
+            used.update(m.group(1) for m in RUST_SERVER_API_KEY.finditer(text))
     for crate in ("desktops-ui", "desktop-instances-api"):
         text = (ROOT / f"rust/crates/{crate}/src/lib.rs").read_text(encoding="utf-8")
         used.update(m.group(1) for m in RUST_DESKTOPS_KEY.finditer(text))

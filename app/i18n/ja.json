@@ -831,6 +831,78 @@
     "text": "この ID で動作しているマシンがまだあります。先にそちらでサービスを削除してください",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "ワーカーのブラウザーに関する応答を読み取れませんでした。",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "このブラウザーには別の変更が進行中です。しばらくしてからもう一度お試しください。",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "サーバーはブラウザーの一覧を読み取れないか、保存できませんでした。理由はサーバーのログにあります。",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "ブラウザー「{browser}」は既に存在します。",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} は、サーバーのカタログではブラウザー拡張機能ではありません。",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "このワーカーにブラウザー「{browser}」はありません。",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "ブラウザーは実行されていません。先に開始してください。",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "先に「フリート」ページでこのワーカーをペアリングしてください。別のマシンのブラウザーは、固定された接続でのみ開けます。",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "このワーカーがペアリング済みかどうかをサーバーが読み取れませんでした。理由はサーバーのログにあります。",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "このページを開くには、ダッシュボードにサインインしてください。API キーでは開けません。",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "ブラウザーはまだ起動中です。しばらくしてからもう一度お試しください。",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "このブラウザーはまだワーカーに残っています。もう一度お試しください。",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "ワーカーはこの操作を実行できませんでした。理由はワーカーのログにあります。",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "ワーカーが時間内に応答しませんでした。しばらくしてからもう一度お試しください。",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "このブラウザーは、許可されている上限の数 ({max}) まですでに開かれています。どれか 1 つを閉じてから、もう一度お試しください。",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "ブラウザーの画面を、許可されている上限の数 ({max}) まですでに開いています。どれか 1 つを閉じてから、もう一度お試しください。",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "ワーカーが時間内に応答しませんでした。まだ処理中の可能性があります。",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "このワーカーは 4.1 より古いため、ブラウザーを実行できません。先に更新してください。",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "自分自身は削除できません",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "プロバイダーの手順に従って設定してください。CashPilot Club は残高を読み取れないため、収益はプロバイダーのダッシュボードで確認してください。",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "サービスを読み込めませんでした。API は動作していますか?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "{platforms} のみ — 収益はプロバイダーのダッシュボードで確認してください",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>追跡対象のプール。</strong>CashPilot Club はこのプール用のマイナーを実行しません。ご自身のマイナーをプールに接続し、支払い先アドレスを保存すると、プールが保持している残高を CashPilot Club が読み取ります。",
@@ -6359,6 +6431,10 @@
     "text": "メイン",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "ブラウザー",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "カタログ",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "新しいウォレット",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "その後、カタログでブラウザー拡張機能のサービスを開き、このブラウザーに追加してください。",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "名前",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "ブラウザーを追加",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "ブラウザーを追加",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "サーバー",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "ブラウザーは、実行されるサーバーの接続を使用します。プロキシはまだ使用できません。",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "このブラウザーのすべてのサイトからサインアウトし、ウォレットなど、拡張機能が保存したデータを削除します。この操作は元に戻せません。",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "{name} とそのログインを削除しますか?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "ブラウザーは停止し、拡張機能は収益を得なくなります。ログインはサーバーに残ります。",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "{name} を削除しますか?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "現在、ブラウザーを実行できるサーバーがありません。バージョン 4.1 以降のオンラインのワーカーが必要です。",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "一覧を更新できませんでした。{time} 時点の状態を表示しています。",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "このブラウザーに追加",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "拡張機能を追加しました。ブラウザーを開いてサインインしてください。",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "拡張機能を追加しています。1 分ほどかかることがあります。",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "このブラウザーは、ご自身が使うブラウザーとは別に、サーバー上で動作します。",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "ブラウザーを開く",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "サーバー上のブラウザーで実行",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} は 4.1 より古いため、ブラウザーを実行できません。先に更新してください。",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "ブラウザーの一覧に戻る",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "ブラウザーに接続しています。",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "接続が終了しました。ブラウザーは引き続き動作しています。しばらく操作がない場合も接続は終了します。",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "全画面表示",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "画面が選択されている間、キー入力はこのブラウザーに送られます。ページに戻るには Esc を 2 回押してください。",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "画面を開けませんでした。別のマシンのワーカーは、先にこのサーバーとペアリングする必要があります。そうしないと、入力したパスワードが保護されずにネットワークを通ります。",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "このブラウザーは実行されていません。",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "送信",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "ブラウザーを起動しています。",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "画面の操作",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "テキストを入力",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "テキストは、ブラウザーで選択されている欄に 1 回だけ入力されます。保存はされません。",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "ブラウザーに入力するテキストまたはパスワード",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "換金方法",

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% set nav_page = 'browsers' %}
+
+{% block title %}{{ name }}{% endblock %}
+{% block page %}browser-view{% endblock %}
+
+{% block head %}
+<style>{{ css }}</style>
+<link rel="stylesheet" href="{{ base }}/static/css/browsers.css?v={{ app_version() }}">
+{% endblock %}
+
+{% block main %}
+{% if problem %}
+<main class="cp-browsers">
+  <header><h1>{{ name }}</h1></header>
+  <p class="cpb-warning" role="alert">{{ problem }}</p>
+  <p><a href="{{ base }}/browsers">{{ t('browsers.view.back') }}</a></p>
+</main>
+{% else %}
+<div class="browser-view" id="browser-view">
+  {# browser_view.js moves the buttons next to the name of the browser. #}
+  <div class="browser-tools" id="browser-tools" role="group" aria-label="{{ t('browsers.view.tools') }}" hidden>
+    <button type="button" class="btn btn-sm" id="browser-keys" aria-expanded="false" aria-controls="browser-type">{{ t('browsers.view.type') }}</button>
+    <button type="button" class="btn btn-sm" id="browser-full" aria-pressed="false">{{ t('browsers.view.full_screen') }}</button>
+  </div>
+  <form class="browser-type" id="browser-type" hidden>
+    <label class="form-label" for="browser-text">{{ t('browsers.view.type_label') }}</label>
+    <div class="browser-type-row">
+      <input class="form-input" type="password" id="browser-text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="browser-type-hint">
+      <button type="submit" class="btn btn-sm btn-primary">{{ t('browsers.view.send') }}</button>
+      <button type="button" class="btn btn-sm" data-key="Tab">Tab</button>
+      <button type="button" class="btn btn-sm" data-key="Enter">Enter</button>
+    </div>
+    <p class="form-hint" id="browser-type-hint">{{ t('browsers.view.type_hint') }}</p>
+  </form>
+  <div class="browser-state" id="browser-state">
+    <p id="browser-state-text" role="status"></p>
+    <button type="button" class="btn btn-primary" id="browser-again" hidden></button>
+  </div>
+  {{ panel }}
+  <p class="browser-hint" id="browser-hint">{{ t('browsers.view.leave_hint') }}</p>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}{% if not problem %}<script type="module" src="{{ base }}/static/js/browser_view.js?v={{ app_version() }}"></script>{% endif %}{% endblock %}

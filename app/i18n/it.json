@@ -831,6 +831,78 @@
     "text": "Una macchina funziona ancora con questo id; rimuovi prima il servizio da lì",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Non è stato possibile leggere la risposta del worker sui suoi browser.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "È in corso un'altra modifica a questo browser. Riprova tra un momento.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Il server non è riuscito a leggere o salvare il suo elenco di browser. Il motivo è nel suo log.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Il browser \"{browser}\" esiste già.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} non è un'estensione del browser nel catalogo del server.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Su questo worker non c'è nessun browser \"{browser}\".",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Il browser non è in esecuzione. Avvialo prima.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Associa prima questo worker nella pagina Flotta. Un browser su un'altra macchina si apre solo tramite il collegamento fissato.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Il server non è riuscito a leggere se questo worker è associato. Il motivo è nel suo log.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Accedi alla dashboard per aprire questa pagina. Non si può aprire con una chiave API.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Il browser si sta ancora avviando. Riprova tra un momento.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Il worker ha ancora questo browser. Riprova.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Il worker non è riuscito a farlo. Il motivo è nel suo log.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Il worker non ha risposto in tempo. Riprova tra un momento.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Questo browser è già aperto in tutti i posti consentiti ({max}). Chiudine uno, poi riprova.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Hai già aperto tutte le schermate di browser consentite ({max}). Chiudine una, poi riprova.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Il worker non ha risposto in tempo. Forse ci sta ancora lavorando.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Questo worker è precedente alla versione 4.1 e non può eseguire browser. Aggiornalo prima.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Non puoi eliminare te stesso",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Configuralo seguendo le istruzioni del fornitore. CashPilot Club non può leggere il suo saldo, quindi controlla i tuoi guadagni nella dashboard del fornitore.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Impossibile caricare i servizi. L'API è in esecuzione?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Solo {platforms}: controlla i tuoi guadagni nella dashboard del fornitore",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool monitorato.</strong> CashPilot Club non esegue alcun miner per questo servizio. Punta il tuo miner al pool, poi salva il tuo indirizzo di pagamento e CashPilot Club leggerà il saldo che il pool tiene per te.",
@@ -6359,6 +6431,10 @@
     "text": "Principale",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Browser",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Catalogo",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Il tuo nuovo wallet",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Poi apri nel catalogo un servizio che è un'estensione del browser e aggiungilo a questo browser.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Nome",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Aggiungi un browser",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Aggiungi un browser",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Server",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Il browser usa la connessione del suo server. Non può ancora usare un proxy.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Così esci da ogni sito in questo browser ed elimini ciò che le sue estensioni hanno salvato, per esempio un portafoglio. L'operazione non si può annullare.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Eliminare {name} e i suoi accessi?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Il browser si ferma e le sue estensioni non guadagnano più. I suoi accessi restano sul server.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Eliminare {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Ora nessun server può eseguire un browser. Serve un worker versione 4.1 o successiva che sia online.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Non è stato possibile aggiornare l'elenco. Mostra lo stato alle {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Aggiungi a questo browser",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "L'estensione è stata aggiunta. Apri il browser e accedi.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Aggiunta dell'estensione in corso. Può richiedere un minuto.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Il browser gira sul tuo server, separato da quello che usi tu.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Apri il browser",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Eseguilo in un browser sul tuo server",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} è precedente alla versione 4.1 e non può eseguire browser. Aggiornalo prima.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Torna ai browser",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Connessione al browser in corso.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "La connessione è terminata. Il browser resta in esecuzione. Una connessione termina anche quando nessuno la usa per un po'.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Schermo intero",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "I tasti vanno a questo browser finché il suo schermo è selezionato. Premi Esc due volte per tornare alla pagina.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Non è stato possibile aprire lo schermo. Un worker su un'altra macchina deve prima essere associato a questo server, altrimenti le password che digiti attraverserebbero la rete senza protezione.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Questo browser non è in esecuzione.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Invia",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Il browser si sta avviando.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Controlli dello schermo",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Digita testo",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Il testo viene digitato una sola volta nel campo selezionato nel browser. Non viene salvato.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Testo o password da digitare nel browser",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Incassa",
@@ -7212,7 +7416,7 @@
     "source": "e2d0a54968ea"
   },
   "desktops.delete.keep": {
-    "text": "Elimina il browser, conserva i suoi accessi",
+    "text": "Elimina, conserva gli accessi",
     "source": "36cf16c9ba13"
   },
   "desktops.delete.profile": {
