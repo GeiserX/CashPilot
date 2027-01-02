@@ -11,7 +11,7 @@ for p in /proc/[0-9]*; do
     # The first process keeps the name it was started with, and its children use Chrome's own.
     case "$args" in /usr/bin/google-chrome-stable\ * | /opt/google/chrome/chrome\ *) ;; *) continue ;; esac
     case "$args" in
-        *" --no-sandbox "*|*" --disable-seccomp-filter-sandbox "*|*" --disable-namespace-sandbox "*) unsandboxed=$((unsandboxed + 1)) ;;
+        *" --no-sandbox"*|*" --disable-seccomp-filter-sandbox"*|*" --disable-namespace-sandbox"*) unsandboxed=$((unsandboxed + 1)) ;;
     esac
     case "$args" in *" --remote-debugging"*) debugging=$((debugging + 1)) ;; esac
     case "$args" in

@@ -969,7 +969,14 @@ def test_the_browser_health_check_reads_options_and_not_addresses(tmp_path):
     assert counts(chrome("--no-first-run", "--", address), (page, safe)) == good
     # A process that ended between the list and the read.
     assert counts((None, ""), chrome("--no-first-run"), (page, safe)) == good
-    for option in ("--no-sandbox", "--disable-seccomp-filter-sandbox", "--disable-namespace-sandbox"):
+    for option in (
+        "--no-sandbox",
+        "--no-sandbox=1",  # Chrome takes a value too.
+        "--disable-seccomp-filter-sandbox",
+        "--disable-seccomp-filter-sandbox=1",
+        "--disable-namespace-sandbox",
+        "--disable-namespace-sandbox=1",
+    ):
         assert counts(chrome(option, "--", address), (page, safe)) == {**good, "unsandboxed": "1"}, option
         assert counts(chrome("--a", option), (page, safe)) == {**good, "unsandboxed": "1"}, option
     for option in ("--remote-debugging-port=9222", "--remote-debugging-pipe"):
