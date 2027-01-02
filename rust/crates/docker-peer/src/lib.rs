@@ -24,14 +24,28 @@ const PTR: u16 = 12;
 ///
 /// The bridge's gateway is not one: Docker shows it as the sender of whatever came in through a
 /// published port, so it can stand for any machine.
+///
+/// One case is not seen: a Docker bridge that the owner gave a real network card as a port. Its
+/// containers look the same from the inside, and its traffic also leaves this machine.
 pub async fn is_container_on_our_network(peer: IpAddr) -> bool {
     let IpAddr::V4(peer) = peer.to_canonical() else {
         return false;
     };
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
-    asks_only(&read("/etc/resolv.conf"), DOCKER_DNS.ip())
-        && on_a_bridge(peer, &read("/proc/net/route"), is_bridge_link)
+    let (resolv_conf, routes) = (read("/etc/resolv.conf"), read("/proc/net/route"));
+    shares_a_bridge(peer, &resolv_conf, &routes, is_bridge_link)
         && docker_names(DOCKER_DNS, peer).await
+}
+
+/// Both halves are needed. Inside an LXC container, `eth0` is a `veth` on the LAN. A container
+/// with the host's network has that link too, and only its resolver gives it away.
+fn shares_a_bridge(
+    peer: Ipv4Addr,
+    resolv_conf: &str,
+    routes: &str,
+    bridge_link: impl Fn(&str) -> bool,
+) -> bool {
+    asks_only(resolv_conf, DOCKER_DNS.ip()) && on_a_bridge(peer, routes, bridge_link)
 }
 
 /// With the host's network, or on Docker's default bridge, the resolver is another one.
@@ -295,6 +309,21 @@ eth1\t0000050A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
             !on_a_bridge(ip("172.20.0.3"), "head\neth0 zz\n", |_| true),
             "a table we cannot read"
         );
+    }
+
+    /// The link is a `veth`, and its other end is on the LAN's bridge of the LXC host.
+    #[test]
+    fn the_hosts_network_inside_an_lxc_container_is_the_lan() {
+        let routes = "\
+Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
+eth0\t00000000\t0101A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0
+eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
+";
+        let peer = ip("192.168.1.20");
+        let near = |resolv_conf: &str| shares_a_bridge(peer, resolv_conf, routes, |_| true);
+        assert!(on_a_bridge(peer, routes, |_| true), "the link says yes");
+        assert!(!near("nameserver 192.168.1.1\n"));
+        assert!(near("nameserver 127.0.0.11\n"), "a Docker network");
     }
 
     /// An attribute, filled up to four bytes.
