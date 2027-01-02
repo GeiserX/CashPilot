@@ -7143,6 +7143,262 @@
     "text": "Geld dat wacht",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "Browser toevoegen",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Aanmelding verlopen",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Aangemeld",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Niet aangemeld",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Nog niet geïnstalleerd",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Aanmeldstatus onbekend",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "tot {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Limieten van de container",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Weg naar internet",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Lijst met extensies",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Bediening op afstand",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Sandbox van Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Toegang tot Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Andere controle",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Gecontroleerd op {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Bewijs kopiëren",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Verwijderen",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Browser verwijderen, aanmeldingen behouden",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Browser en zijn aanmeldingen verwijderen",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Als je de aanmeldingen verwijdert, word je in deze browser bij elke site afgemeld. Dit kan niet ongedaan worden gemaakt.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Nog geen browsers. Sommige verdiendiensten bestaan alleen als browserextensie. Voeg een browser toe om ze hier te draaien, los van de browser die je zelf gebruikt.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Nog geen extensies",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Browsers",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Zwakker",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "In orde",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Mislukt",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Niet gecontroleerd",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Achter de afscherming, één laag ontbreekt",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Achter de afscherming, niet volledig gecontroleerd",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Aantoonbaar veilig",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Niet veilig",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Nog niet gecontroleerd",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "De eigen verbinding van deze machine",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Verbinding niet bekend",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Starten",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Fout",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Tegengehouden",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Draait",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Start op",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Gestopt",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Onbekend",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Stoppen",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Browser",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Nieuwe browser op {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} op {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "Gebruik geen VPN en geen datacenterverbinding met {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Hun openbare adressen zijn niet bekend of niet te vergelijken, dus beide workers tellen als één huishouden. Staan ze in verschillende huizen, zet CASHPILOT_EGRESS_IP op {worker} dan op zijn openbare IPv4-adres.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Hun openbare adressen zijn niet bekend of niet te vergelijken, dus beide workers tellen als één huishouden. Staan ze in verschillende huizen, zet CASHPILOT_EGRESS_IP op {worker} en op {other} dan elk op het eigen openbare IPv4-adres.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "De browser \"{browser}\" op {worker} gebruikt het al.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} draait het al als container.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "Per huishouden (hetzelfde openbare internetadres) kan maar één {name} draaien.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Beide workers delen één openbaar adres.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} antwoordt niet en heeft er dus misschien al een. Start {worker} opnieuw, of verwijder hem uit CashPilot Club als hij niet meer bestaat.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "De voorwaarden van {name} zeggen niet of servers of containers zijn toegestaan. {name} kan je account beperken of sluiten.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Draai maar één {name} per huishouden (hetzelfde openbare internetadres).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} heeft je thuisverbinding nodig, dus een browser met {name} kan geen proxy gebruiken.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "Voorwaarden van {name}, gelezen op {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} antwoordt niet, dus zijn browsers staan niet in de lijst.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Chrome bijwerken",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Nu controleren",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Openen",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Terug naar de browsers",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Scherm van {name}",
+    "source": "0e8ee420764e"
+  },
   "disclosure.field.account_rules": {
     "text": "Wat zijn de regels voor accounts en multi-accounts?",
     "source": "049f940c4357"
