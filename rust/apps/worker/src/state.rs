@@ -1331,14 +1331,14 @@ fn split_by_state(containers: &[Value]) -> (Vec<String>, Vec<String>, Vec<String
 /// Classify CashPilot-managed containers outside `target_network` into
 /// `(earners_outside, earners_outside_restarting, earners_outside_stopped)`,
 /// matching `lan_fence._outside_containers` + `_set_outside` (#1414: `paused` counts as
-/// stopped; running > restarting > stopped).
+/// stopped; running > restarting > stopped). A browser is no earner.
 pub fn classify_outside_earners(
     containers: &[Value],
     target_network: &str,
 ) -> (Vec<String>, Vec<String>, Vec<String>) {
     let outside: Vec<Value> = containers
         .iter()
-        .filter(|c| outside_network(c, target_network))
+        .filter(|c| !crate::desktops::is_browser(c) && outside_network(c, target_network))
         .cloned()
         .collect();
     split_by_state(&outside)
@@ -1447,5 +1447,31 @@ mod shutdown_cleanup_tests {
         assert!(state.adopt_worker_key("key-new").unwrap());
         drop(WorkerStore::open(dir.path(), "box", false).unwrap());
         assert_eq!(std::fs::read_to_string(&snapshot).unwrap(), "key-4.0");
+    }
+}
+
+#[cfg(test)]
+mod outside_tests {
+    use super::*;
+
+    /// A change of the network can leave a browser behind, and a browser is no earner.
+    #[test]
+    fn a_browser_is_no_earner_outside_the_fence() {
+        let left = |name: &str, label: &str| {
+            json!({
+                "Names": [format!("/{name}")],
+                "State": "exited",
+                "Labels": {"cashpilot.managed": "true", label: "default"},
+                "HostConfig": {"NetworkMode": "cashpilot-isolated"},
+                "NetworkSettings": {"Networks": {"cashpilot-isolated": {}}},
+            })
+        };
+        let containers = [
+            left("cashpilot-browser-default", "cashpilot.browser"),
+            left("cashpilot-honeygain", "cashpilot.service"),
+        ];
+        let (running, restarting, stopped) = classify_outside_earners(&containers, "my-net");
+        assert!(running.is_empty() && restarting.is_empty());
+        assert_eq!(stopped, ["default"], "the earner, by its service label");
     }
 }
