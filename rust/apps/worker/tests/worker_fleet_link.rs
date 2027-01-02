@@ -880,6 +880,8 @@ async fn a_new_server_key_unpairs_and_a_damaged_pin_stops_everything() {
     paired(&server, dir.path(), docker).await.stop().await;
     let pin = dir.path().join(UI_PIN_FILE);
     let (key, fleet_url, plain_url) = (server.key(), server.fleet_url(), server.plain_url());
+    let own_id = load_identity(dir.path()).unwrap().endpoint_id();
+    let as_server = client_as(&load_identity(server.dir.path()).unwrap(), &own_id);
 
     let short = "f".repeat(63);
     for damage in ["", "not an id", short.as_str()] {
