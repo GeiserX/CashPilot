@@ -27,6 +27,42 @@ fn embedded_policy_matches_shipped_digest_and_compose_block() {
     );
 }
 
+/// The proxy image carries the policy. A file that sets one too would run the proxy on old
+/// rules, or stop it: it refuses every SOCKGUARD_* setting that changes its policy.
+fn overrides_the_policy(text: &str) -> bool {
+    let signs = [
+        cashpilot_socket_policy::BEGIN_MARKER,
+        "CASHPILOT_PROXY_POLICY",
+        "SOCKGUARD_",
+    ];
+    signs.iter().any(|sign| text.contains(sign))
+}
+
+#[test]
+fn no_install_file_overrides_the_policy_of_the_image() {
+    for file in [
+        "docker-compose.yml",
+        "docker-compose.build.yml",
+        "docker-compose.worker.yml",
+        "contrib/app-stores/casaos/CashPilot/docker-compose.yml",
+        "contrib/app-stores/runtipi/cashpilot/docker-compose.yml",
+        "unraid/cashpilot-socket-proxy.xml",
+        "unraid/cashpilot-worker.xml",
+    ] {
+        let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
+        assert!(text.contains("cashpilot-socket-proxy"), "{file}");
+        assert!(!overrides_the_policy(&text), "{file}");
+        // The check sees each way a file did it up to 3.x.
+        for old in [
+            cashpilot_socket_policy::BEGIN_MARKER,
+            "      - CASHPILOT_PROXY_POLICY=fd72eb5362d16ee2\n",
+            "      - SOCKGUARD_LOG_LEVEL=debug\n",
+        ] {
+            assert!(overrides_the_policy(&format!("{text}{old}")), "{old}");
+        }
+    }
+}
+
 #[test]
 fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
     let ha = policy(Profile::Ha).expect("render ha policy");

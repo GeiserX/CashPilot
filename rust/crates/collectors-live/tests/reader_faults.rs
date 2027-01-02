@@ -639,3 +639,47 @@ async fn a_failure_after_an_expired_session_keeps_its_kind() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// The state of a Storj node is a hint. Without it, both balances still count and the log says
+/// which node gave no state. A child process makes the reads, so that this test can read its log.
+#[tokio::test]
+async fn a_storj_balance_survives_a_node_that_gives_no_state() {
+    const CHILD: &str = "CASHPILOT_TEST_STORJ_STATE_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_storj_balance_survives_a_node_that_gives_no_state",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&child.stderr).into_owned();
+        assert!(child.status.success(), "{log}");
+        let lines: Vec<_> = log
+            .lines()
+            .filter(|l| l.contains("did not give its state"))
+            .collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        assert!(
+            lines.iter().all(|l| l.contains("http://127.0.0.1:")),
+            "{log}"
+        );
+        assert!(lines[1].contains("(HTTP 500)"), "{log}");
+        return;
+    }
+    let storj = readers().into_iter().find(|r| r.slug == "storj").unwrap();
+    for fault in [Fault::Drop, Fault::Status(500)] {
+        // The first of the two nodes.
+        let rules = vec![Rule {
+            to: 0,
+            ..always("/api/sno/", fault)
+        }];
+        let replies = storj.replies.clone();
+        let out = read("storj", storj.config, replies, rules, Mode::Server).await;
+        assert_eq!(out.state, State::Reading, "{fault:?}: {out:?}");
+        assert_eq!(out.balance, Some(5.0), "{fault:?}");
+        assert!(!out.warning, "{fault:?}: {out:?}");
+    }
+}

@@ -80,11 +80,11 @@ def test_an_owner_adds_changes_resets_and_deletes_a_user(browser, demo_url):  # 
     # A new password: the old one no longer signs in, the new one does.
     casey = _sign_in(browser, demo_url, "casey", FIRST)
     row.get_by_role("button", name="Reset password").click()
-    owner.fill("#user-pw", SECOND)
-    owner.fill("#user-pw2", "something-else")
-    owner.press("#user-pw2", "Enter")
+    owner.fill("[id^=user-pw-]:not(div)", SECOND)
+    owner.fill("[id^=user-pw2-]", "something-else")
+    owner.press("[id^=user-pw2-]", "Enter")
     row.locator("[role=alert]", has_text="do not match").wait_for()
-    owner.fill("#user-pw2", SECOND)
+    owner.fill("[id^=user-pw2-]", SECOND)
     owner.get_by_role("button", name="Set new password").click()
     _says(owner, "casey has a new password")
     assert casey.request.get(f"{demo_url}/api/preferences").status == 401
@@ -127,7 +127,7 @@ def test_the_keyboard_alone_makes_a_second_owner_on_a_phone(browser, demo_url): 
 
     # Escape closes the reset form and gives the focus back to its button.
     row.get_by_role("button", name="Reset password").press("Enter")
-    assert page.evaluate("document.activeElement.id") == "user-pw"
+    assert page.evaluate("document.activeElement.id").startswith("user-pw-")
     page.keyboard.press("Escape")
     assert page.evaluate("document.activeElement.textContent") == "Reset password"
     assert row.locator("form").count() == 0
@@ -293,9 +293,9 @@ def test_a_second_password_or_delete_waits_for_the_first(browser, demo_url):  # 
     row = _row(page, "kim")
 
     def type_password(password):
-        page.fill("#user-pw", password)
-        page.fill("#user-pw2", password)
-        page.press("#user-pw2", "Enter")
+        page.fill("[id^=user-pw-]:not(div)", password)
+        page.fill("[id^=user-pw2-]", password)
+        page.press("[id^=user-pw2-]", "Enter")
 
     held = _hold(page, "**/api/users/*/password", "POST")
     toggle = row.get_by_role("button", name="Reset password")
@@ -307,13 +307,13 @@ def test_a_second_password_or_delete_waits_for_the_first(browser, demo_url):  # 
     toggle.evaluate("b => b.click()")
     assert row.locator("form").count() == 1
     assert row.locator("form button:enabled").count() == 0
-    page.press("#user-pw2", "Enter")
+    page.press("[id^=user-pw2-]", "Enter")
     page.wait_for_timeout(300)
     assert len(held) == 1
     held.pop().abort()
     row.locator("form [role=alert]", has_text="etwork").wait_for()
-    assert page.input_value("#user-pw") == SECOND
-    page.press("#user-pw2", "Enter")
+    assert page.input_value("[id^=user-pw-]:not(div)") == SECOND
+    page.press("[id^=user-pw2-]", "Enter")
     _until(page, held)
     held.pop().continue_()
     _says(page, "kim has a new password")
@@ -336,4 +336,87 @@ def test_a_second_password_or_delete_waits_for_the_first(browser, demo_url):  # 
     held.pop().continue_()
     _says(page, "kim was deleted")
     assert row.count() == 0
+    page.context.close()
+
+
+def test_a_reset_on_its_way_keeps_its_form_and_its_error(browser, demo_url):  # noqa: F811
+    """Another reset, a new list and another user's answer leave each form alone."""
+    page = _sign_in(browser, demo_url)
+    _settings(page, demo_url)
+    for name in ("ari", "bea"):
+        _add(page, name)
+        _says(page, f"{name} was added")
+    ari, bea = _row(page, "ari"), _row(page, "bea")
+    held = _hold(page, "**/api/users/*/password", "POST")
+
+    def open_reset(row):
+        row.get_by_role("button", name="Reset password").click()
+
+    def send(row):
+        first, second = row.locator("form input").all()
+        first.fill(SECOND)
+        second.fill(SECOND)
+        second.press("Enter")
+
+    # A form that nobody sent closes when another one opens.
+    open_reset(bea)
+    open_reset(ari)
+    assert bea.locator("form").count() == 0
+
+    # One that is being sent stays, also when the list is drawn again.
+    send(ari)
+    _until(page, held)
+    open_reset(bea)
+    assert ari.locator("form").count() == 1
+    bea.locator("form input").first.press_sequentially("half")
+    _press_again(_row(page, "guest"), "writer")
+    _says(page, "guest now has the role writer")
+    assert _controls(ari) == [True] * 6
+    for row in (ari, bea):
+        assert row.get_by_role("button", name="Reset password").get_attribute("aria-expanded") == "true"
+    # Typing goes on where it was.
+    page.keyboard.type("-typed")
+    assert bea.locator("form input").first.input_value() == "half-typed"
+
+    # The reset fails: its own form says why, and a new list keeps that too.
+    held.pop().abort()
+    alert = ari.locator("form [role=alert]", has_text="etwork")
+    alert.wait_for()
+    assert bea.locator("form [role=alert]").inner_text() == ""
+    _press_again(_row(page, "guest"), "viewer")
+    _says(page, "guest now has the role viewer")
+    assert alert.count() == 1
+    assert ari.locator("form input").first.input_value() == SECOND
+
+    # Sent again, it works: only its own form closes, and the other keeps the keyboard.
+    ari.locator("form input").last.press("Enter")
+    _until(page, held)
+    bea.locator("form input").first.focus()
+    held.pop().continue_()
+    _says(page, "ari has a new password")
+    assert ari.locator("form").count() == 0
+    assert bea.locator("form input").first.input_value() == "half-typed"
+    page.keyboard.type("!")
+    assert bea.locator("form input").first.input_value() == "half-typed!"
+    _sign_in(browser, demo_url, "ari", SECOND).context.close()
+    page.context.close()
+
+
+def test_a_reset_that_fails_after_the_list_is_lost_still_says_why(browser, demo_url):  # noqa: F811
+    page = _sign_in(browser, demo_url)
+    _settings(page, demo_url)
+    _add(page, "cleo")
+    _says(page, "cleo was added")
+    row = _row(page, "cleo")
+    held = _hold(page, "**/api/users/*/password", "POST")
+    row.get_by_role("button", name="Reset password").click()
+    for field in row.locator("form input").all():
+        field.fill(SECOND)
+    page.keyboard.press("Enter")
+    _until(page, held)
+    page.route("**/api/users", lambda r: r.abort())
+    _press_again(_row(page, "guest"), "writer")
+    page.locator("#users-list .text-fail").wait_for()
+    held.pop().fulfill(status=409, json={"detail": "The reset was refused"})
+    _says(page, "The reset was refused")
     page.context.close()

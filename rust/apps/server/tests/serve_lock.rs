@@ -290,6 +290,48 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
     );
 }
 
+/// A folder permission must not cost the owner the dashboard, as in 3.x.
+#[cfg(unix)]
+#[test]
+fn serve_starts_without_a_usable_fleet_folder_and_says_why_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    // A file in place of the folder refuses every user, root included.
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::write(&fleet_dir, b"").unwrap();
+
+    let mut server = spawn_serve(&data_dir, &fleet_dir, &[]);
+    let addr = wait_for_ready(&mut server, Duration::from_secs(30));
+    let mut stream = TcpStream::connect(addr).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .write_all(
+            b"POST /api/workers/heartbeat HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer \r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .unwrap();
+    let mut answer = String::new();
+    BufReader::new(stream).read_line(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
+
+    sigterm(&server);
+    let exit = server.wait_exit(Duration::from_secs(30), "serve did not stop");
+    assert!(exit.success(), "{exit:?}");
+    let log = server.drain(Duration::from_secs(2));
+    let lines: Vec<_> = log
+        .lines()
+        .filter(|l| l.contains("No shared fleet key"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    assert!(
+        lines[0].contains("set CASHPILOT_API_KEY") && lines[0].contains("restart"),
+        "{}",
+        lines[0]
+    );
+}
+
 /// Finding 5 (earlier): if a startup step fails, `cashpilot-server serve` must exit non-zero
 /// promptly instead of idling forever waiting for a shutdown signal.
 #[test]

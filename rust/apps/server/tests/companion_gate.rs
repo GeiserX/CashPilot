@@ -104,14 +104,79 @@ fn setup_companion_server() -> (tempfile::TempDir, Arc<ServerStore>, axum::Route
     setup_companion_server_with_clock(SEED_PREV_DATE, SEED_DATE, SEED_TS, None)
 }
 
-/// Blocker 14 + F4 + N1 + N6: Every sampled real companion operation MUST match the recorded
-/// Python 3.x response by status, content-type, AND exact JSON body (including JSON number
-/// encoding — no 0/0.0 normalization), while carried 501 routes in the golden fixture MUST
-/// return explicit 501 `{"detail":"not_implemented_in_rust_yet"}`.
+// The server caches its catalog for the process lifetime. Start this case in a
+// separate process so parallel tests cannot populate the cache from the live catalog.
+fn run_with_recorded_services() {
+    use flate2::read::GzDecoder;
+    use std::{
+        collections::BTreeMap,
+        fs,
+        path::{Component, Path},
+        process::Command,
+    };
+
+    // The 81 service files, catalog rules and Spanish overlay at 93dda27bb.
+    let archive = include_bytes!("fixtures/companion_services.json.gz");
+    let files: BTreeMap<String, String> =
+        serde_json::from_reader(GzDecoder::new(&archive[..])).unwrap();
+    assert_eq!(files.len(), 85);
+    assert!(files.contains_key("_i18n/es.yml"));
+    let dir = tempfile::tempdir().unwrap();
+    for (name, yaml) in files {
+        assert!(
+            Path::new(&name)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)))
+        );
+        let dest = dir.path().join(name);
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::write(dest, yaml).unwrap();
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "real_companion_operations_satisfy_3x_parity"])
+        .env("CASHPILOT_SERVICES_DIR", dir.path())
+        .env("COMPANION_REPLAY_CHILD", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("test result: ok. 1 passed;"),
+        "companion replay failed: {stdout} {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn assert_response_body(path: &str, actual: &Value, expected: &Value) {
+    assert!(
+        actual == expected,
+        "companion op GET {path} body mismatch against recorded 3.x response"
+    );
+}
+
+#[test]
+#[should_panic(expected = "companion op GET /api/services/honeygain body mismatch")]
+fn changed_service_response_fails_the_companion_check() {
+    let golden: Value =
+        serde_json::from_str(include_str!("fixtures/companion_3x_golden.json")).unwrap();
+    let path = "/api/services/honeygain";
+    let expected = &golden["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["path"] == path)
+        .unwrap()["body"];
+    let mut changed = expected.clone();
+    changed["name"] = json!("unexpected name");
+    assert_response_body(path, &changed, expected);
+}
+
 #[tokio::test]
 async fn real_companion_operations_satisfy_3x_parity() {
-    // 1. Compare sampled routes against responses recorded from the real Python 3.x app
-    //    (`rust/compat/record_companion_3x.py`) at the same frozen UTC timestamp.
+    if std::env::var_os("COMPANION_REPLAY_CHILD").is_none() {
+        run_with_recorded_services();
+        return;
+    }
+    // Compare each sampled route with the original response at the same UTC time.
     let golden_raw = include_str!("fixtures/companion_3x_golden.json");
     let golden: Value = serde_json::from_str(golden_raw).unwrap();
     let frozen_now = DateTime::parse_from_rfc3339(golden["frozen_now"].as_str().unwrap())
@@ -120,7 +185,7 @@ async fn real_companion_operations_satisfy_3x_parity() {
     let (_dir, _store, app) =
         setup_companion_server_with_clock(SEED_PREV_DATE, SEED_DATE, SEED_TS, Some(frozen_now));
     let sampled = golden["routes"].as_array().unwrap();
-    assert!(!sampled.is_empty());
+    assert_eq!(sampled.len(), 12);
 
     let carried_in_golden: &[&str] = &[];
 
@@ -187,10 +252,7 @@ async fn real_companion_operations_satisfy_3x_parity() {
         );
         let body_bytes = to_bytes(resp.into_body(), 8 * 1024 * 1024).await.unwrap();
         let actual_body: Value = serde_json::from_slice(&body_bytes).unwrap();
-        assert_eq!(
-            &actual_body, expected_body,
-            "companion op GET {path} body mismatch against recorded 3.x response"
-        );
+        assert_response_body(path, &actual_body, expected_body);
     }
 
     // 2. Remaining real GET companion endpoints (status + JSON content-type).
