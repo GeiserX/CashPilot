@@ -68,7 +68,7 @@
       const focused = document.activeElement;
       list.innerHTML = `<ul class="user-list">${users.map(row).join('')}</ul>`;
       forms.forEach((form, id) => attachReset(id, form));
-      if (focused?.closest('.user-reset') && focused.isConnected) focused.focus();
+      if (focused.closest('.user-reset') && focused.isConnected) focused.focus();
       saving.forEach(setControls);
     } catch (err) {
       if (turn !== loads) return;
