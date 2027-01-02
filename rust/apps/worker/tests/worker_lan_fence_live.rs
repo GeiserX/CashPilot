@@ -1838,3 +1838,6 @@ async fn an_unfenced_earner_that_could_send_to_nothing_is_not_isolated() {
         "{report}"
     );
 }
+
+#[path = "worker_lan_fence_live/helper.rs"]
+mod helper;
