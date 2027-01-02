@@ -85,9 +85,8 @@ Place executable packages under `apps/*` and shared libraries under
 and commit the shared lockfile. Keep shared rules independent of Axum, Leptos and Tauri so the headless
 worker can use them without a webview.
 
-On Linux, build the CLI with `cargo build --locked -p cashpilot-compat` and run
-`python3 compat/versions.py target/debug/cashpilot-compat` to compare the
-warning and unknown states against the current Python implementation.
+Run `cargo test -p cashpilot-compat` to check all 324 pairs of release
+strings against the heartbeat warning matrix recorded at 93dda27bb.
 
 ## Offline collector replay
 

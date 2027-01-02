@@ -190,7 +190,6 @@ struct Desk<'a> {
     memory: &'a mut Memory,
     user: &'a Caller,
     intents: Intents,
-    live: bool,
     catalog: Option<&'a cashpilot_i18n::Catalog<'a>>,
 }
 
@@ -289,7 +288,6 @@ pub fn evaluate_in(
         memory,
         user,
         intents: Intents::default(),
-        live: true,
         catalog,
     };
     let result = match op {
@@ -366,25 +364,13 @@ async fn handle(
     scene.prepare()?;
     let mut memory = state.lock().map_err(|_| unavailable())?;
     let memory = memory.get_or_insert_with(|| std::mem::take(&mut scene.seed));
-    let mut desk = Desk {
-        scene: &scene,
-        memory,
-        user: &caller,
-        intents: Intents::default(),
-        live: false,
-        catalog: None,
-    };
     let slug = params.get("slug").map(String::as_str).unwrap_or_default();
-    let result = match op {
-        Op::Reminders => desk.reminders(),
-        Op::Act => desk.act(slug, &params["rule"], &body),
-        Op::Log => desk.log(slug, body["limit"].as_i64().unwrap_or(50)),
-        _ => desk.reward(op, slug, &body),
-    };
+    let rule = params.get("rule").map(String::as_str).unwrap_or_default();
+    let (result, intents) = evaluate(&scene, memory, &caller, op, slug, rule, &body);
     let mut response = match result {
         Ok(value) => Json(value).into_response(),
         Err(err) => err.into_response(),
     };
-    response.extensions_mut().insert(desk.intents);
+    response.extensions_mut().insert(intents);
     Ok(response)
 }
