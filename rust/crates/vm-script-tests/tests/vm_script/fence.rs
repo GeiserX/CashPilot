@@ -1337,11 +1337,16 @@ printf '## links\nlo\n## iptables\n*nat\n:PREROUTING ACCEPT \nCOMMIT\n*filter\n:
 ns_fingerprint() {
   printf '## links\nlo\n## iptables\n*filter\n:FORWARD DROP \nCOMMIT\n*raw\n:PREROUTING ACCEPT \n%s\nCOMMIT\n*nat\n:PREROUTING ACCEPT \nCOMMIT\n## iptables-legacy\n' "$EXTRA"
 }
-guard_pass 2>/dev/null || true
+rc=0; guard_pass 2>/dev/null || rc=$?; echo "rc=$rc"
 "#,
         &[extra],
     );
-    assert_eq!(out.contains("CUT"), cut);
+    if cut {
+        assert!(out.contains("CUT"), "{out}");
+    } else {
+        // A pass that fails early cuts nothing either, so it must end well too.
+        assert_eq!(out.split_lines(), ["rc=0"]);
+    }
 }
 
 cases!(a_legacy_table_order_or_an_empty_table_is_not_drift {

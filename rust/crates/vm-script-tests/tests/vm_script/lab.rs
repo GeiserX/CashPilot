@@ -165,11 +165,6 @@ impl Bash {
         self
     }
 
-    pub fn clean_env(mut self) -> Self {
-        self.command.env_clear();
-        self
-    }
-
     pub fn current_dir(mut self, dir: &Path) -> Self {
         self.command.current_dir(dir);
         self
