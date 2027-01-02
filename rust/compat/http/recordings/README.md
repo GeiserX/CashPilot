@@ -24,6 +24,10 @@ building the Rust replay binaries listed in the Linux job.
 - The recordings retain the 4.0.7 expectations for renamed messages, isolation
   counts, environment settings and empty heartbeat rejections. The catalog
   requires the two added readers before comparing the older entries.
+- Control case 359 uses the 4.0.7 server at `93dda27bb` for the owner's
+  request to turn off auto-claim. It returns the slug and disabled setting.
+  The older pin returned the entire claim. Case 358 still checks the
+  HTTP 409 message when the owner tries to turn auto-claim on.
 - Worker API help pages check the application title. Successful UI pages compare
   language, direction, theme, heading, navigation, role and import controls.
   Those partial checks receive no full HTML credit. Redirects and access

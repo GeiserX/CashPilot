@@ -144,3 +144,30 @@ test("heartbeat still distinguishes integer and decimal fields", () => {
   check("heartbeat",one,reply("0"),new Map());
   assert.throws(() => check("heartbeat",one,reply("0.0"),new Map()), /differs .*body\.amount/);
 });
+
+test("auto-claim checks both the refusal and the disable acknowledgement", () => {
+  const [batch] = recordings("control");
+  const input = JSON.parse(batch.input);
+  const replies = JSON.parse(batch.expected);
+  const indexes = input.flatMap((r,i) => r.method==="PUT" && r.path==="/api/claims/sample/auto" ? [i] : []);
+  assert.equal(indexes.length,2);
+  for (const index of indexes) {
+    const request = input[index];
+    const reply = replies[index];
+    const enabled = JSON.parse(request.body).enabled;
+    const one = {input:JSON.stringify([request]),expected:JSON.stringify([reply])};
+    const verify = () => check("control",one,JSON.stringify([reply]),new Map());
+    verify();
+    const body = JSON.parse(reply[2]);
+    if (enabled) {
+      assert.equal(reply[0],409);
+      body.detail += " changed";
+    } else {
+      assert.equal(reply[0],200);
+      assert.deepEqual(body,{slug:"sample",auto:{enabled:false}});
+      body.auto.enabled=true;
+    }
+    reply[2]=JSON.stringify(body);
+    assert.throws(verify,enabled ? /body\.detail/ : /body\.auto\.enabled/);
+  }
+});

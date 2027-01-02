@@ -245,24 +245,28 @@ jobs:
         with:
           node-version: "26"
 
-      - name: Compare recorded health responses with both binaries
+      - name: Prepare the Python reference for metrics
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
         run: |
           python -m pip install --require-hashes -r ../.github/requirements-uv.txt
           uv sync --frozen --project ../reference --python 3.13 --no-install-project
+
+      - name: Compare recorded health responses with both binaries
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
+        run: |
           cargo build --locked -p cashpilot-server -p cashpilot-worker
           node --test compat/runtime/listeners.test.mjs
           node compat/runtime/listeners.mjs health | tee "$RUNNER_TEMP/http-results/runtime.txt"
 
       - name: Compare demo chart data and CSV over the loopback listener
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        if: runner.os == 'Linux' && !cancelled()
         run: |
           cargo build --locked -p cashpilot-server --features demo
           node compat/runtime/listeners.mjs demo
 
       - name: Build all ten HTTP replay clients with the same feature set
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        if: runner.os == 'Linux' && !cancelled()
         run: >-
           cargo build --locked
           -p cashpilot-control-replay
