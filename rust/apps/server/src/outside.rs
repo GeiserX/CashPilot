@@ -379,7 +379,9 @@ mod tests {
                 .args(["--exact", "outside::tests::an_own_lookup_address_that_points_to_a_plain_one_is_not_followed"])
                 .env("SSL_CERT_FILE", bundle)
                 .env(CHILD, url)
+                // The lowercase name wins, so one from outside would send this to a proxy.
                 .env("NO_PROXY", "127.0.0.1")
+                .env("no_proxy", "127.0.0.1")
                 .output()
         })
         .await

@@ -4994,6 +4994,10 @@ async fn the_worker_page_says_to_remove_a_raw_socket_mounted_beside_the_proxy() 
 #[tokio::test]
 async fn the_worker_page_notes_a_raw_socket_that_the_worker_cannot_open() {
     use std::os::unix::fs::PermissionsExt;
+    // Root can open a socket of any mode.
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
     let (mut socket, mut path) = (None, std::path::PathBuf::new());
     let h = harness(FakeDockerState::default(), |ws| {
         behind_a_current_proxy(ws);
