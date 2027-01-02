@@ -13,7 +13,9 @@ use cashpilot_desktop_services::{
     DeployFailure, DeployOptions, Deployed, Logins, Reached, ServiceManager, ServiceRecord,
     UsedLogins, deploy_rules, is_custom_slug, lifecycle,
 };
+use cashpilot_docker_engine::api::on_heap;
 use std::collections::{BTreeMap, BTreeSet};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 mod choices;
@@ -143,7 +145,16 @@ impl Deploys {
         done.map(|d| d.record).map_err(|failed| failed.why)
     }
 
-    async fn run(
+    fn run(
+        &self,
+        slug: &str,
+        typed: &Values,
+        choice: Choice,
+    ) -> Pin<Box<impl Future<Output = Result<Deployed, Failed>>>> {
+        on_heap(|| self.run_now(slug, typed, choice))
+    }
+
+    async fn run_now(
         &self,
         slug: &str,
         typed: &Values,
@@ -238,7 +249,7 @@ impl Deploys {
             })
         };
         // It tells the window its errors itself.
-        let done = match self.services.deploy(slug, values, opts).await {
+        let done = match on_heap(|| self.services.deploy(slug, values, opts)).await {
             Ok(done) => {
                 self.settle_words(slug, done.wallet.as_ref(), false);
                 done

@@ -49,6 +49,7 @@ use cashpilot_desktop_app::{
 use cashpilot_desktop_earnings::{redact_url_secrets, scrub_credentials};
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_desktop_runtime::service_lock::USER_WAIT;
+use cashpilot_docker_engine::api::on_heap;
 use cashpilot_docker_engine::{
     ContainerShape, DEFAULT_STOP_TIMEOUT_SECS, HostGpus, LABEL_CPU_SHARES_HINT, LABEL_CUSTOM,
     LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_MEM_LIMIT_HINT,
@@ -539,7 +540,7 @@ impl ServiceManager {
         let own = opts.expect_image.is_some();
         let ended = opts.ended.clone();
         let mut so_far = SoFar::default();
-        let done = self.deploy_locked(slug, values, opts, &mut so_far).await;
+        let done = on_heap(|| self.deploy_locked(slug, values, opts, &mut so_far)).await;
         // Before `so_far` goes: from then on nobody knows what was typed.
         self.show_warnings();
         let logins = match &done {

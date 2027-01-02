@@ -44,6 +44,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -2606,6 +2607,12 @@ fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+/// Makes a large future on the heap. The future of a deploy lives on a thread with 2 MiB of stack,
+/// and without this every level of it holds the whole of the next one.
+pub fn on_heap<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
+    Box::pin(make())
+}
+
 pub async fn deploy_container(
     session: &EngineSession,
     spec: &DeploySpec,
@@ -2613,7 +2620,7 @@ pub async fn deploy_container(
     ctx: DeployContext<'_>,
 ) -> Result<ContainerInfo, ContainerError> {
     let mut kept_stopped = String::new();
-    let deployed = deploy_over(session, spec, progress, ctx, &mut kept_stopped).await;
+    let deployed = on_heap(|| deploy_over(session, spec, progress, ctx, &mut kept_stopped)).await;
     match deployed {
         Err(err) if !kept_stopped.is_empty() => {
             Err(refused(err, kept_stopped.trim_end_matches('.')))
@@ -3015,36 +3022,38 @@ async fn deploy_over(
         _ => None,
     };
 
-    replace_container(
-        session,
-        spec,
-        progress,
-        ctx,
-        ReplaceInput {
-            name: &name,
-            inst,
-            is_custom,
-            fence_id,
-            linux_daemon,
-            own_init,
-            env_map,
-            secrets,
-            labels,
-            devices,
-            entrypoint,
-            want_runtime,
-            mem_limit_bytes,
-            mem_reservation_bytes,
-            oom_score_adj,
-            cpu_shares,
-            signals,
-            pulled_id,
-            existing,
-            was_running,
-            gated,
-            wallet: wallet.as_ref(),
-        },
-    )
+    on_heap(|| {
+        replace_container(
+            session,
+            spec,
+            progress,
+            ctx,
+            ReplaceInput {
+                name: &name,
+                inst,
+                is_custom,
+                fence_id,
+                linux_daemon,
+                own_init,
+                env_map,
+                secrets,
+                labels,
+                devices,
+                entrypoint,
+                want_runtime,
+                mem_limit_bytes,
+                mem_reservation_bytes,
+                oom_score_adj,
+                cpu_shares,
+                signals,
+                pulled_id,
+                existing,
+                was_running,
+                gated,
+                wallet: wallet.as_ref(),
+            },
+        )
+    })
     .await
 }
 
