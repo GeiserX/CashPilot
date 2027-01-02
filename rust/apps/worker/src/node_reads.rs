@@ -276,7 +276,10 @@ pub async fn api_node_earnings(State(state): State<Arc<WorkerState>>) -> Respons
         }
     }
     let data_dir = state.data_dir.clone();
+    // A stop of the worker waits for this write, also when nobody waits for the answer any more.
+    let writing = state.register_cleanup_task("node accounts");
     let stored = tokio::task::spawn_blocking(move || {
+        let _writing = writing;
         let res = node_accounts(&data_dir, &mut rows);
         (res, rows)
     })

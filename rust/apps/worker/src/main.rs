@@ -150,12 +150,26 @@ fn main() -> ExitCode {
         .enable_all()
         .build()
         .expect("start the runtime");
-    runtime.block_on(run_serve(
-        move || WorkerRuntime::start(settings, &docker_host),
-        &data_dir,
-        proxy_digest_override.as_deref(),
-        cashpilot_worker::bind(&env, http_settings, bind_ip, port),
-    ))
+    run_to_end(
+        runtime,
+        run_serve(
+            move || WorkerRuntime::start(settings, &docker_host),
+            &data_dir,
+            proxy_digest_override.as_deref(),
+            cashpilot_worker::bind(&env, http_settings, bind_ip, port),
+        ),
+    )
+}
+
+/// As in the server: a name lookup that gets no answer goes on after its request gave up, and a
+/// plain drop of the runtime waits for it without a limit. Docker kills the worker after 10 s.
+/// A write on a blocking thread holds a cleanup task, so `run_serve` has waited for it already.
+const RUNTIME_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(750);
+
+fn run_to_end<T>(runtime: tokio::runtime::Runtime, work: impl Future<Output = T>) -> T {
+    let done = runtime.block_on(work);
+    runtime.shutdown_timeout(RUNTIME_SHUTDOWN_TIMEOUT);
+    done
 }
 
 /// Ignore SIGHUP on Unix so `kill -HUP` does not terminate the worker under `init: true`.
@@ -1047,7 +1061,7 @@ mod tests {
 
     // NOTE: This test sends SIGTERM to the entire test process (`std::process::id()`) and therefore
     // MUST remain the only unit test in this binary so it cannot kill sibling tests running in
-    // parallel. Both scenarios run in it, one after the other.
+    // parallel. All scenarios run in it, one after the other.
     #[test]
     fn sigterm_is_never_lost_during_startup_or_the_http_handoff() {
         let dir = tempfile::tempdir().unwrap();
@@ -1112,6 +1126,24 @@ mod tests {
         assert!(
             elapsed < std::time::Duration::from_secs(10),
             "a SIGTERM during the HTTP handoff was lost: the worker stopped only after {elapsed:?}"
+        );
+
+        // Third scenario: a name lookup still hangs on a blocking thread when the work is done.
+        let (started, running) = std::sync::mpsc::channel();
+        let ended = std::time::Instant::now();
+        let code = run_to_end(runtime, async move {
+            tokio::task::spawn_blocking(move || {
+                started.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_secs(20));
+            });
+            running.recv().unwrap();
+            ExitCode::SUCCESS
+        });
+        assert_eq!(code, ExitCode::SUCCESS);
+        let waited = ended.elapsed();
+        assert!(
+            waited < std::time::Duration::from_secs(5),
+            "the worker waited {waited:?} for a name lookup that gets no answer"
         );
     }
 
