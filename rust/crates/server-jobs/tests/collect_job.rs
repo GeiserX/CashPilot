@@ -4932,3 +4932,147 @@ async fn readings_without_a_rate_are_logged_once_per_change() {
         }
     }
 }
+type NodeAnswers = Arc<Mutex<std::collections::BTreeMap<i64, Result<Value, String>>>>;
+
+/// Workers whose answer to the node read the test sets, by worker id.
+struct ScriptedNodes(NodeAnswers);
+
+impl WorkerCaller for ScriptedNodes {
+    fn get_json(
+        &self,
+        worker_id: i64,
+        _path: String,
+        _query: Vec<(String, String)>,
+        _timeout: Duration,
+    ) -> WorkerJsonFuture {
+        let answer = self.0.lock().unwrap()[&worker_id].clone();
+        Box::pin(async move { answer })
+    }
+    fn restart_copy(
+        &self,
+        _worker_id: i64,
+        _slug: String,
+        _instance: i64,
+        _proxy_id: Option<i64>,
+    ) -> WorkerRestartFuture {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// box-a and box-b both run a Mysterium node, and the account also has 0xcc online.
+async fn two_node_boxes() -> (TempDir, ServerStore, ServerJobs, NodeAnswers) {
+    let (dir, store) = open_temp_store();
+    store.save_deployment("mysterium", "running", "{}").unwrap();
+    store.set_config("mysterium_email", "s@b.c").unwrap();
+    store.set_config("mysterium_password", "pw").unwrap();
+    store
+        .with_connection(|c| {
+            c.execute_batch(
+                r#"INSERT INTO workers (id, name, client_id, url, status, containers, system_info, last_heartbeat)
+                   VALUES (1, 'box-a', 'cid-1', 'http://box1', 'online',
+                           '[{"slug":"mysterium","status":"running"}]', '{}', '2099-01-01 00:00:00'),
+                          (2, 'box-b', 'cid-2', 'http://box2', 'online',
+                           '[{"slug":"mysterium","status":"running"}]', '{}', '2099-01-01 00:00:00'),
+                          (3, 'box-off', 'cid-3', 'http://box3', 'offline',
+                           '[]', '{}', '2020-01-01 00:00:00');
+                   INSERT INTO node_earnings (platform, node, balance, lifetime, baseline, currency, updated_at)
+                   VALUES ('other', '0xcc', 1.0, 1.0, 0.0, 'X', datetime('now'));"#,
+            )
+        })
+        .unwrap();
+    let online = json!({"nodes": [
+        {"identity": "0xaa", "nodeStatus": {"online": true}},
+        {"identity": "0xbb", "nodeStatus": {"online": true}},
+        {"identity": "0xcc", "nodeStatus": {"online": true}}
+    ]});
+    let base = spawn_http(
+        Router::new()
+            .route(
+                "/auth/login",
+                post(|| async { Json(json!({"accessToken": "tok"})) }),
+            )
+            .route("/node", get(move || async move { Json(online) })),
+    )
+    .await;
+    let jobs = make_jobs(
+        store.clone(),
+        HttpClient::default().with_retry_backoff(Duration::ZERO),
+        EndpointOverrides::new().with_base("mysterium", &base),
+        None,
+    );
+    let answers: NodeAnswers = Arc::new(Mutex::new(
+        [(1, Ok(node_read("0xAA"))), (2, Ok(node_read("0xbb")))].into(),
+    ));
+    let _ = jobs
+        .worker_caller
+        .set(Arc::new(ScriptedNodes(answers.clone())));
+    (dir, store, jobs, answers)
+}
+
+fn node_read(node: &str) -> Value {
+    json!({"nodes": [{"slug": "mysterium", "node": node, "balance": 1.0, "lifetime": 2.0}]})
+}
+
+fn mysterium_notice(jobs: &ServerJobs) -> String {
+    jobs.fleet
+        .collector_alerts_snapshot()
+        .into_iter()
+        .filter(|a| a.platform == "mysterium")
+        .map(|a| a.error)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_missed_node_names_the_worker_that_read_it_last() {
+    let (_dir, _store, jobs, answers) = two_node_boxes().await;
+
+    // Every online worker has reported since the start, so the notice about 0xcc does not wait;
+    // the offline one does not hold it back, and another platform's node is not a known one.
+    run_collect(&jobs, None).await;
+    let text = mysterium_notice(&jobs);
+    assert!(text.contains("ran on no CashPilotClub worker"), "{text}");
+    assert!(text.contains("0xcc") && !text.contains("0xbb"), "{text}");
+
+    answers
+        .lock()
+        .unwrap()
+        .insert(2, Err("Worker communication failed".into()));
+    run_collect(&jobs, None).await;
+    let text = mysterium_notice(&jobs);
+    assert!(
+        text.contains("couldn't reach worker box-b to read node 0xbb"),
+        "{text}"
+    );
+
+    answers.lock().unwrap().insert(2, Ok(json!({"nodes": []})));
+    run_collect(&jobs, None).await;
+    let text = mysterium_notice(&jobs);
+    assert!(
+        text.contains("No worker reported node 0xbb this time, last read on box-b"),
+        "{text}"
+    );
+    assert!(!text.contains("couldn't reach"), "{text}");
+}
+
+#[tokio::test]
+async fn the_settling_hold_lasts_until_a_collection_reaches_its_collectors() {
+    let (_dir, store, jobs, _answers) = two_node_boxes().await;
+    let sql = |text: &str| store.with_connection(|c| c.execute_batch(text)).unwrap();
+    // box-b has not reported since this server started.
+    sql("UPDATE workers SET last_heartbeat = '2020-01-01 00:00:00' WHERE id = 2");
+
+    sql("ALTER TABLE deployments RENAME TO deployments_away");
+    assert_eq!(run_collect(&jobs, None).await, Outcome::Failed);
+    sql("ALTER TABLE deployments_away RENAME TO deployments");
+
+    run_collect(&jobs, None).await;
+    assert_eq!(
+        mysterium_notice(&jobs),
+        "",
+        "the retry after a run that read nothing still waits for box-b"
+    );
+
+    run_collect(&jobs, None).await;
+    let text = mysterium_notice(&jobs);
+    assert!(text.contains("ran on no CashPilotClub worker"), "{text}");
+}

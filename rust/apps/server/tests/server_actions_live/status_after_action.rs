@@ -387,3 +387,81 @@ async fn a_dead_container_is_never_taken_for_a_stop() {
     assert_eq!(detail["status"], "dead");
     assert!(detail.get("stopped_by_user").is_none());
 }
+
+/// `(event, detail, worker, copy)` of every action recorded, oldest first; empties the record.
+fn recorded(env: &TestEnv) -> Vec<(String, String, Option<i64>, Option<i64>)> {
+    env.store.with_connection(|c| {
+        let rows = c
+            .prepare("SELECT event, detail, worker_id, instance FROM health_events ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        c.execute("DELETE FROM health_events", []).unwrap();
+        rows
+    })
+}
+
+#[tokio::test]
+async fn each_action_is_recorded_with_its_box_and_copy() {
+    let env = setup_server();
+    add_box(&env, "other", "[]").await;
+    let nas = add_box(&env, "nas", LISTED).await;
+    let on_nas = |event: &str, detail: &str, copy: Option<i64>| {
+        vec![(event.to_owned(), detail.to_owned(), Some(nas.id), copy)]
+    };
+    let command = format!("/api/workers/{}/command", nas.id);
+
+    for event in ["stop", "restart", "start"] {
+        let q = format!("worker_id={}&instance=2", nas.id);
+        assert_eq!(act(&env, "earnfm", event, &q).await, 200);
+        assert_eq!(recorded(&env), on_nas(event, "", Some(2)));
+
+        // The worker's plain route acts on copy 1.
+        let body = json!({"command": event, "slug": "earnfm"});
+        assert_eq!(call(&env, Method::POST, &command, Some(body)).await.0, 200);
+        assert_eq!(recorded(&env), on_nas(event, "", Some(1)));
+    }
+
+    // A removal takes every copy with it.
+    let path = format!("/api/services/earnfm?worker_id={}", nas.id);
+    assert_eq!(call(&env, Method::DELETE, &path, None).await.0, 200);
+    assert_eq!(recorded(&env), on_nas("remove", "", None));
+
+    for (copy, spec) in [
+        (1, json!({"image": "honeygain/honeygain"})),
+        (2, json!({"image": "honeygain/honeygain", "instance": 2})),
+    ] {
+        let body = json!({"command": "deploy", "slug": "honeygain", "spec": spec});
+        let (code, answer) = call(&env, Method::POST, &command, Some(body)).await;
+        assert_eq!(code, 200, "{answer}");
+        let detail = format!("deployed to worker {}", nas.id);
+        assert_eq!(recorded(&env), on_nas("start", &detail, Some(copy)));
+    }
+}
+
+#[tokio::test]
+async fn a_start_the_worker_may_have_done_unanswered_is_recorded() {
+    let env = setup_server();
+    let nas = add_box(&env, "nas", LISTED).await;
+    let q = format!("worker_id={}&instance=2", nas.id);
+    // 504: the worker got it and may have done it. 503 never reached it; 409 is a refusal.
+    for (answer, commands) in [
+        (504, &["start", "restart"][..]),
+        (503, &[][..]),
+        (409, &[][..]),
+    ] {
+        let status = StatusCode::from_u16(answer).unwrap();
+        nas.worker.lock().unwrap().fail_status = Some((status, json!({"detail": "no"})));
+        for event in ["start", "restart", "stop"] {
+            assert_eq!(act(&env, "earnfm", event, &q).await, answer);
+            let kept: Vec<_> = commands
+                .iter()
+                .filter(|c| **c == event)
+                .map(|c| (c.to_string(), String::new(), Some(nas.id), Some(2)))
+                .collect();
+            assert_eq!(recorded(&env), kept, "{event} answered {answer}");
+        }
+    }
+}
