@@ -61,6 +61,10 @@ pub struct WorkerSettings {
     pub common: Common,
     pub name: String,
     pub ui_url: Option<String>,
+    /// The pinned dashboard: its endpoint id, 64 lowercase hex characters.
+    pub ui_key: Option<String>,
+    /// The dashboard's fleet port, always an https address.
+    pub ui_fleet_url: Option<String>,
     pub worker_url: Option<String>,
     /// Checked only; the compose port mapping uses it, the worker does not.
     pub bind_address: Option<IpAddr>,
@@ -121,6 +125,15 @@ impl WorkerSettings {
             .value("CASHPILOT_WORKER_NAME")
             .map_or_else(|| hostname.to_owned(), |raw| raw.trim().to_owned());
         let ui_url = ctx.url("CASHPILOT_UI_URL");
+        let ui_key = ctx.value("CASHPILOT_UI_KEY").and_then(|raw| {
+            let id = raw.trim().to_ascii_lowercase();
+            let valid = id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit());
+            if !valid {
+                ctx.invalid("CASHPILOT_UI_KEY", raw, "64 hex characters");
+            }
+            valid.then_some(id)
+        });
+        let ui_fleet_url = ctx.url("CASHPILOT_UI_FLEET_URL");
         let worker_url = ctx.url("CASHPILOT_WORKER_URL");
         let bind_address = ctx.value("CASHPILOT_WORKER_BIND_ADDR").and_then(|raw| {
             let parsed = raw.trim().parse::<IpAddr>().ok();
@@ -261,6 +274,8 @@ impl WorkerSettings {
             common,
             name,
             ui_url,
+            ui_key,
+            ui_fleet_url,
             worker_url,
             bind_address,
             legacy_port,

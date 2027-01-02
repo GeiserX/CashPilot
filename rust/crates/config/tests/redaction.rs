@@ -1150,8 +1150,10 @@ fn scan_items(file: &str, mod_path: &mut Vec<String>, tokens: &[Token], out: &mu
 }
 
 fn plain_secret_fields_in(file: &str, text: &str) -> Vec<String> {
-    // Public client-side CAPTCHA site key (Type::Text in schema.rs, not a secret).
-    const PUBLIC_KEY_FIELDS: &[(&str, &str)] = &[("server.rs", "captcha_site_key")];
+    // Public by design (Type::Text in schema.rs, not secrets): the client-side
+    // CAPTCHA site key, and the server's public id that a worker pins.
+    const PUBLIC_KEY_FIELDS: &[(&str, &str)] =
+        &[("server.rs", "captcha_site_key"), ("worker.rs", "ui_key")];
     let re = Regex::new(
         r"(?mi)^\s*(?:pub(?:\([^)]*\))?\s+)?(\w*(?:key|secret|token|password|credential)\w*)\s*:\s*((?:Option\s*<\s*)?(?:(?:std::string::|alloc::string::)?String\b|Box\s*<\s*str\s*>|(?:std::borrow::)?Cow\s*<\s*(?:'\w+\s*,\s*)?str\s*>)\s*>?)",
     )
