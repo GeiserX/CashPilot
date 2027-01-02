@@ -297,3 +297,45 @@ test('switchEarnerSecrets keeps a retry button after a failed redeploy', async (
   );
   assert.ok(h.container.innerHTML.includes('text-ok'));
 });
+
+test('switchEarnerSecrets keeps the retry button when a retry itself fails on the switch call', async () => {
+  let reports = 0;
+  const h = earnerSwitchHarness({
+    rowsHandler: async () => [{
+      worker_id: 1,
+      worker: 'box',
+      kind: 'docker',
+      mode: 'env',
+      source: 'default',
+      can_switch: true,
+      in_file: 0,
+      in_config: 2,
+    }],
+    reportHandler: async () => {
+      reports += 1;
+      if (reports === 1) {
+        return { mode: 'file', source: 'default', in_config: ['honeygain', 'pawns'], in_config_stopped: [], in_config_copies: [] };
+      }
+      if (reports === 2) {
+        return { mode: 'file', source: 'default', in_config: ['pawns'], in_config_stopped: [], in_config_copies: [] };
+      }
+      // Third call (the retry itself) fails before the deploy loop starts.
+      throw new Error('worker offline');
+    },
+    deployHandler: async path => {
+      if (path.includes('/pawns')) throw new Error('docker timeout');
+      return { ok: true };
+    },
+  });
+  await h.loadEarnerSecrets();
+  await h.switchEarnerSecrets(1);
+  assert.ok(h.container.innerHTML.includes('data-action="switchEarnerSecrets"'));
+
+  // Retry fails on POST /api/workers/1/earner-secrets: retry button must stay available.
+  await h.switchEarnerSecrets(1);
+  assert.ok(
+    h.container.innerHTML.includes('data-action="switchEarnerSecrets"'),
+    `retry button disappeared when retry switch call failed: ${h.container.innerHTML}`,
+  );
+  assert.ok(h.container.innerHTML.includes('text-fail'));
+});

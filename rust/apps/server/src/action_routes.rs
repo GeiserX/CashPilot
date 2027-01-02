@@ -2353,6 +2353,16 @@ fn say_route_left(
     }
 }
 
+fn only_if_running_unsupported() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        json!({
+            "error": "only_if_running_unsupported",
+            "message": "This deploy target cannot check whether the earner is still running before replacing it. Update the worker or deploy directly."
+        }),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn send_worker_deploy_locked(
     state: &ActionState,
@@ -2422,18 +2432,13 @@ async fn send_worker_deploy_locked(
             json!({"error":"image_update_unsupported","message":"This box's worker is too old for an image update with a check. Update the worker."}),
         ));
     }
-    if spec.get("only_if_running") == Some(&Value::Bool(true))
+    if proxy.is_none()
+        && spec.get("only_if_running") == Some(&Value::Bool(true))
         && (!checked
             || !load_worker(&state.store, worker_id)
                 .is_some_and(|w| w.features().iter().any(|f| f == "earner_secrets_switch")))
     {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            json!({
-                "error": "only_if_running_unsupported",
-                "message": "This box's worker is too old to check whether the earner is still running before replacing it. Update the worker."
-            }),
-        ));
+        return Err(only_if_running_unsupported());
     }
     let mut body = spec.clone();
     if let Some(obj) = body.as_object_mut() {
@@ -2826,6 +2831,9 @@ async fn deploy_locked(
         Ok(r) => r,
         Err(e) => return e.into_response(),
     };
+    if body.only_if_running && (is_desktop || route.is_some()) {
+        return only_if_running_unsupported().into_response();
+    }
     let device_renames = deployment::device_renames(
         &slug,
         rows(&docker_conf["env"]),
@@ -3741,6 +3749,13 @@ async fn api_worker_command_inner(
                 return ApiError::new(
                     StatusCode::BAD_REQUEST,
                     "settle_seconds and expect_image are set by the image updater only.",
+                )
+                .into_response();
+            }
+            if obj.contains_key("only_if_running") {
+                return ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "only_if_running is set by the deploy route only.",
                 )
                 .into_response();
             }

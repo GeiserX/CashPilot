@@ -8819,6 +8819,7 @@ const CP = (() => {
       const el = document.getElementById('earner-secrets-container');
       if (el) el.innerHTML = earnerSecretsHtml(_earnerRows);
     };
+    const prevRetry = (_earnerSwitch[id] && _earnerSwitch[id].retry) || 0;
     if (row.mode !== 'file' && !(await askConfirm(t('app.es.switch.confirm', { box: row.worker || '' })))) return;
     _earnerSwitch[id] = { busy: t('app.es.switch.turning_on') };
     render();
@@ -8827,7 +8828,10 @@ const CP = (() => {
     try {
       report = await api(url, { method: 'POST' });
     } catch (err) {
-      _earnerSwitch[id] = { error: t('app.es.switch.on_failed', { error: err.message }) };
+      _earnerSwitch[id] = {
+        error: t('app.es.switch.on_failed', { error: err.message }),
+        ...(prevRetry ? { retry: prevRetry } : {}),
+      };
       render();
       return;
     }
