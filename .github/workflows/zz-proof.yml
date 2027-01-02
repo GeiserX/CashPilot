@@ -1,0 +1,23 @@
+name: peer programs
+on:
+  push:
+    branches: ["proof/peer-programs-**"]
+permissions:
+  contents: read
+jobs:
+  programs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - working-directory: rust
+        run: |
+          mkdir /tmp/out
+          cp -R crates/docker-peer/examples /tmp/examples
+          for code in new old; do
+            if [ $code = old ]; then git checkout -q 2b5cc5010eb21f2da5431b2717ddd2b28196919a; mkdir -p crates/docker-peer/examples; cp /tmp/examples/peer.rs crates/docker-peer/examples/; fi
+            cargo build --locked --release -p cashpilot-docker-peer --example peer; strip -o /tmp/out/$code target/release/examples/peer
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: peer, path: /tmp/out, retention-days: 1}
