@@ -193,6 +193,36 @@ async fn plain_deploy_sends_gvisor_choice() {
 }
 
 #[tokio::test]
+async fn deploy_ignores_an_unsupported_saved_runtime_but_keeps_a_valid_default() {
+    for (saved, expected) in [
+        (json!({"default":"kata","earners":{}}), None),
+        (json!({"earners":{"honeygain":"kata"}}), None),
+        (
+            json!({"default":"runc","earners":{"honeygain":"kata"}}),
+            Some("runc"),
+        ),
+    ] {
+        let info = json!({
+            "os":"Linux", "features":["runtime_choice"],
+            "layers":{"runtimes":[{"name":"runsc","gvisor":true,"hostnet":true}]}
+        });
+        let (env, log, _) = boxed(false, 0, info, json!([])).await;
+        env.store
+            .set_config("worker_box-id_runtime_choice", &saved.to_string())
+            .unwrap();
+        let (code, body) = call(&env, Method::POST, "/api/deploy/honeygain", honey()).await;
+        assert_eq!(code, StatusCode::OK, "{body}");
+        let request = posted(&log);
+        assert!(request["image"].is_string(), "missing deploy request");
+        assert_eq!(
+            request.get("runtime_choice").cloned(),
+            expected.map(Value::from),
+            "{saved}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn command_and_import_deploy_send_gvisor_choice() {
     let info = json!({
         "os":"Linux",
