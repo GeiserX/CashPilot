@@ -17,11 +17,9 @@ concurrency:
 
 # `checks` runs the browser-free harnesses and the real-browser checks.
 # `install-files` reads the release's compose files with Docker Compose.
-# `pytest` runs the whole suite, split into shards that run at once:
-# in one job it took about 17 minutes under coverage, and a PR waited about
-# 23. `test` is the check branch protection requires: it passes only when
-# every other job passed, every collected test ran in exactly one shard, and
-# the combined coverage reaches 90%.
+# `pytest` runs the whole suite, split into shards that run at once.
+# `test` is the check branch protection requires: it passes only when
+# every other job passed and every collected test ran in exactly one shard.
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -277,7 +275,8 @@ jobs:
       fail-fast: false
       matrix:
         # Change the count here and in the two "of 4" / "/4" below together;
-        # tests/test_ci_shards.py fails when they disagree.
+        # parse_shard in tests/shards.py and .github/scripts/test-shards-check.py
+        # fail when they disagree.
         shard: [1, 2, 3, 4]
     env:
       CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/4
@@ -348,6 +347,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check the source build against the release Dockerfiles
+        run: |
+          set -o pipefail
+          docker compose -f docker-compose.build.yml config --no-path-resolution --format json |
+            bash .github/scripts/check-compose-build.sh
 
       - name: Install Docker Compose 2.20.1 beside the runner's own
         run: |

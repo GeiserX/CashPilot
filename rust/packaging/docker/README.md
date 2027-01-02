@@ -4,6 +4,32 @@ The server and worker images start with `serve`. For the offline health
 replay, `smoke.sh` explicitly runs each binary with `--disposable` instead.
 Only the replay uses the synthetic health snapshots below.
 
+## Build from source with Compose
+
+Start in the repository root on an amd64 or arm64 Linux host with glibc,
+GCC with static libc, Rust via rustup and Docker Compose 2.24 or newer.
+Install the WebAssembly target and the matching CLI once per toolchain
+or lockfile change.
+
+```bash
+rustup target add wasm32-unknown-unknown
+version=$(awk -F'"' '$1 == "name = " && $2 == "wasm-bindgen" { getline; print $2 }' rust/Cargo.lock)
+cargo install wasm-bindgen-cli --version "=$version" --locked
+```
+
+After each source change, run both commands from the repository root.
+
+```bash
+bash scripts/prepare-compose-build.sh
+docker compose -f docker-compose.build.yml up -d --build
+```
+
+The script compiles the server, worker, socket proxy and environment helper.
+It builds both web dashboards, renders the socket policy with the worker
+and stages the release Dockerfiles and their inputs in `rust/target/compose`.
+Compose uses that directory to build the three native development images.
+The regular `docker-compose.yml` uses published images and needs no compiler.
+
 ## Prepare the two local images
 
 Use a clean Linux machine with Bash, GNU coreutils, `gcc`, a local Docker

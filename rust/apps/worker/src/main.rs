@@ -39,6 +39,13 @@ fn main() -> ExitCode {
     {
         return activity_probe_cli();
     }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "stun-ports")
+    {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        return cashpilot_worker::stun_ports::run_cli(&args);
+    }
     if let Some(code) = cashpilot_socket_policy::fix_owner::maybe_run_cli() {
         return ExitCode::from(code);
     }

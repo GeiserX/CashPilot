@@ -2,7 +2,7 @@ name: Action Pins
 
 # Every action this repo uses must exist, and its version comment must be true.
 #
-# `collector-live-check.yml` shipped a pin whose SHA shared sixteen characters
+# The former collector workflow shipped a pin whose SHA shared sixteen characters
 # with a real release commit and then diverged into a commit that never
 # existed, beside a comment naming a tag that was never published. GitHub
 # resolves actions BEFORE the first step, so that job died in "Set up job"
