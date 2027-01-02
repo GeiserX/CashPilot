@@ -2115,6 +2115,66 @@ mod tests {
         ));
     }
 
+    /// Another report moved the worker and it was paired, all after this one was looked up. So
+    /// only the second look sees the pin, and it must know the connection too.
+    #[test]
+    fn a_shared_key_report_during_a_move_finds_the_pin_under_the_new_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let store = Arc::new(store);
+        let auth = AuthState::new(
+            store.clone(),
+            Secret::new("0123456789abcdef0123456789abcdef"),
+            cashpilot_server_auth::BearerKeys {
+                fleet: Some(Secret::new("fleet")),
+                ..Default::default()
+            },
+            0.0,
+            cashpilot_server_auth::SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap();
+        let (own, foreign) = ("a".repeat(64), "b".repeat(64));
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (id, name, url, client_id, key_confirmed) \
+                 VALUES (1, 'box', '', 'new', 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO worker_identities (worker_id, endpoint_id) VALUES (1, ?1)",
+                [&own],
+            )
+            .unwrap();
+        });
+        let listed = cashpilot_fleet_tls::connections::Connections::default();
+        let peer = |id: &String| FleetPeer {
+            endpoint_id: Some(id.clone()),
+            addr: ([192, 168, 1, 20], 40000).into(),
+            connection: Arc::new(listed.register("")),
+        };
+        for (peer, want) in [
+            (None, StatusCode::UPGRADE_REQUIRED),
+            (Some(peer(&foreign)), StatusCode::CONFLICT),
+            (Some(peer(&own)), StatusCode::CONFLICT),
+        ] {
+            let decided = authenticate_report(
+                &auth,
+                &WorkerPrincipal::SharedFleetKey,
+                "old",
+                "new",
+                "",
+                peer.as_ref(),
+                request_messages(&HeaderMap::new()),
+            );
+            let Err(refused) = decided else {
+                panic!("the shared key was taken for a paired worker");
+            };
+            assert_eq!(refused.status(), want);
+        }
+    }
+
     /// Sends a phone's report with its own key, while another report moves the worker at the
     /// moment the handler reads `column` of `workers`. Without a column it moved before.
     async fn report_during_a_move(column: Option<&'static str>) {

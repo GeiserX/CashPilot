@@ -66,6 +66,10 @@ impl Server {
 
     /// A server on this data folder, as after a restart.
     async fn on(dir: tempfile::TempDir) -> Self {
+        Self::with_shared_key(dir, Some(SHARED)).await
+    }
+
+    async fn with_shared_key(dir: tempfile::TempDir, shared: Option<&str>) -> Self {
         // After a restart, the last connections of the old server hold the folder a moment longer.
         let started = std::time::Instant::now();
         let store = loop {
@@ -81,7 +85,7 @@ impl Server {
             bearer: BearerKeys {
                 readonly: None,
                 admin: Some(Secret::new("fleet-pins-admin-key-0123456789")),
-                fleet: Some(Secret::new(SHARED)),
+                fleet: shared.map(Secret::new),
                 metrics: None,
             },
             session_epoch: 0.0,
@@ -623,6 +627,94 @@ async fn back_to_legacy_frees_an_enrolment_whose_24_hours_ran_out() {
 }
 
 /// A one-time token, ready to use.
+/// A report may ask for a new id, and the shared key may enrol. Together they still open nothing
+/// of a paired worker, neither under its id nor under the one it asks to move to.
+#[tokio::test]
+async fn the_shared_key_never_reports_for_a_paired_worker_also_with_a_new_id() {
+    let server = Server::new().await;
+    let (worker, _) = server.pinned("a").await;
+    let (other, _) = server.legacy("b").await;
+    let rows = || {
+        server.store.with_connection(|conn| {
+            conn.prepare(
+                "SELECT w.id, w.client_id, w.name, w.url, w.last_heartbeat, w.system_info, \
+                 w.api_key_enc, i.endpoint_id, i.approved_id FROM workers w \
+                 LEFT JOIN worker_identities i ON i.worker_id = w.id ORDER BY w.id",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                (0..9)
+                    .map(|n| r.get::<_, rusqlite::types::Value>(n))
+                    .collect()
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<Vec<_>>>>()
+            .unwrap()
+        })
+    };
+    let before = rows();
+    let (free, gone) = ("c".repeat(32), "d".repeat(32));
+    // The id of the report, and the one it asks for.
+    let reports = [
+        (&worker.cid, None),
+        (&worker.cid, Some(&free)),
+        (&gone, Some(&worker.cid)),
+    ];
+    for (cid, new_cid) in reports {
+        let mut report = worker.payload();
+        report["client_id"] = json!(cid);
+        report["name"] = json!("taken over");
+        report["system_info"] = json!({"os": "macOS", "device_type": "desktop"});
+        if let Some(new_cid) = new_cid {
+            report["new_client_id"] = json!(new_cid);
+        }
+        for (port, want) in [
+            (Port::Plain, 426),
+            (Port::Fleet(None), 426),
+            (Port::Fleet(Some(&other.id)), 409),
+            (Port::Fleet(Some(&worker.id)), 409),
+        ] {
+            let (status, reply) = server
+                .post(port, "/api/workers/heartbeat", SHARED, &report)
+                .await;
+            assert_eq!(status, want, "{cid} {new_cid:?}: {reply}");
+            assert!(reply.get("worker_key").is_none(), "{reply}");
+        }
+    }
+    assert_eq!(rows(), before);
+    server.expect(&worker, "pinned").await;
+}
+
+/// Without a shared key the server enrols nobody, so a token is not spent there either.
+#[tokio::test]
+async fn a_token_enrols_nobody_and_stays_unused_on_a_server_without_a_shared_key() {
+    let server = Server::with_shared_key(tempfile::tempdir().unwrap(), None).await;
+    let token = "one-time-token-0123456789";
+    add_token(&server, token);
+    let worker = Worker::new("a");
+    for port in [
+        Port::Plain,
+        Port::Fleet(None),
+        Port::Fleet(Some(&worker.id)),
+    ] {
+        let (status, reply) = server.beat(port, token, &worker).await;
+        assert_eq!(status, 503, "{reply}");
+        assert!(reply.get("worker_key").is_none(), "{reply}");
+    }
+    let (workers, unused): (i64, i64) = server
+        .store
+        .with_connection(|conn| {
+            conn.query_row(
+                "SELECT (SELECT COUNT(*) FROM workers), (SELECT COUNT(*) FROM enrollment_tokens \
+                 WHERE used_at IS NULL AND client_id IS NULL)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        })
+        .unwrap();
+    assert_eq!((workers, unused), (0, 1));
+}
+
 fn add_token(server: &Server, token: &str) {
     server.sql(
         "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, created_at, expires_at) \
