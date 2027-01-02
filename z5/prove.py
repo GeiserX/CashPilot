@@ -57,6 +57,9 @@ def main():
             return None
         if "running 1 test\n" not in out:
             raise SystemExit(f"no test {test}: {out}")
+        # A time limit is no result: the script hung, no check of the test failed.
+        if "the script did not end in" in out:
+            return None
         return "test result: ok. 1 passed" in out
 
     def tree(key, text):
@@ -78,13 +81,13 @@ def main():
     def python(key, text, ids, limit):
         d = tree(key, text)
         out = d / "result.json"
-        log = group([py, "-m", "pytest", "-q", "--tb=no", "--noconftest", "-p", "z5_plugin", "-p", "no:cacheprovider", *[f"tests/test_cashpilot_vm.py::{i}" for i in ids]],
+        log = group([py, "-m", "pytest", "-q", "--tb=no", "--noconftest", "-p", "z5_plugin", "-p", "no:cacheprovider", "--timeout", os.environ.get("CASE_LIMIT", "200"), "--timeout-method", "signal", *[f"tests/test_cashpilot_vm.py::{i}" for i in ids]],
                     limit, cwd=d, env={**os.environ, "Z5_OUT": str(out), "PYTHONPATH": str(HERE)})
         got = json.loads(out.read_text()) if out.exists() else {}
         if not got:
             print(f"python {key}: no result: {(log or 'time limit')[-500:]}", flush=True)
         shutil.rmtree(d, ignore_errors=True)
-        return {i: {True: "PASSED", False: "FAILED"}.get(got.get(i), "NONE") for i in ids}
+        return {i: got.get(i, "NONE") for i in ids}
 
     start = time.time()
     cov = work / "cov"
@@ -113,54 +116,63 @@ def main():
             scripts[key] = write(work / "broken" / re.sub(r"\W+", "_", key) / "cashpilot-vm", text)
         return scripts[key]
 
-    for key in known:
-        script(key)
-    for f in users:
-        for how in HOWS:
-            script(f"{f}|{how}")
+    keys = list(known) + [f"{f}|{how}" for f in users for how in HOWS]
+    with ThreadPoolExecutor(jobs) as pool:
+        bad = {k for k, rc in zip(keys, pool.map(lambda k: subprocess.run(["bash", "-n", str(script(k))], capture_output=True).returncode, keys)) if rc}
+    print(f"{len(keys)} broken versions, {len(bad)} do not parse and are left out: {sorted(bad)}", flush=True)
 
     def search(test):
+        """Every broken version tried, with what the Rust case said: False is red, None is no result."""
         ok, took, fs = base[test]
         if ok is not True:
-            return test, []
-        keys = [k for k in reds.get(test, []) if k in known]
-        keys += [f"{f}|{how}" for f in sorted(fs, key=lambda f: (users[f], f)) for how in HOWS]
-        found = []
-        for key in keys:
-            if rust(test, script(key), max(20, 4 * took)) is False:
-                found.append(key)
-                if len(found) == 3:
+            return test, {}
+        todo = [k for k in reds.get(test, []) if k in known]
+        todo += [f"{f}|{how}" for f in sorted(fs, key=lambda f: (users[f], f)) for how in HOWS]
+        tried = {}
+        for key in todo:
+            if key not in bad:
+                tried[key] = rust(test, script(key), max(20, 4 * took))
+                if list(tried.values()).count(False) == 2:
                     break
-        return test, found
+        return test, tried
 
     with ThreadPoolExecutor(jobs) as pool:
-        found = dict(pool.map(search, tests))
-    print(f"rust: {sum(bool(f) for f in found.values())} of {len(found)} cases went red, {time.time() - start:.0f} s", flush=True)
+        tried = dict(pool.map(search, tests))
+    print(f"rust: {sum(False in t.values() for t in tried.values())} of {len(tried)} cases went red, {sum(map(len, tried.values()))} tries, {time.time() - start:.0f} s", flush=True)
 
-    # The same broken version against the Python case; the next one when it stays green.
+    # In case the job ends at its limit before the Python half is done.
+    for test in tests:
+        print("TRIED " + json.dumps([test, tried[test]]))
+    sys.stdout.flush()
     plain = {}
     ids = sorted(set(old_of.values()))
     with ThreadPoolExecutor(jobs) as pool:
         for got in pool.map(lambda k: python(f"good{k}", SRC, ids[k :: jobs * 4], 900), range(jobs * 4)):
             plain.update(got)
     print(f"python baseline: {Counter(plain.values())}, {time.time() - start:.0f} s", flush=True)
-    both = {}
-    for n in range(3):
-        want = {}
-        for test, keys in found.items():
-            if test not in both and len(keys) > n:
-                want.setdefault(keys[n], []).append(test)
-        todo = list(want.items())
-        with ThreadPoolExecutor(jobs) as pool:
-            res = pool.map(lambda kv: python(re.sub(r"\W+", "_", f"{n}{kv[0]}"), script(kv[0]).read_text(), sorted({old_of[t] for t in kv[1]}), 300), todo)
-            for (key, ts), got in zip(todo, res):
-                for t in ts:
-                    if got[old_of[t]] == "FAILED":
-                        both[t] = key
+    # Each broken version that a Rust case ran on, against its Python case too, red or not.
+    want = {}
+    for test, t in tried.items():
+        for key in t:
+            want.setdefault(key, set()).add(old_of[test])
+    todo = [(k, sorted(v)[i : i + 40]) for k, v in want.items() for i in range(0, len(v), 40)]
+    seen = {}
+    with ThreadPoolExecutor(jobs) as pool:
+        res = pool.map(lambda a: python(f"b{a[0]}", script(a[1][0]).read_text(), a[1][1], 600), enumerate(todo))
+        for (key, ids), got in zip(todo, res):
+            for i in ids:
+                seen[key, i] = got[i]
+    print(f"python: {len(seen)} results, {Counter(seen.values())}, {time.time() - start:.0f} s", flush=True)
+    kinds = Counter()
     for test in tests:
         ok, took, fs = base[test]
-        print("RESULT " + json.dumps({"old": old_of[test], "new": test, "green": ok, "python": plain.get(old_of[test]), "both": both.get(test), "rust": found[test], "uses": fs[:40]}))
-    print(f"both: {len(both)} of {len(tests)}, {time.time() - start:.0f} s")
+        say = {k: [{True: "green", False: "red", None: "none"}[v], seen[k, old_of[test]]] for k, v in tried[test].items()}
+        pairs = [(a == "red", b == "FAILED") for a, b in say.values()]
+        kind = "both" if (True, True) in pairs else "rust only" if any(a for a, b in pairs) else "python only" if any(b for a, b in pairs) else "never"
+        kinds[kind] += 1
+        print("RESULT " + json.dumps({"old": old_of[test], "new": test, "green": ok, "python": plain.get(old_of[test]), "kind": kind, "tried": say, "uses": fs[:60]}))
+    gaps = sum(1 for test in tests for k, v in tried[test].items() if v is True and seen[k, old_of[test]] == "FAILED")
+    print(f"kinds: {dict(kinds)}; {gaps} times red in Python and green in Rust on the same version; {time.time() - start:.0f} s")
     shutil.rmtree(work, ignore_errors=True)
 
 
