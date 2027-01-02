@@ -1219,3 +1219,103 @@ pub fn routes_with_network_stats(
             fixed_now,
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_store_server::OpenOptions;
+
+    const BTC_USD: Option<f64> = Some(90_000.0);
+
+    /// One stored reading: source, days before today, balance and the rate of that day.
+    type Row = (&'static str, i64, f64, Option<f64>);
+
+    /// Covered days and credited USD of `ocean` over 30 days.
+    fn credited(rows: &[Row]) -> (Option<i64>, f64) {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let today = DateTime::parse_from_rfc3339("2026-12-20T12:00:00Z").unwrap();
+        store.with_connection(|c| {
+            for (source, days_ago, balance, rate) in rows {
+                let day = today.date_naive() - chrono::Duration::days(*days_ago);
+                c.execute(
+                    "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source) \
+                     VALUES ('ocean', ?1, 'BTC', ?2, ?3, ?4)",
+                    params![balance, day.to_string(), rate, source],
+                )
+                .unwrap();
+            }
+        });
+        let today = today.timestamp().div_euclid(86_400);
+        let window = live_earnings_window(&store, today, 30).unwrap();
+        (
+            window.covered_days.get("ocean").and_then(Value::as_i64),
+            window.earned["ocean"].as_f64().unwrap(),
+        )
+    }
+
+    /// The Fleet page compares the credit with the estimate for the same days, so a day counts
+    /// only when its credit does.
+    #[test]
+    fn only_days_with_a_priced_credit_are_covered() {
+        /// What it shows, the rows, the covered days and the credited USD.
+        type Case = (&'static str, &'static [Row], Option<i64>, f64);
+        let cases: [Case; 5] = [
+            (
+                "from the first to the last reading",
+                &[
+                    ("server", 3, 0.001, BTC_USD),
+                    ("server", 1, 0.002, BTC_USD),
+                    ("server", 0, 0.003, BTC_USD),
+                ],
+                Some(3),
+                180.0,
+            ),
+            (
+                "a gain that started before the window",
+                &[
+                    ("server", 45, 0.001, BTC_USD),
+                    ("server", 5, 0.002, BTC_USD),
+                    ("server", 0, 0.003, BTC_USD),
+                ],
+                Some(5),
+                90.0,
+            ),
+            (
+                "the days around a reading without a rate",
+                &[
+                    ("server", 40, 0.001, BTC_USD),
+                    ("server", 26, 0.010, BTC_USD),
+                    ("server", 25, 0.011, BTC_USD),
+                    ("server", 24, 0.012, None),
+                    ("server", 2, 0.020, BTC_USD),
+                    ("server", 1, 0.0205, BTC_USD),
+                ],
+                Some(2),
+                135.0,
+            ),
+            (
+                "two sources over the same days",
+                &[
+                    ("server", 4, 0.001, BTC_USD),
+                    ("server", 2, 0.002, BTC_USD),
+                    ("client-1", 4, 0.001, BTC_USD),
+                    ("client-1", 2, 0.002, BTC_USD),
+                ],
+                Some(2),
+                180.0,
+            ),
+            (
+                "a single reading",
+                &[("server", 0, 0.001, BTC_USD)],
+                None,
+                0.0,
+            ),
+        ];
+        for (case, rows, days, usd) in cases {
+            let (covered, earned) = credited(rows);
+            assert_eq!(covered, days, "{case}");
+            assert!((earned - usd).abs() < 1e-6, "{case}: {earned}");
+        }
+    }
+}

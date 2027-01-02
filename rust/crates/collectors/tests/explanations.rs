@@ -488,3 +488,33 @@ fn with_no_node_read_and_no_node_list_the_unreached_workers_are_named() {
         out.error
     );
 }
+
+#[test]
+fn an_ocean_hashrate_that_is_no_number_is_left_out_and_the_balance_stays() {
+    let addr = "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
+    for (hashrate, want) in [
+        (json!("1200000000000"), Some(1.2e12)),
+        (json!(null), None),
+        (json!("abc"), None),
+        (json!("-5"), None),
+        (json!("inf"), None),
+    ] {
+        let out = parse(
+            "ocean",
+            Input::new(
+                json!({"address": addr}),
+                Some(1_800_007_200),
+                Context::default(),
+                vec![get_json(
+                    &format!("/v1/statsnap/{addr}"),
+                    200,
+                    json!({"result": {"unpaid": "0.001", "hashrate_300s": hashrate}}),
+                )],
+            ),
+        )
+        .unwrap();
+        assert_eq!(out.state, State::Reading, "{hashrate}");
+        assert_eq!(out.balance, Some(0.001), "{hashrate}");
+        assert_eq!(out.hashrate, want, "{hashrate}");
+    }
+}

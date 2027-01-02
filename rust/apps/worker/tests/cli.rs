@@ -836,10 +836,8 @@ fn check_warns_when_a_volume_inspection_fails_midway() {
 /// A Docker that does not answer leaves the ownership unknown, not clean.
 #[test]
 fn check_warns_when_docker_is_unreachable() {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let host = format!("tcp://{}", closed.local_addr().unwrap());
-    drop(closed);
-    let (code, report, _) = check_at(&host, "unreachable");
+    // Nothing listens on port 1, and no test gets it.
+    let (code, report, _) = check_at("tcp://127.0.0.1:1", "unreachable");
     assert_eq!(code, Some(2), "{report:#}");
     assert_eq!(
         warnings_with_key(&report, "docker"),

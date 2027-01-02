@@ -64,3 +64,41 @@ fn registry_has_all_23_server_collectors_and_matches_python_rules() {
     let fp3 = login_fingerprint("honeygain", &cfg).unwrap();
     assert_ne!(fp1, fp3);
 }
+
+/// A typo in the table would describe a login that is never asked for.
+#[test]
+fn every_lifetime_names_a_real_setting_and_explains_itself() {
+    for (slug, field) in [
+        ("bytelixir", "session_cookie"),
+        ("bytelixir", "remember_web"),
+        ("bytelixir", "xsrf_token"),
+        ("earnapp", "oauth_token"),
+        ("packetstream", "auth_token"),
+        ("grass", "access_token"),
+        ("traffmonetizer", "token"),
+        ("salad", "auth_cookie"),
+    ] {
+        let meta = credential_lifetime(slug, field).unwrap_or_else(|| panic!("{slug}.{field}"));
+        assert!(!meta.why.trim().is_empty(), "{slug}.{field}");
+        assert!(
+            collector_args(slug)
+                .unwrap()
+                .iter()
+                .any(|arg| arg.trim_start_matches('?') == field),
+            "{slug} never asks for {field}"
+        );
+    }
+    for slug in COLLECTOR_SLUGS {
+        for field in durable_alternative(slug) {
+            assert!(
+                credential_lifetime(slug, field).unwrap().durable,
+                "{slug}.{field}"
+            );
+        }
+    }
+    assert!(credential_lifetime("honeygain", "password").is_none());
+    assert!(credential_lifetime("no-such-service", "x").is_none());
+    // One lasted about 12 days, so the text promises no number of days.
+    let text = credential_lifetime("traffmonetizer", "token").unwrap();
+    assert!(!text.durable && text.why.contains("authToken") && !text.why.contains("7 days"));
+}

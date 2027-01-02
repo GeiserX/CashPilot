@@ -302,6 +302,68 @@ mod tests {
     const PEER: &str = "172.30.32.2:50000";
     const PREFIX: &str = "/api/hassio_ingress/AbC123-_x";
 
+    /// The whole policy of a page with each CAPTCHA widget, and of every other page.
+    #[tokio::test]
+    async fn a_captcha_page_allows_only_its_providers_origins() {
+        use crate::captcha::{HCAPTCHA, RECAPTCHA, TURNSTILE};
+        const HC: &str = " https://hcaptcha.com https://*.hcaptcha.com";
+        const CF: &str = " https://challenges.cloudflare.com";
+        const RC: &str = " https://www.google.com/recaptcha/";
+        // The origins added to script-src, style-src and connect-src, and the frame-src.
+        for (provider, scripts, styles, connects, frames) in [
+            (None, "", "", "", String::new()),
+            (
+                Some(TURNSTILE),
+                CF,
+                "",
+                "",
+                format!("frame-src 'self'{CF}; "),
+            ),
+            (
+                Some(HCAPTCHA),
+                HC,
+                HC,
+                HC,
+                format!("frame-src 'self'{HC}; "),
+            ),
+            (
+                Some(RECAPTCHA),
+                " https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/",
+                "",
+                RC,
+                format!("frame-src 'self'{RC} https://recaptcha.google.com/recaptcha/; "),
+            ),
+        ] {
+            let page = Router::new().route(
+                "/login",
+                axum::routing::get(move || async move {
+                    let mut page = StatusCode::OK.into_response();
+                    page.extensions_mut()
+                        .insert(cashpilot_pages_api::layout::ScriptNonce("N".into()));
+                    if let Some(provider) = provider {
+                        page.extensions_mut().insert(provider);
+                    }
+                    page
+                }),
+            );
+            let response = apply(page, Vec::new(), false)
+                .oneshot(get("/login", PEER, "x-none", "x"))
+                .await
+                .unwrap();
+            assert_eq!(
+                response.headers()[header::CONTENT_SECURITY_POLICY],
+                format!(
+                    "default-src 'self'; script-src 'self' 'nonce-N'{scripts}; \
+                     style-src 'self' 'unsafe-inline'{styles}; font-src 'self'; \
+                     img-src 'self' data:; connect-src 'self'{connects}; {frames}\
+                     frame-ancestors 'none'; base-uri 'none'; object-src 'none'; \
+                     form-action 'self'"
+                ),
+                "{provider:?}"
+            );
+        }
+    }
+
     #[test]
     fn accepts_only_plain_absolute_paths() {
         assert_eq!(clean(" /app/a.b~c/// "), Some("/app/a.b~c"));

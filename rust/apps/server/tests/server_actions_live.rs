@@ -771,11 +771,8 @@ async fn s3_worker_error_mapping_unknown_offline_down_401_409() {
     assert_eq!(conflict_body["detail"]["error"], "critical_volume");
 
     // Worker unreachable (closed port) -> 503
-    let dead_listener = TcpListener::bind((live_helpers::local_ip(), 0))
-        .await
-        .unwrap();
-    let dead_addr = dead_listener.local_addr().unwrap();
-    drop(dead_listener);
+    // Nothing listens on port 1, and no test gets it.
+    let dead_addr = std::net::SocketAddr::new(live_helpers::local_ip(), 1);
     let dead_key = runtime_secret("box-dead", 740);
     let dead_id = insert_worker(
         &env.store,

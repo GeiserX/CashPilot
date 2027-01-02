@@ -4154,3 +4154,405 @@ mod create_only_tests {
         );
     }
 }
+
+/// The start script that the catalog gives onocoy, run with a stand-in for the image's program.
+#[cfg(all(test, unix))]
+mod onocoy_start_tests {
+    use super::*;
+    use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
+
+    const PASSWORD: &str = "ONOCOY_PASSWORD";
+
+    /// Everything the container would write to its log, on both streams.
+    fn log_of(program: &str, value: &str) -> String {
+        let auth = crate::WorkerAuthConfig {
+            worker_key: None,
+            fleet_key: None,
+            key_pending: false,
+            worker_name: "box".into(),
+            worker_url: "http://127.0.0.1:8081".into(),
+        };
+        let docker = DockerClient::new(DockerEndpoint::parse("tcp://127.0.0.1:1").unwrap());
+        let start = catalog_entrypoint(&WorkerState::new(auth, docker), "onocoy").unwrap();
+        assert_eq!(&start[..2], ["/bin/sh", "-c"]);
+        let mut script = start[2].clone();
+        for (path, stand_in) in [
+            ("/app/docker-init.sh", "/bin/sh ./program.sh"),
+            ("/tmp/onocoy-log", "./log"),
+        ] {
+            assert!(script.contains(path), "{path}");
+            script = script.replace(path, stand_in);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("program.sh"), program).unwrap();
+        // `output` reads both streams to their end, so it waits for the filter too.
+        let output = std::process::Command::new(&start[0])
+            .args(["-c", &script])
+            .current_dir(dir.path())
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("SERIAL_DEVICE", "/dev/ttyUSB0")
+            .env(PASSWORD, value)
+            .output()
+            .unwrap();
+        String::from_utf8([output.stdout, output.stderr].concat()).unwrap()
+    }
+
+    #[test]
+    fn the_log_of_onocoy_shows_no_station_password() {
+        // What the program of the image prints.
+        let program = r#"echo "ONOCOY_PASSWORD: $ONOCOY_PASSWORD"
+echo "ntrips://:${ONOCOY_PASSWORD}@servers.onocoy.com:2101/user#rtcm3 -c $ONOCOY_PASSWORD" >&2
+echo done
+"#;
+        for (n, value) in ["opaque42", "a", r"x|y.z*w&v\u[t]s$", "redacted"]
+            .into_iter()
+            .enumerate()
+        {
+            let log = log_of(program, value);
+            assert!(log.contains("done"), "case {n}");
+            assert_eq!(log.matches("[redacted]").count(), 3, "case {n}");
+            let rest = log.replace("[redacted]", "");
+            assert!(!rest.contains(value), "case {n}");
+        }
+    }
+
+    #[test]
+    fn onocoy_does_not_start_with_a_password_on_two_lines() {
+        let program = "echo \"$ONOCOY_PASSWORD\"\necho started\n";
+        for (n, value) in ["first\nsecond", "first\rsecond", "one\n"]
+            .into_iter()
+            .enumerate()
+        {
+            let log = log_of(program, value);
+            assert!(log == "ONOCOY_PASSWORD must be on one line.\n", "case {n}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod critical_volume_tests {
+    use super::*;
+    use axum::{Router, routing::get};
+    use cashpilot_config::secrets::Secret;
+    use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
+
+    /// A worker whose Docker lists `containers`. `worker_key` is its own key, if it has one.
+    async fn worker(containers: Value, worker_key: Option<&str>) -> WorkerState {
+        let app = Router::new().route(
+            "/containers/json",
+            get(move || {
+                let containers = containers.clone();
+                async move { axum::Json(containers) }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = format!("tcp://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let auth = crate::WorkerAuthConfig {
+            worker_key: worker_key.map(Secret::new),
+            fleet_key: Some(Secret::new("fleet")),
+            key_pending: false,
+            worker_name: "w".into(),
+            worker_url: "http://127.0.0.1:8081".into(),
+        };
+        WorkerState::new(
+            auth,
+            DockerClient::new(DockerEndpoint::parse(&host).unwrap()),
+        )
+    }
+
+    fn node(slug: &str, mount: Value) -> Value {
+        json!({
+            "Id": format!("id-{slug}"),
+            "Names": [format!("/cashpilot-{slug}")],
+            "Labels": {"cashpilot.managed": "true", "cashpilot.service": slug},
+            "Mounts": [mount],
+        })
+    }
+
+    fn folder(source: &str, target: &str) -> Value {
+        json!({"Type": "bind", "Source": source, "Destination": target})
+    }
+
+    /// The text of the refusal, or `None` when `slug` may mount `source`.
+    async fn refused(state: &WorkerState, slug: &str, source: &str) -> Option<String> {
+        let volumes = [(source.to_owned(), "/id".to_owned(), "rw".to_owned())];
+        match refuse_critical_mounts(state, slug, &volumes).await {
+            Ok(()) => None,
+            Err(DeployError::CriticalMount(text)) => Some(text),
+            Err(other) => panic!("{source}: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn no_spelling_of_a_critical_folder_gets_past_the_rule() {
+        let identity = "/mnt/user/storj/identity";
+        let state = worker(
+            json!([node("storj", folder(identity, "/app/identity"))]),
+            None,
+        )
+        .await;
+        for source in [
+            identity,
+            "/mnt/user/storj/identity/",
+            "//mnt/user/storj/identity",
+            "///mnt/user/storj/identity",
+            "//mnt/user/storj/identity/",
+            "/mnt//user/storj/identity",
+            "/mnt/user/./storj/identity",
+            "/mnt/user/other/../storj/identity",
+            "/MNT/User/Storj/Identity",
+            "/mnt/user/storj/identity/sub",
+            "//mnt/user/storj/identity/sub",
+            "/mnt/user/storj",
+            "//mnt/user",
+            "//mnt",
+            "/",
+            "//",
+        ] {
+            let text = refused(&state, "honeygain", source).await;
+            assert!(
+                text.as_deref().is_some_and(|t| t.contains("(storj)")),
+                "{source}: {text:?}"
+            );
+            assert_eq!(refused(&state, "storj", source).await, None, "{source}");
+        }
+        for source in ["/mnt/user/storjx", "/mnt/user/other", "honeygain-data"] {
+            assert_eq!(refused(&state, "honeygain", source).await, None, "{source}");
+        }
+
+        // The same when the node itself was given an untidy path.
+        for live in [
+            "//mnt/user/storj/identity",
+            "/mnt/user/storj/identity/",
+            "/mnt/user/./storj/identity",
+        ] {
+            let state = worker(json!([node("storj", folder(live, "/app/identity"))]), None).await;
+            assert!(
+                refused(&state, "honeygain", identity).await.is_some(),
+                "{live}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn two_folders_that_differ_in_letter_case_keep_both_owners() {
+        let storj = node("storj", folder("/mnt/user/Wallet", "/app/identity"));
+        let myst = node(
+            "mysterium",
+            folder("/mnt/user/wallet", "/var/lib/mysterium-node"),
+        );
+        for listed in [json!([storj, myst]), json!([myst, storj])] {
+            let state = worker(listed, None).await;
+            let text = refused(&state, "storj", "/mnt/user/wallet").await.unwrap();
+            assert!(text.contains("(mysterium)"), "{text}");
+            let text = refused(&state, "mysterium", "/mnt/user/Wallet")
+                .await
+                .unwrap();
+            assert!(text.contains("(storj)"), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_volume_of_a_proxied_copy_stays_with_its_service() {
+        // Its container is gone: the name says whose it is.
+        let state = worker(json!([]), None).await;
+        for source in ["proxybase-data", "proxybase-data-p1", "proxybase-data-p12"] {
+            let text = refused(&state, "honeygain", source).await.unwrap();
+            assert!(text.contains("(proxybase-xyz)"), "{text}");
+            assert_eq!(refused(&state, "proxybase-xyz", source).await, None);
+        }
+
+        // A node that mounts a volume of that name is its owner.
+        let mount = json!({
+            "Type": "volume",
+            "Name": "proxybase-data-p12",
+            "Destination": "/var/lib/mysterium-node",
+        });
+        let state = worker(json!([node("mysterium", mount)]), None).await;
+        assert_eq!(
+            refused(&state, "mysterium", "proxybase-data-p12").await,
+            None
+        );
+        let text = refused(&state, "proxybase-xyz", "proxybase-data-p12")
+            .await
+            .unwrap();
+        assert!(text.contains("(mysterium)"), "{text}");
+    }
+
+    fn spec(value: Value) -> DeploySpec {
+        extract_deploy_spec(value.as_object().unwrap(), false).unwrap()
+    }
+
+    /// The status, error code and text of a refused spec.
+    async fn refusal(state: &WorkerState, slug: &str, spec: &DeploySpec) -> (String, String) {
+        let Err(DeployError::Response(response)) = validate_critical_spec(state, slug, spec) else {
+            panic!("{slug}: {spec:?} was not refused");
+        };
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let bytes = axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        let text = |key: &str| body["detail"][key].as_str().unwrap().to_owned();
+        (text("error"), text("message"))
+    }
+
+    #[tokio::test]
+    async fn the_catalog_image_doing_something_else_needs_the_password() {
+        let state = worker(json!([]), Some("own")).await;
+        let docker = guards::docker_conf(&state, "proxybase-xyz").unwrap();
+        let normal = json!({
+            "image": docker["image"],
+            "command": docker["command"],
+            "volumes": {"proxybase-data": {"bind": "/home/proxybase/.proxybase"}},
+        });
+        assert!(validate_critical_spec(&state, "proxybase-xyz", &spec(normal.clone())).is_ok());
+
+        let image = docker["image"].as_str().unwrap();
+        let old_digest = format!("{}@sha256:{}", split_image(image).0, "0".repeat(64));
+        for (key, value, says) in [
+            ("env", json!({"LD_PRELOAD": "/x.so"}), "LD_PRELOAD"),
+            (
+                "volumes",
+                json!({"evil-bin": {"bind": "/usr/local/bin"}}),
+                "/usr/local/bin",
+            ),
+            ("command", Value::Null, "the command is not the catalog's"),
+            (
+                "command",
+                json!("sh -c 'id'"),
+                "the command is not the catalog's",
+            ),
+            ("image", json!("attacker/x:1"), "attacker/x:1"),
+            ("image", json!(old_digest), "update the worker"),
+        ] {
+            let mut changed = normal.clone();
+            changed[key] = value;
+            let (error, text) = refusal(&state, "proxybase-xyz", &spec(changed.clone())).await;
+            assert_eq!(error, "step_up_required", "{changed}");
+            assert!(text.contains(says), "{changed}: {text}");
+        }
+
+        // A space in a value must not add an argument to the command.
+        let docker = guards::docker_conf(&state, "mysterium").unwrap();
+        let ports = "10000:10100 --tequilapi.address=0.0.0.0";
+        let found = critical_spec_deviations(
+            &state,
+            "mysterium",
+            &spec(json!({
+                "image": docker["image"],
+                "env": {"UDP_PORTS": ports},
+                "command": docker["command"].as_str().unwrap().replace("${UDP_PORTS}", ports),
+            })),
+        );
+        assert_eq!(found, ["the command is not the catalog's"]);
+    }
+
+    #[tokio::test]
+    async fn an_approval_signed_with_the_shared_key_is_refused() {
+        let custom = json!({"image": "mirror/proxybase:1"});
+        let plain = spec(custom.clone());
+        let target = step_up::deploy_target(
+            "proxybase-xyz",
+            &plain.image,
+            None,
+            &plain.env,
+            &plain.volumes,
+        );
+        let approved = |key: &str| {
+            let action = step_up::ACTION_CUSTOM_IMAGE;
+            let mut body = custom.clone();
+            body["approval"] = json!(
+                step_up::sign(
+                    key,
+                    action,
+                    &target,
+                    300,
+                    None,
+                    &uuid::Uuid::new_v4().to_string()
+                )
+                .unwrap()
+            );
+            spec(body)
+        };
+
+        // The worker has no key of its own yet, so nothing can confirm a password to it.
+        let state = worker(json!([]), None).await;
+        let (error, text) = refusal(&state, "proxybase-xyz", &approved("fleet")).await;
+        assert_eq!(error, "step_up_rejected");
+        assert!(text.contains("shared fleet key"), "{text}");
+
+        let state = worker(json!([]), Some("own")).await;
+        let (error, _) = refusal(&state, "proxybase-xyz", &approved("fleet")).await;
+        assert_eq!(error, "step_up_rejected");
+        assert!(validate_critical_spec(&state, "proxybase-xyz", &approved("own")).is_ok());
+    }
+
+    #[tokio::test]
+    async fn every_catalog_service_deploys_without_the_password() {
+        let state = worker(json!([]), Some("own")).await;
+        let mut critical = Vec::new();
+        for svc in state.catalog.services() {
+            let slug = svc.slug();
+            let docker = &svc.data()["docker"];
+            let Some(image) = docker["image"].as_str().filter(|i| !i.is_empty()) else {
+                continue;
+            };
+            let mut env = Map::new();
+            let mut command = docker["command"].as_str().unwrap_or("").to_owned();
+            for var in docker["env"].as_array().into_iter().flatten() {
+                let key = var["key"].as_str().unwrap();
+                let value = match &var["default"] {
+                    _ if key == "UDP_PORTS" => "10000:10100".to_owned(),
+                    Value::Null => "x".to_owned(),
+                    Value::String(s) if s.is_empty() => "x".to_owned(),
+                    Value::String(s) => s.clone(),
+                    other => other.to_string(),
+                };
+                command = command.replace(&format!("${{{key}}}"), &value);
+                env.insert(key.to_owned(), Value::String(value));
+            }
+            let mut volumes = Map::new();
+            for (source, target) in guards::catalog_volumes(&state, slug) {
+                let source = if source.starts_with('$') {
+                    format!("/srv/{slug}{target}")
+                } else {
+                    source
+                };
+                volumes.insert(source, json!({"bind": target, "mode": "rw"}));
+            }
+            let builds = docker["image_by_arch"].as_object();
+            for image in std::iter::once(image).chain(
+                builds
+                    .into_iter()
+                    .flat_map(|b| b.values())
+                    .filter_map(Value::as_str),
+            ) {
+                let sent = spec(json!({
+                    "image": image, "env": env, "command": command, "volumes": volumes,
+                }));
+                let checked = validate_critical_spec(&state, slug, &sent);
+                assert!(
+                    checked.is_ok(),
+                    "{slug} on {image}: {:?}",
+                    critical_spec_deviations(&state, slug, &sent)
+                );
+            }
+            for source in volumes.keys().filter(|s| !s.starts_with('/')) {
+                assert_eq!(
+                    refused(&state, slug, source).await,
+                    None,
+                    "{slug}: {source}"
+                );
+            }
+            if guards::critical_volume_targets(&state, slug).is_some_and(|t| !t.is_empty()) {
+                critical.push(slug.to_owned());
+            }
+        }
+        for slug in ["mysterium", "proxybase-xyz", "sia-hostd", "storj"] {
+            assert!(critical.iter().any(|s| s == slug), "{slug}: {critical:?}");
+        }
+    }
+}

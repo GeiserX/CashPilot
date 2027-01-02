@@ -26,7 +26,16 @@ async fn call(app: &axum::Router, req: Request<Body>) -> (StatusCode, Value) {
 async fn f07_fleet_key_source_and_compose_ref_follow_the_environment() {
     // A different release requires a new server process.
     let Ok(expected) = std::env::var("S4_EXPECT_COMPOSE_REF") else {
-        for tag in ["main", "v4.2.0"] {
+        for (n, (tag, key, source)) in [
+            ("main", "flt-s4-env-444444", "env"),
+            ("v4.2.0", "flt-s4-env-444444", "env"),
+            // A blank variable is no key: the one in use comes from the file.
+            ("main", " \t ", "file"),
+            ("main", "", "file"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let mut child = std::process::Command::new(std::env::current_exe().unwrap());
             child
                 .args([
@@ -34,13 +43,14 @@ async fn f07_fleet_key_source_and_compose_ref_follow_the_environment() {
                     "f07_fleet_key_source_and_compose_ref_follow_the_environment",
                 ])
                 .env("S4_EXPECT_COMPOSE_REF", tag)
-                .env("CASHPILOT_API_KEY", "flt-s4-env-444444")
+                .env("S4_EXPECT_KEY_SOURCE", source)
+                .env("CASHPILOT_API_KEY", key)
                 .env_remove("CASHPILOT_FLEET_API_KEY")
                 .env_remove("CASHPILOT_VERSION");
             if tag != "main" {
                 child.env("CASHPILOT_VERSION", "4.2.0");
             }
-            assert!(child.status().unwrap().success());
+            assert!(child.status().unwrap().success(), "case {n}");
         }
         return;
     };
@@ -91,7 +101,8 @@ async fn f07_fleet_key_source_and_compose_ref_follow_the_environment() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "is_set": true, "source": "env" }));
+    let source = std::env::var("S4_EXPECT_KEY_SOURCE").unwrap();
+    assert_eq!(body, json!({ "is_set": true, "source": source }));
 
     let enroll = |name: &str| {
         Request::post("/api/fleet/enrollment-tokens")

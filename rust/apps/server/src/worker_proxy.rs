@@ -1764,6 +1764,93 @@ mod tests {
         assert!(status.success(), "child process failed: {status}");
     }
 
+    /// An https worker named by its host name: the call goes to the address that was
+    /// checked, and the certificate must still carry the name.
+    #[tokio::test]
+    async fn an_https_worker_is_called_at_its_checked_address_and_by_its_name() {
+        const NAME: &str = "worker.cashpilot.test";
+        if let Ok(port) = std::env::var("CASHPILOT_TEST_TLS_NAME_CHILD") {
+            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port.parse().unwrap()));
+            let client = http_client(NAME, Some(addr), "en").unwrap();
+            let url = format!("https://{NAME}:{port}/api/health");
+            let answer = client.get(url).send().await;
+            if std::env::var_os("CASHPILOT_TEST_TLS_OTHER").is_some() {
+                assert!(answer.unwrap_err().is_connect());
+            } else {
+                // The worker answers with the names it was called by.
+                assert_eq!(
+                    answer.unwrap().text().await.unwrap(),
+                    format!("{NAME} {NAME}:{port}")
+                );
+            }
+            return;
+        }
+        ensure_tls_provider();
+        let mut ca = rcgen::CertificateParams::default();
+        ca.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca_key = rcgen::KeyPair::generate().unwrap();
+        let ca = ca.self_signed(&ca_key).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let roots = dir.path().join("ca.pem");
+        std::fs::write(&roots, ca.pem()).unwrap();
+        for (san, other) in [(NAME, false), ("someone-else.cashpilot.test", true)] {
+            let key = rcgen::KeyPair::generate().unwrap();
+            let cert = rcgen::CertificateParams::new(vec![san.to_owned()])
+                .unwrap()
+                .signed_by(&key, &ca, &ca_key)
+                .unwrap();
+            #[allow(deprecated)]
+            let tls = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+                rustls::crypto::ring::default_provider(),
+            ))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert.der().clone()],
+                rustls_pki_types::PrivateKeyDer::try_from(key.serialize_der()).unwrap(),
+            )
+            .unwrap();
+            let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(tls));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let Ok(stream) = acceptor.accept(stream).await else {
+                        continue;
+                    };
+                    let sni = stream.get_ref().1.server_name().unwrap_or("-").to_owned();
+                    let app = axum::Router::new().fallback(move |headers: HeaderMap| async move {
+                        format!("{sni} {}", headers["host"].to_str().unwrap())
+                    });
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(
+                            hyper_util::rt::TokioIo::new(stream),
+                            hyper_util::service::TowerToHyperService::new(app),
+                        )
+                        .await;
+                }
+            });
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .env("CASHPILOT_TEST_TLS_NAME_CHILD", port.to_string())
+                .env("SSL_CERT_FILE", &roots)
+                .args([
+                    "--exact",
+                    "worker_proxy::tests::an_https_worker_is_called_at_its_checked_address_and_by_its_name",
+                    "--nocapture",
+                ]);
+            if other {
+                child.env("CASHPILOT_TEST_TLS_OTHER", "1");
+            }
+            let status = tokio::task::spawn_blocking(move || child.status().unwrap())
+                .await
+                .unwrap();
+            server.abort();
+            assert!(status.success(), "{san}: {status}");
+        }
+    }
+
     #[test]
     fn validate_slug_accepts_only_canonical_ids() {
         for ok in ["honeygain", "sia-hostd", "custom-my-app-v2", "a_b", "0svc"] {
@@ -1867,5 +1954,36 @@ mod tests {
             "no request may leave for refused paths: {:?}",
             *hits.lock().unwrap()
         );
+    }
+
+    /// The form needs the ticks the worker asks for, and nothing else the worker wrote.
+    #[test]
+    fn a_tick_refusal_reaches_the_form_with_its_keys_only() {
+        let refusal = |needs: Value| {
+            json!({"detail": {
+                "error": "acknowledge_reduced_isolation",
+                "needs": needs,
+                "message": "Tick what it lowers.",
+                "extra": "not forwarded",
+            }})
+        };
+        assert_eq!(
+            safe_worker_detail(&refusal(json!([
+                "net_admin", "account_risk", "Bad Key", "x".repeat(40), 7, {"k": "v"}
+            ]))),
+            Some(json!({
+                "error": "acknowledge_reduced_isolation",
+                "needs": ["net_admin", "account_risk"],
+                "message": "Tick what it lowers.",
+            }))
+        );
+        for needs in [
+            json!([]),
+            json!(["Bad Key", 7]),
+            json!("net_admin"),
+            Value::Null,
+        ] {
+            assert_eq!(safe_worker_detail(&refusal(needs.clone())), None, "{needs}");
+        }
     }
 }

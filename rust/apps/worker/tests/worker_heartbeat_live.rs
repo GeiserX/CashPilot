@@ -36,6 +36,7 @@ use cashpilot_worker::{
 };
 use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -672,6 +673,165 @@ async fn flaky_link_non_401_resets_auth_failure_counter_and_keeps_key() {
     assert_eq!(state.own_worker_key().unwrap().expose(), "own-key");
     assert!(key_file.exists());
 
+    ui_handle.abort();
+    docker_handle.abort();
+}
+
+/// The log is the only place that tells the owner, so a child process runs the heartbeats and
+/// this test reads what it logged.
+#[tokio::test]
+async fn a_refused_key_alarms_once_and_stays_when_its_file_cannot_go() {
+    const CHILD: &str = "CASHPILOT_TEST_REFUSED_KEY_CHILD";
+    const STEADY: &str = "only refusals from here";
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_refused_key_alarms_once_and_stays_when_its_file_cannot_go",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&child.stderr).into_owned();
+        assert!(child.status.success(), "{log}");
+        let (broken_run, steady) = log.split_once(STEADY).expect("the child ran the test");
+        assert!(!broken_run.contains("Rejected"), "{broken_run}");
+        let alarms: Vec<_> = steady.lines().filter(|l| l.contains("Rejected")).collect();
+        assert_eq!(alarms.len(), 1, "{steady}");
+        assert!(alarms[0].contains(".worker_key"), "{}", alarms[0]);
+        assert!(alarms[0].contains("re-enrol"), "{}", alarms[0]);
+        assert!(steady.contains("Delete it by hand"), "{steady}");
+        assert!(!steady.contains("Discarded"), "{steady}");
+        return;
+    }
+
+    let seq = Arc::new(AtomicUsize::new(0));
+    let ui_app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(move || {
+            let n = seq.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n == 2 || n == 5 {
+                    StatusCode::INTERNAL_SERVER_ERROR
+                } else {
+                    StatusCode::UNAUTHORIZED
+                }
+            }
+        }),
+    );
+    let ui_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ui_addr = ui_listener.local_addr().unwrap();
+    let ui_handle = tokio::spawn(async move {
+        let _ = axum::serve(ui_listener, ui_app).await;
+    });
+    let (docker_addr, docker_handle) = spawn_mock_docker(vec![], json!({})).await;
+    let worker_dir = tempfile::tempdir().unwrap();
+    // A folder in the place of the key file: even root cannot remove it as a file.
+    let key_path = worker_dir.path().join(".worker_key");
+    std::fs::create_dir(&key_path).unwrap();
+    let state = make_worker_state(
+        worker_dir.path(),
+        docker_addr,
+        &format!("http://{ui_addr}"),
+        Some("own-key"),
+        Some(TEST_FLEET_KEY),
+    );
+    for _ in 0..6 {
+        heartbeat::send_heartbeat(&state).await;
+    }
+    eprintln!("{STEADY}");
+    for _ in 0..AUTH_FAILURE_DISCARD_AFTER + 2 {
+        heartbeat::send_heartbeat(&state).await;
+    }
+    assert!(key_path.exists());
+    assert!(state.own_worker_key().unwrap().expose() == "own-key");
+    assert!(state.active_key().unwrap().expose() == "own-key");
+
+    ui_handle.abort();
+    docker_handle.abort();
+}
+
+/// Each way to join has its own cause and its own repair, so the log must name the right one.
+#[tokio::test]
+async fn a_refused_join_says_which_key_was_refused_and_what_to_do() {
+    const CHILD: &str = "CASHPILOT_TEST_REFUSED_JOIN_CHILD";
+    const NEXT: &str = "next case";
+    const TOKEN: &str = "made-up-enrollment-token";
+    let cases: [(&str, &[&str]); 3] = [
+        (
+            "token",
+            &[
+                "enrollment token in CASHPILOT_ENROLL_TOKEN",
+                "create a new token",
+            ],
+        ),
+        (
+            "shared key",
+            &[
+                "shared CASHPILOT_API_KEY",
+                "'cid-box-1'",
+                ".worker_key is missing",
+                "remove this worker in the fleet dashboard",
+            ],
+        ),
+        (
+            "no key",
+            &[
+                "has no key yet",
+                "awaited.key",
+                "CASHPILOT_ENROLL_TOKEN or CASHPILOT_API_KEY",
+            ],
+        ),
+    ];
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "a_refused_join_says_which_key_was_refused_and_what_to_do",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&child.stderr).into_owned();
+        assert!(child.status.success(), "{log}");
+        assert!(!log.contains(TOKEN) && !log.contains(TEST_FLEET_KEY));
+        let parts: Vec<_> = log.split(NEXT).skip(1).collect();
+        assert_eq!(parts.len(), cases.len(), "{log}");
+        for ((case, wanted), part) in cases.iter().zip(parts) {
+            let alarms: Vec<_> = part.lines().filter(|l| l.contains("Rejected")).collect();
+            assert_eq!(alarms.len(), 1, "{case}: {part}");
+            for text in *wanted {
+                assert!(alarms[0].contains(text), "{case}: {}", alarms[0]);
+            }
+        }
+        return;
+    }
+
+    let ui_app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(|| async { StatusCode::UNAUTHORIZED }),
+    );
+    let ui_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ui_url = format!("http://{}", ui_listener.local_addr().unwrap());
+    let ui_handle = tokio::spawn(async move {
+        let _ = axum::serve(ui_listener, ui_app).await;
+    });
+    let (docker_addr, docker_handle) = spawn_mock_docker(vec![], json!({})).await;
+    for (case, _) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = (case == "shared key").then_some(TEST_FLEET_KEY);
+        let state = make_worker_state(dir.path(), docker_addr, &ui_url, None, shared);
+        let mut state = Arc::into_inner(state).unwrap();
+        state.enroll_token = (case == "token").then(|| Secret::new(TOKEN));
+        state.shared_key_file = (case == "no key").then(|| dir.path().join("awaited.key"));
+        let state = Arc::new(state);
+        eprintln!("{NEXT}");
+        for _ in 0..heartbeat::AUTH_FAILURE_ALARM_AFTER + 2 {
+            heartbeat::send_heartbeat(&state).await;
+        }
+    }
     ui_handle.abort();
     docker_handle.abort();
 }
@@ -3040,7 +3200,12 @@ async fn failed_managed_inspect_marks_incomplete_and_fatal_and_state_id_are_repo
         .route(
             "/volumes/{name}",
             get(|Path(name): Path<String>| async move {
-                Json(json!({"Name": name, "CreatedAt": "2026-04-01T09:00:00Z"}))
+                let labels = if name == "storj_identity" {
+                    json!({"cashpilot.state-created": "2026-05-06T07:08:09Z"})
+                } else {
+                    json!({})
+                };
+                Json(json!({"Name": name, "CreatedAt": "2026-04-01T09:00:00Z", "Labels": labels}))
             }),
         )
         .route(
@@ -3076,9 +3241,13 @@ async fn failed_managed_inspect_marks_incomplete_and_fatal_and_state_id_are_repo
         .iter()
         .find(|c| c["slug"] == "storj")
         .expect("storj row present");
-    assert!(
-        storj["state_id"].as_str().is_some_and(|s| s.len() == 16),
-        "critical volume state_id must be reported: {storj}"
+    // The worker's own label beats Docker's date, as in the id a backup carries.
+    let places = "/app/config|volume|storj_config|2026-04-01T09:00:00Z\n\
+                  /app/identity|volume|storj_identity|2026-05-06T07:08:09Z";
+    assert_eq!(
+        storj["state_id"],
+        hex::encode(Sha256::digest(places.as_bytes()))[..16],
+        "{storj}"
     );
 
     docker_handle.abort();
@@ -4658,4 +4827,93 @@ async fn docker_going_away_and_coming_back_is_logged_once_each() {
     ping_down.store(false, Ordering::SeqCst);
     look(&state).await;
     docker.abort();
+}
+
+const TIMED_OUT_CHILD: &str = "CASHPILOT_TEST_TIMED_OUT_CHILD";
+
+/// What the named test logs in a process of its own, or `None` in that process.
+fn log_of(name: &str) -> Option<String> {
+    if std::env::var_os(TIMED_OUT_CHILD).is_some() {
+        return None;
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env(TIMED_OUT_CHILD, "1")
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&child.stderr).into_owned();
+    assert!(child.status.success(), "{log}");
+    Some(log)
+}
+
+/// An address that takes a connection and never answers. With the paused clock the time
+/// limits pass at once.
+fn silent_address() -> (std::net::TcpListener, SocketAddr) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    (listener, addr)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fence_check_over_its_limit_says_so() {
+    if let Some(log) = log_of("a_fence_check_over_its_limit_says_so") {
+        let line = "WARNING: LAN fence check did not finish: timed out after 30s";
+        // The caller that runs the check, and the one that waits for the same check.
+        assert_eq!(log.lines().filter(|l| *l == line).count(), 2, "{log}");
+        return;
+    }
+    let (_docker, addr) = silent_address();
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), addr, "", None, None);
+    let done = tokio::join!(
+        loops::run_fence_reconcile_isolated(state.clone()),
+        loops::run_fence_reconcile_isolated(state.clone())
+    );
+    assert_eq!(done, (false, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_guard_pass_over_its_limit_says_so() {
+    if let Some(log) = log_of("a_guard_pass_over_its_limit_says_so") {
+        let line = "WARNING: Fence guard pass did not finish: timed out after 30s";
+        assert!(log.lines().any(|l| l == line), "{log}");
+        return;
+    }
+    let (_docker, addr) = silent_address();
+    let dir = tempfile::tempdir().unwrap();
+    let state = make_worker_state(dir.path(), addr, "", None, None);
+    let hour = Duration::from_secs(3600);
+    let guard = tokio::spawn(loops::run_docker_guard_loop(state, hour, true));
+    tokio::time::sleep(hour / 2).await;
+    guard.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_heartbeat_that_fails_says_why() {
+    if let Some(log) = log_of("a_heartbeat_that_fails_says_why") {
+        let lines: Vec<_> = log
+            .lines()
+            .filter_map(|l| l.strip_prefix("WARNING: Heartbeat to 127.0.0.1 failed: "))
+            .collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        assert!(lines[0].starts_with("timed out"), "{log}");
+        // The system's own text stays in the line.
+        assert!(lines[1].starts_with("connect error: "), "{log}");
+        assert!(lines[1].contains("refused"), "{log}");
+        return;
+    }
+    let (_silent, silent) = silent_address();
+    // Nothing listens on port 1, and no test gets it.
+    let closed = SocketAddr::from(([127, 0, 0, 1], 1));
+    let dir = tempfile::tempdir().unwrap();
+    let report = async |addr: SocketAddr| {
+        let ui = format!("http://{addr}");
+        let state = make_worker_state(dir.path(), addr, &ui, Some("own-key"), None);
+        let sent = heartbeat::send_heartbeat(&state).await;
+        assert!(matches!(sent, HeartbeatOutcome::Failed));
+    };
+    report(silent).await;
+    // The refusal must come before any time limit, so the clock runs again.
+    tokio::time::resume();
+    report(closed).await;
 }

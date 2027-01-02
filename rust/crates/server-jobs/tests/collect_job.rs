@@ -20,11 +20,12 @@ use cashpilot_server_jobs::jobs::collect::{
 };
 use cashpilot_server_jobs::network_stats::{
     BACKOFF_SECS, CACHE_TTL_SECS, KNOWN, REWARD_BLOCKS, TIMEOUT as NETWORK_STATS_TIMEOUT,
-    UNREACHABLE, UNSUPPORTED, expected_btc_per_day,
+    UNREACHABLE, UNSUPPORTED, expected_btc_per_day, resolve_bitcoin_endpoint,
 };
 use cashpilot_server_jobs::startup::warm_collector_alerts;
 use cashpilot_server_jobs::{
-    NotifyConfig, ServerJobs, WorkerCaller, WorkerJsonFuture, WorkerRestartFuture,
+    NetworkStatsState, NotifyConfig, ServerJobs, WorkerCaller, WorkerJsonFuture,
+    WorkerRestartFuture,
 };
 use cashpilot_store_server::{OpenOptions, ServerStore};
 use http_body_util::Full;
@@ -931,6 +932,84 @@ async fn pool_hashrate_and_bitcoin_network_stats_cache_backoff_and_clear() {
         hits_before_backoff,
         "must back off"
     );
+}
+
+/// The worked example of 3.x: 1 TH/s earned 46.9 satoshi a day at this difficulty and reward.
+#[test]
+fn the_expected_bitcoin_follows_the_hashrate() {
+    let sats = |hashrate| {
+        expected_btc_per_day(
+            hashrate,
+            134_823_837_323_272.7,
+            45_263_587_901.0 / 144.0 / 1e8,
+        ) * 1e8
+    };
+    assert!((sats(1e12) - 46.9).abs() < 0.05, "{}", sats(1e12));
+    assert!((sats(1.2e12) - 1.2 * sats(1e12)).abs() < 1e-6);
+}
+
+#[test]
+fn an_own_bitcoin_explorer_keeps_its_path_and_is_named_as_the_source() {
+    assert_eq!(
+        resolve_bitcoin_endpoint(Some("https://node.example/mempool/api/")),
+        Ok((
+            "https://node.example/mempool/api".to_owned(),
+            "node.example".to_owned()
+        ))
+    );
+    let off = resolve_bitcoin_endpoint(Some("")).unwrap_err();
+    assert!(off.contains("CASHPILOT_ONCHAIN_URL_BITCOIN"), "{off}");
+}
+
+#[tokio::test]
+async fn network_figures_that_cannot_be_used_are_unreachable_and_never_zero() {
+    let good = json!({"currentDifficulty": 134_823_837_323_272.7});
+    let rewards = json!({
+        "startBlock": 977_385, "endBlock": 977_528, "totalReward": "45263587901"
+    });
+    let with = |key: &str, value: Value| {
+        let mut changed = rewards.clone();
+        changed[key] = value;
+        changed
+    };
+    let cases = [
+        (good.clone(), rewards.clone(), KNOWN),
+        (
+            json!({"currentDifficulty": 0}),
+            rewards.clone(),
+            UNREACHABLE,
+        ),
+        (
+            json!({"currentDifficulty": "nan"}),
+            rewards.clone(),
+            UNREACHABLE,
+        ),
+        (json!({}), rewards.clone(), UNREACHABLE),
+        (good.clone(), with("totalReward", json!("abc")), UNREACHABLE),
+        (good.clone(), with("endBlock", json!(977_000)), UNREACHABLE),
+        (good.clone(), with("startBlock", json!(true)), UNREACHABLE),
+        (good.clone(), json!([]), UNREACHABLE),
+    ];
+    for (hashrate, rewards, want) in cases {
+        let case = format!("{hashrate} {rewards}");
+        let base = spawn_http(
+            Router::new()
+                .route(
+                    "/v1/mining/hashrate/3d",
+                    get(move || async move { Json(hashrate) }),
+                )
+                .route(
+                    "/v1/mining/reward-stats/144",
+                    get(move || async move { Json(rewards) }),
+                ),
+        )
+        .await;
+        let stats = NetworkStatsState::new();
+        stats.set_endpoint_override(Some(base));
+        let out = stats.bitcoin(&HttpClient::default(), "en").await;
+        assert_eq!(out["state"], want, "{case}");
+        assert_eq!(out.get("difficulty").is_some(), want == KNOWN, "{case}");
+    }
 }
 
 #[tokio::test]

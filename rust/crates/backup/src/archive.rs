@@ -929,8 +929,8 @@ pub fn read_entries(archive: &[u8]) -> Result<Vec<Entry>, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, MAX_ARCHIVE_BYTES, ROOT, manifest_differences, read_entries, relative_archive,
-        split_archives, tree_manifest, write_entry,
+        Entry, MAX_ARCHIVE_BYTES, ROOT, manifest_differences, pax_record, read_entries,
+        relative_archive, split_archives, tree_manifest, write_entry,
     };
 
     fn tar_header(name: &[u8], typeflag: u8) -> Vec<u8> {
@@ -992,6 +992,28 @@ mod tests {
         let entries = read_entries(&archives["node"]).unwrap();
         assert_eq!(entries[0].kind, '5');
         assert_eq!(entries[0].name, "node/");
+    }
+
+    /// A file capability would give a restored program rights that the backup never had.
+    #[test]
+    fn rejects_extended_attributes_and_keeps_plain_records() {
+        for (key, refused) in [
+            ("SCHILY.xattr.security.capability", true),
+            ("SCHILY.xattr.user.x", true),
+            ("SCHILY.acl.access", true),
+            ("mtime", false),
+        ] {
+            let record = pax_record(key, "1");
+            let mut payload = tar_header_with_size(b"PaxHeaders.0/run", b'x', record.len());
+            payload.extend_from_slice(record.as_bytes());
+            payload.resize(1024, 0);
+            payload.extend_from_slice(&tar_header(b"node/run", b'0'));
+            payload.extend_from_slice(&[0u8; 1024]);
+            match split_archives(&payload) {
+                Err(err) => assert!(refused && err.contains(key), "{key}: {err}"),
+                Ok(_) => assert!(!refused, "{key} was accepted"),
+            }
+        }
     }
 
     #[test]

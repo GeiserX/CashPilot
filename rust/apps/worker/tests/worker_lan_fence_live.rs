@@ -386,9 +386,8 @@ fn fence_helper_unreadable_routes_exits_ipv6_tunnels_and_legacy_jump() {
 fn isolation_probe_test_subcommand_connects_to_open_port_and_refuses_closed() {
     let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
     let open_port = listener.local_addr().unwrap().port();
-    let closed_listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
-    let closed_port = closed_listener.local_addr().unwrap().port();
-    drop(closed_listener);
+    // Nothing listens on port 1, and no test gets it.
+    let closed_port = 1;
 
     let targets = json!([
         {"group": "host", "host": "127.0.0.1", "port": open_port, "label": "open"},
@@ -411,9 +410,8 @@ fn isolation_probe_test_subcommand_connects_to_open_port_and_refuses_closed() {
 #[cfg(target_os = "linux")]
 #[test]
 fn isolation_probe_says_null_for_a_target_it_cannot_send_to() {
-    let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
-    let closed_port = listener.local_addr().unwrap().port();
-    drop(listener);
+    // Nothing listens on port 1, and no test gets it.
+    let closed_port = 1;
     let targets = json!([
         {"group": "host", "host": "127.0.0.1", "port": closed_port, "label": "closed"},
         // A link-local address with no interface: the kernel has nowhere to send it.

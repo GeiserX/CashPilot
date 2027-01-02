@@ -335,4 +335,168 @@ mod tests {
             err.detail
         );
     }
+
+    async fn resolve(url: &str, answers: Result<&[&str], ()>) -> Result<IpAddr, u16> {
+        let answers: Result<Vec<IpAddr>, ()> =
+            answers.map(|ips| ips.iter().map(|ip| ip.parse().unwrap()).collect());
+        validate_and_pin_with_lookup(url, "en", |_, _| async move { answers })
+            .await
+            .map(|(_, ip)| ip)
+            .map_err(|e| e.status.as_u16())
+    }
+
+    #[tokio::test]
+    async fn an_address_that_means_this_machine_is_refused() {
+        for url in [
+            "http://0.0.0.0:8080",
+            "http://[::]:8080",
+            "http://[::ffff:0.0.0.0]:8080",
+            "http://0.1.2.3:8080",
+            "http://0:8080",
+            "https://0.0.0.0:8080",
+            "https://[::]:8080",
+            "https://[::ffff:0.0.0.0]:8080",
+            "https://0.1.2.3:8080",
+        ] {
+            assert_eq!(resolve(url, Err(())).await, Err(400), "{url}");
+        }
+        for ip in ["0.0.0.0", "127.0.0.1", "::", "169.254.169.254"] {
+            for url in ["http://box.lan:8081", "https://box.lan:8081"] {
+                assert_eq!(resolve(url, Ok(&[ip])).await, Err(400), "{url} at {ip}");
+            }
+        }
+        assert_eq!(
+            resolve("http://192.168.1.50:8081", Err(())).await,
+            Ok("192.168.1.50".parse().unwrap())
+        );
+        assert_eq!(
+            resolve("http://box.lan:8081", Ok(&["192.168.1.50"])).await,
+            Ok("192.168.1.50".parse().unwrap())
+        );
+    }
+
+    /// A name that failed the check must not go out unpinned: a second lookup could
+    /// answer with this machine.
+    #[tokio::test]
+    async fn a_name_that_does_not_resolve_is_refused() {
+        for answers in [Err(()), Ok(&[][..])] {
+            assert_eq!(resolve("http://flip.lan:8081", answers).await, Err(503));
+        }
+        if std::env::var_os("CASHPILOT_TEST_STRICT_URL_CHILD").is_some() {
+            // The list of allowed names waives the address check, not the lookup.
+            assert_eq!(
+                resolve("http://box.mango.ts.net:8081", Err(())).await,
+                Err(503)
+            );
+            assert_eq!(resolve("http://other.lan:8081", Err(())).await, Err(400));
+            return;
+        }
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env("CASHPILOT_TEST_STRICT_URL_CHILD", "1")
+            .env("CASHPILOT_WORKER_URL_POLICY", "strict")
+            .env("CASHPILOT_WORKER_ALLOWED_HOSTS", "*.ts.net,flip.lan")
+            .args([
+                "--exact",
+                "worker_url::tests::a_name_that_does_not_resolve_is_refused",
+                "--nocapture",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success(), "child process failed: {status}");
+    }
+
+    async fn refusal(url: &str) -> (u16, String) {
+        let e = validate_and_pin_with_lookup(url, "en", |_, _| async { Err(()) })
+            .await
+            .unwrap_err();
+        (e.status.as_u16(), e.detail.as_str().unwrap().to_owned())
+    }
+
+    #[tokio::test]
+    async fn a_refused_url_is_answered_with_its_reason() {
+        for (url, why) in [
+            ("http://localhost:8081", "Worker URL points to localhost"),
+            ("https://LOCALHOST:8081", "Worker URL points to localhost"),
+            (
+                "https://localhost.localdomain",
+                "Worker URL points to localhost",
+            ),
+            ("http://", "Worker URL has no host"),
+            ("https://:8081", "Worker URL has no host"),
+            ("ftp://host:21", "Invalid worker URL scheme: ftp"),
+            ("file:///etc/passwd", "Invalid worker URL scheme: file"),
+            (
+                "https://[fd00:ec2::254]:80/",
+                "Worker URL points to a cloud metadata address",
+            ),
+            (
+                "https://169.254.169.254/latest/meta-data/",
+                "Worker URL points to a cloud metadata address",
+            ),
+        ] {
+            assert_eq!(refusal(url).await, (400, why.to_owned()), "{url}");
+        }
+    }
+
+    /// Each case is a process with its own environment, then the URL, the answer of the
+    /// lookup, and the address that the request goes to.
+    #[tokio::test]
+    async fn the_url_settings_come_from_the_environment() {
+        const CASE: &str = "CASHPILOT_TEST_URL_SETTINGS_CASE";
+        type Row = (
+            &'static str,
+            &'static [&'static str],
+            Result<&'static str, u16>,
+        );
+        let strict: &[(&str, &str)] = &[
+            ("CASHPILOT_WORKER_URL_POLICY", " Strict "),
+            (
+                "CASHPILOT_WORKER_ALLOWED_HOSTS",
+                "192.168.50.7, 10.1.0.0/16,",
+            ),
+        ];
+        let strict_rows: &[Row] = &[
+            ("http://192.168.50.7:8081", &[], Ok("192.168.50.7")),
+            ("http://192.168.50.8:8081", &[], Err(400)),
+            ("http://10.1.2.3:8081", &[], Ok("10.1.2.3")),
+            ("http://10.2.0.1:8081", &[], Err(400)),
+            ("http://box.lan:8081", &["10.1.2.3"], Ok("10.1.2.3")),
+            ("http://box.lan:8081", &["10.2.0.1"], Err(400)),
+            ("http://box.lan:8081", &["10.1.2.3", "10.2.0.1"], Err(400)),
+            ("http://box.lan:8081", &[], Err(400)),
+        ];
+        // The setting opens the metadata address only. 169.254.169.254 is link-local too.
+        let metadata: &[(&str, &str)] = &[("CASHPILOT_WORKER_ALLOW_METADATA", "True")];
+        let metadata_rows: &[Row] = &[
+            ("https://[fd00:ec2::254]:80/", &[], Ok("fd00:ec2::254")),
+            ("https://169.254.169.254", &[], Err(400)),
+            ("https://[::1]:8081", &[], Err(400)),
+            ("http://127.0.0.1:8081", &[], Err(400)),
+        ];
+        let cases = [(strict, strict_rows), (metadata, metadata_rows)];
+
+        if let Ok(case) = std::env::var(CASE) {
+            for &(url, answers, expected) in cases[case.parse::<usize>().unwrap()].1 {
+                assert_eq!(
+                    resolve(url, Ok(answers)).await,
+                    expected.map(|ip| ip.parse().unwrap()),
+                    "{url} at {answers:?}"
+                );
+            }
+            return;
+        }
+        for (n, (vars, _)) in cases.iter().enumerate() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .env(CASE, n.to_string())
+                .envs(vars.iter().copied())
+                .args([
+                    "--exact",
+                    "worker_url::tests::the_url_settings_come_from_the_environment",
+                    "--nocapture",
+                ])
+                .status()
+                .unwrap();
+            assert!(status.success(), "{vars:?}: {status}");
+        }
+    }
 }

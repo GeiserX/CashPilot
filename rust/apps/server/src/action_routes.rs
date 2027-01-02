@@ -4115,6 +4115,27 @@ async fn import_deploy_inner(
 }
 
 #[cfg(test)]
+mod catalog_pattern_tests {
+    use super::*;
+
+    #[test]
+    fn a_deploy_takes_the_station_password_of_onocoy_on_one_line_only() {
+        let service = load_catalog().get("onocoy").unwrap();
+        let accepted = |value: &str| {
+            let env = BTreeMap::from([("ONOCOY_PASSWORD".to_owned(), value.to_owned())]);
+            deployment::validate_vars(&service.data()["docker"], &env, "en").is_ok()
+        };
+        assert!(accepted(r"x|y.z*w&v\u[t]s$"));
+        for (n, value) in ["first\nsecond", "first\rsecond", "one\n"]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(!accepted(value), "case {n}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod scaling_limit_tests {
     use super::*;
 

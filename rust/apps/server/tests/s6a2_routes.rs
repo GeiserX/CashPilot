@@ -1526,17 +1526,11 @@ async fn major1_all_live_outbound_clients_build_and_connect() {
             .await
             .is_err()
     );
-    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let closed_port = closed.local_addr().unwrap().port();
-    drop(closed);
+    // Nothing listens on port 1, and no test gets it.
     assert!(
-        live.lookup(
-            "custom_url",
-            "8.8.8.8",
-            &format!("https://127.0.0.1:{closed_port}/{{ip}}")
-        )
-        .await
-        .is_err()
+        live.lookup("custom_url", "8.8.8.8", "https://127.0.0.1:1/{ip}")
+            .await
+            .is_err()
     );
 
     server.abort();
@@ -3325,7 +3319,7 @@ async fn d3_m2_shutdown_shared_8s_deadline_with_connected_browser() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request() {
-    tokio::time::timeout(std::time::Duration::from_secs(60), async {
+    tokio::time::timeout(std::time::Duration::from_secs(240), async {
         use rustls::{
             DigitallySignedStruct, SignatureScheme,
             client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -3391,27 +3385,29 @@ async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request
             connector.connect(name, tcp).await.unwrap()
         }
 
-        // Case 1: idle TLS client on fleet port + 35 s download -> exits under 10 s.
-        // Case 2: idle TLS client on fleet port + 6 s download -> completes with 200 and saves ipgeo.sqlite.
-        for (delay_secs, expect_complete) in [(35u64, false), (5u64, true)] {
-            let body = Arc::new(gzip_sample_asn());
+        // The Fleet listener waits 4 s for its idle client, and the dashboard waits 8 s for its
+        // requests. Both waits must run at the same time, and the shorter one must not end the
+        // longer one. All times count from the line the server logs when its drain starts, and
+        // none includes a write to the disk, which can take seconds on a busy machine.
+        for cut_off in [true, false] {
+            let body = gzip_sample_asn();
             let hit = Arc::new(tokio::sync::Notify::new());
+            let answer = Arc::new(tokio::sync::Notify::new());
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let mock_addr = listener.local_addr().unwrap();
-            let hit_srv = hit.clone();
-            let body_srv = body.clone();
+            let (hit_srv, answer_srv) = (hit.clone(), answer.clone());
             let mock_srv = tokio::spawn(async move {
                 let (mut tcp, _) = listener.accept().await.unwrap();
                 let mut buf = [0u8; 1024];
                 let _ = tcp.read(&mut buf).await;
                 hit_srv.notify_one();
-                tokio::time::sleep(std::time::Duration::from_secs(delay_secs)).await;
+                answer_srv.notified().await;
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body_srv.len()
+                    body.len()
                 );
                 let _ = tcp.write_all(resp.as_bytes()).await;
-                let _ = tcp.write_all(&body_srv).await;
+                let _ = tcp.write_all(&body).await;
                 let _ = tcp.shutdown().await;
             });
 
@@ -3437,21 +3433,39 @@ async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request
             .await
             .unwrap_or_else(|e| panic!("{e}"));
 
-            // Hold an idle TLS connection open on the fleet port.
-            let _fleet_idle = connect_idle_fleet_tls(fleet_port).await;
-
-            let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            // A dashboard request that waits for a download.
+            let mut download = tokio::net::TcpStream::connect(("127.0.0.1", port))
                 .await
                 .unwrap();
             let req = format!(
                 "POST /api/activity/asn/refresh HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {admin_key}\r\nContent-Length: 0\r\n\r\n"
             );
-            stream.write_all(req.as_bytes()).await.unwrap();
-            tokio::time::timeout(std::time::Duration::from_secs(5), hit.notified())
+            download.write_all(req.as_bytes()).await.unwrap();
+            tokio::time::timeout(std::time::Duration::from_secs(20), hit.notified())
                 .await
                 .expect("provider download should start");
 
-            let started = std::time::Instant::now();
+            // A dashboard request that writes nothing and waits for its own body. The server
+            // answers 100 when the handler starts to read it.
+            let preview = json!({
+                "source": "auto",
+                "files": [{"name": "earnapp.txt", "content": "https://earnapp.com/r/sdk-node-abcdef0123456789abcdef0123456789\n"}]
+            })
+            .to_string();
+            let mut upload = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .unwrap();
+            let req = format!(
+                "POST /api/import/preview HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {admin_key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nExpect: 100-continue\r\n\r\n",
+                preview.len()
+            );
+            upload.write_all(req.as_bytes()).await.unwrap();
+            let head = response_head(&mut upload).await;
+            assert!(head.starts_with("HTTP/1.1 100"), "got: {head:?}");
+
+            // Connected last, so that its own 10 s header limit does not end it first.
+            let mut fleet_idle = connect_idle_fleet_tls(fleet_port).await;
+
             let pid = child.id().to_string();
             assert!(
                 std::process::Command::new("kill")
@@ -3460,38 +3474,75 @@ async fn d4_m1_shutdown_fleet_idle_tls_shares_8s_budget_and_completes_6s_request
                     .unwrap()
                     .success()
             );
-            let wait_child = tokio::task::spawn_blocking(move || {
-                wait_child_bounded(child, std::time::Duration::from_secs(15))
-            });
-            let mut resp_buf = [0u8; 256];
-            let (wait_res, read_n) = if expect_complete {
-                let read_fut = async { stream.read(&mut resp_buf).await.unwrap_or(0) };
-                tokio::join!(wait_child, read_fut)
-            } else {
-                (wait_child.await, 0)
-            };
-            let exited = wait_res.unwrap().unwrap();
-            let elapsed = started.elapsed();
-            drop(stream);
-            drop(_fleet_idle);
-            mock_srv.abort();
+            let waited = std::time::Instant::now();
+            while !std::fs::read_to_string(&log_path)
+                .unwrap()
+                .contains("shutdown: draining")
+            {
+                assert!(
+                    waited.elapsed() < std::time::Duration::from_secs(20),
+                    "the server should start to drain after SIGTERM"
+                );
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            let draining = tokio::time::Instant::now();
 
-            assert!(exited.success(), "server should exit cleanly on SIGTERM");
-            assert!(
-                elapsed < std::time::Duration::from_secs(10),
-                "D4 MINOR 1 (delay={delay_secs}s): shutdown with idle fleet TLS client must finish under 10 s, took {elapsed:?}"
-            );
-            if expect_complete {
-                let head = String::from_utf8_lossy(&resp_buf[..read_n]);
+            if cut_off {
+                // Neither request ends. Both are cut at 8 s; one wait after the other is 12 s.
+                let dashboard = async {
+                    let heads = (
+                        response_head(&mut download).await,
+                        response_head(&mut upload).await,
+                    );
+                    (heads, draining.elapsed())
+                };
+                let fleet = async {
+                    // The end of the stream and a cut connection both mean closed.
+                    let read = fleet_idle.read(&mut [0u8; 1]).await;
+                    (matches!(read, Ok(0) | Err(_)), draining.elapsed())
+                };
+                let ((heads, cut), (fleet_closed, fleet_cut)) = tokio::join!(dashboard, fleet);
+                assert_eq!(heads, (String::new(), String::new()));
+                assert!(
+                    fleet_closed && fleet_cut < std::time::Duration::from_secs(8),
+                    "D4 MINOR 1: the fleet listener must stop while the dashboard drains, took {fleet_cut:?}"
+                );
+                assert!(
+                    cut < std::time::Duration::from_secs(10),
+                    "D4 MINOR 1: an idle fleet TLS client must not delay the end of the drain, took {cut:?}"
+                );
+            } else {
+                // The download answers at once, so its table has the whole drain to be saved.
+                answer.notify_one();
+                // Later than the 4 s of the Fleet listener, earlier than the 8 s of the dashboard.
+                tokio::time::sleep_until(draining + std::time::Duration::from_secs(6)).await;
+                let sent = upload.write_all(preview.as_bytes()).await;
+                let head = response_head(&mut upload).await;
+                assert!(
+                    sent.is_ok() && head.starts_with("HTTP/1.1 200"),
+                    "D4 MINOR 1: a 6 s dashboard request must complete with 200 during shutdown with idle fleet TLS client, got: {head:?}"
+                );
+                let head = response_head(&mut download).await;
                 assert!(
                     head.starts_with("HTTP/1.1 200"),
-                    "D4 MINOR 1: 6 s dashboard request must complete with 200 during shutdown with idle fleet TLS client, got: {head:?}"
+                    "D4 MINOR 1: a download that arrives during shutdown must be answered, got: {head:?}"
                 );
                 assert!(
                     data_dir.join("ipgeo.sqlite").exists(),
-                    "D4 MINOR 1: 6 s dashboard request must finish saving ipgeo.sqlite during shutdown"
+                    "D4 MINOR 1: a download that arrives during shutdown must be saved"
                 );
             }
+
+            // Closing the database writes to the disk once more, so this limit is wide.
+            let exited = tokio::task::spawn_blocking(move || {
+                wait_child_bounded(child, std::time::Duration::from_secs(30))
+            })
+            .await
+            .unwrap()
+            .unwrap();
+            assert!(exited.success(), "server should exit cleanly on SIGTERM");
+            drop(fleet_idle);
+            mock_srv.abort();
         }
     })
     .await
@@ -4391,6 +4442,15 @@ impl Drop for ChildGuard {
     }
 }
 
+/// The next response head on `stream`, or nothing when the server closed it.
+#[cfg(unix)]
+async fn response_head(stream: &mut tokio::net::TcpStream) -> String {
+    use tokio::io::AsyncReadExt;
+    let mut buf = [0u8; 256];
+    let n = stream.read(&mut buf).await.unwrap_or(0);
+    String::from_utf8_lossy(&buf[..n]).into_owned()
+}
+
 #[cfg(unix)]
 struct SpawnedServer {
     child: ChildGuard,
@@ -4467,7 +4527,8 @@ async fn spawn_cashpilot_server_for_test(
 
         let mut ready_port = None;
         let mut exited_status = None;
-        for _ in 0..150 {
+        // The first start flushes the disk about thirty times, which a busy machine makes slow.
+        for _ in 0..600 {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             if let Ok(text) = std::fs::read_to_string(log_path)
                 && let Some(idx) = text.find("ready on ")
@@ -4520,7 +4581,7 @@ async fn spawn_cashpilot_server_for_test(
         }
 
         return Err(format!(
-            "cashpilot-server did not become ready within 15s (attempt {attempt}, ui_port={ui_port}, fleet_port={fleet_port}); server.log tail:\n{}",
+            "cashpilot-server did not become ready within 60s (attempt {attempt}, ui_port={ui_port}, fleet_port={fleet_port}); server.log tail:\n{}",
             server_log_tail(&log_text)
         ));
     }

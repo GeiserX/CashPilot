@@ -960,6 +960,218 @@ mod tests {
         );
     }
 
+    /// Every `None` leaves the credentials where they were, so the earner still starts.
+    #[test]
+    fn a_service_the_file_cannot_serve_keeps_its_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("cashpilot-env");
+        std::fs::write(&shim, b"shim").unwrap();
+        let missing = dir.path().join("missing");
+        let service =
+            json!({"docker": {"env": [{"key": "NAME"}, {"key": "PASS", "secret": true}]}});
+        let mut opted_out = service.clone();
+        opted_out["docker"]["secrets_in_file"] = json!(false);
+        let mut asked_for = service.clone();
+        asked_for["docker"]["secrets_in_file"] = json!(true);
+        let image = json!({"Entrypoint": ["/app/earner"], "Cmd": ["-h"]});
+        let try_plan = |shim: &Path,
+                        slug: &str,
+                        service: &Value,
+                        env: [(&str, &str); 2],
+                        command,
+                        entrypoint,
+                        image| {
+            let env = env.map(|(k, v)| (k.to_owned(), v.to_owned())).into();
+            plan(
+                MODE_FILE,
+                shim,
+                slug,
+                Some(service),
+                &env,
+                command,
+                entrypoint,
+                image,
+                None,
+            )
+        };
+        let env = [("NAME", "box"), ("PASS", "hunter2")];
+        let empty = [String::new()];
+
+        for (why, shim, slug, service, env, command, entrypoint, image, covered) in [
+            (
+                "covered",
+                &shim,
+                "honeygain",
+                &service,
+                env,
+                None,
+                None,
+                &image,
+                true,
+            ),
+            (
+                "says yes itself",
+                &shim,
+                "honeygain",
+                &asked_for,
+                env,
+                None,
+                None,
+                &image,
+                true,
+            ),
+            (
+                "opted out",
+                &shim,
+                "honeygain",
+                &opted_out,
+                env,
+                None,
+                None,
+                &image,
+                false,
+            ),
+            (
+                "custom service",
+                &shim,
+                "custom-foo",
+                &service,
+                env,
+                None,
+                None,
+                &image,
+                false,
+            ),
+            (
+                "no shim",
+                &missing,
+                "honeygain",
+                &service,
+                env,
+                None,
+                None,
+                &image,
+                false,
+            ),
+            (
+                "no value",
+                &shim,
+                "honeygain",
+                &service,
+                [("NAME", "box"), ("PASS", "")],
+                None,
+                None,
+                &image,
+                false,
+            ),
+            (
+                "the password is in another variable too",
+                &shim,
+                "honeygain",
+                &service,
+                [("NAME", "box-hunter2"), ("PASS", "hunter2")],
+                None,
+                None,
+                &image,
+                false,
+            ),
+            (
+                "a command that cannot be split",
+                &shim,
+                "honeygain",
+                &service,
+                env,
+                Some("-p 'hunter2"),
+                None,
+                &image,
+                false,
+            ),
+            (
+                "the placeholder is there already",
+                &shim,
+                "honeygain",
+                &service,
+                env,
+                Some("-p ${PASS}"),
+                None,
+                &image,
+                false,
+            ),
+            // Docker reads [""] as no entrypoint, and then drops the image's command.
+            (
+                "no program left",
+                &shim,
+                "honeygain",
+                &service,
+                env,
+                None,
+                Some(&empty[..]),
+                &image,
+                false,
+            ),
+        ] {
+            let got = try_plan(shim, slug, service, env, command, entrypoint, image);
+            assert_eq!(got.is_some(), covered, "{why}");
+        }
+        let cleared = try_plan(
+            &shim,
+            "honeygain",
+            &service,
+            env,
+            Some("/run -p hunter2"),
+            Some(&empty),
+            &image,
+        )
+        .unwrap();
+        assert_eq!(cleared.command, ["/run", "-p", "${PASS}"]);
+        assert_eq!(cleared.entrypoint_len, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shim_that_cannot_be_read_keeps_the_environment() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("cashpilot-env");
+        std::fs::write(&shim, b"shim").unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o0)).unwrap();
+        if std::fs::read(&shim).is_ok() {
+            return; // Root reads it anyway.
+        }
+        let service = json!({"docker": {"env": [{"key": "PASS", "secret": true}]}});
+        let env = BTreeMap::from([("PASS".to_owned(), "hunter2".to_owned())]);
+        let image = json!({"Entrypoint": ["/app/earner"]});
+        let got = plan(
+            MODE_FILE,
+            &shim,
+            "honeygain",
+            Some(&service),
+            &env,
+            None,
+            None,
+            &image,
+            None,
+        );
+        assert!(got.is_none());
+    }
+
+    /// The image's user has to read the file. A name has no number here, so that file is
+    /// open to everyone inside the container.
+    #[test]
+    fn the_credentials_file_belongs_to_the_user_that_reads_it() {
+        for (user, want) in [
+            ("", (0, 0o400)),
+            ("root", (0, 0o400)),
+            ("0:0", (0, 0o400)),
+            ("1000", (1000, 0o400)),
+            ("1000:1000", (1000, 0o400)),
+            ("node", (0, 0o444)),
+            ("node:node", (0, 0o444)),
+        ] {
+            assert_eq!(owner(user), want, "{user}");
+        }
+    }
+
     #[test]
     fn is_shimmed_and_logical_view_match_3x() {
         let shimmed = json!({

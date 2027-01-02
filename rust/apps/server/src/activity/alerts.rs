@@ -415,10 +415,8 @@ mod tests {
         .unwrap();
         let store = Arc::new(store);
 
-        // Bind then drop a listener so the port refuses connections immediately.
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let dead_addr = listener.local_addr().unwrap();
-        drop(listener);
+        // Nothing listens on port 1, and no test gets it.
+        let dead_addr = "127.0.0.1:1";
 
         let samples = vec![SampleSummary {
             container: "cashpilot-honeygain".into(),

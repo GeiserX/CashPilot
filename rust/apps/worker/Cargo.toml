@@ -58,4 +58,5 @@ cashpilot-store-server = { path = "../../crates/store-server" }
 rcgen = "0.13"
 rustls-pki-types = "1"
 tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

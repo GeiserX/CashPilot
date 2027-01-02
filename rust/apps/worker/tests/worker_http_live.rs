@@ -5222,3 +5222,68 @@ async fn gvisor_check_publishes_to_heartbeat_and_isolation_on_survives_restart()
     .await
     .expect("test timed out");
 }
+
+/// A volume this worker cannot judge is kept, and a slash at the end of a catalog target never
+/// hides the volume it names.
+#[tokio::test]
+async fn a_volume_that_may_be_critical_is_kept() {
+    let catalog = |files: Vec<(&str, String)>| {
+        let entries = files.iter().map(|(p, y)| ((*p).into(), y.as_bytes()));
+        Arc::new(
+            cashpilot_catalog::Catalog::load_entries(
+                entries,
+                cashpilot_bundled_assets::ratings_yml(),
+            )
+            .unwrap(),
+        )
+    };
+    let storj = include_str!("../../../../services/storage/storj.yml").replacen(
+        "- target: \"/app/config\"",
+        "- target: \"/app/config/\"",
+        1,
+    );
+    let slashed = catalog(vec![("storage/storj.yml", storj)]);
+    assert_eq!(
+        slashed.get("storj").unwrap().data()["docker"]["critical_volumes"][1]["target"],
+        "/app/config/"
+    );
+    for (catalog, holds) in [
+        (
+            catalog(vec![]),
+            "'storj' is not in the catalog on this worker",
+        ),
+        (slashed, "Stored customer data and the node's held amount"),
+    ] {
+        let mut fake = FakeDockerState::default();
+        let mut node = managed(
+            "storj",
+            "cashpilot-storj",
+            "id-storj",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        );
+        node["Mounts"] = json!([{
+            "Type": "volume", "Name": "storj_config", "Destination": "/app/config"
+        }]);
+        fake.containers.insert("cashpilot-storj".into(), node);
+        fake.volumes.insert(
+            "storj_config".into(),
+            json!({"Name": "storj_config", "CreatedAt": "2024-01-02T03:04:05Z"}),
+        );
+        let h = harness(fake, |ws| ws.catalog = catalog).await;
+        let (st, body) = send(
+            &h.app,
+            Method::DELETE,
+            "/api/containers/storj?delete_volumes=true",
+            TOK,
+            None,
+        )
+        .await;
+        assert_eq!(st, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["detail"]["error"], "critical_volume", "{body}");
+        let blocked = &body["detail"]["blocked"][0];
+        assert_eq!(blocked["volume"], "storj_config");
+        assert!(blocked["holds"].as_str().unwrap().contains(holds), "{body}");
+        assert_docker_untouched(&h.fake);
+    }
+}

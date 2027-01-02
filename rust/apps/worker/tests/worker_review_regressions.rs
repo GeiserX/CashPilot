@@ -1511,10 +1511,8 @@ async fn miners_minor1_and_all_16_green_breaks() {
         let _ = axum::serve(l_401, app).await;
     });
 
-    // Closed port (refused immediately) for M1 fallback
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let a_closed = closed.local_addr().unwrap();
-    drop(closed);
+    // Closed port for M1 fallback: nothing listens on port 1, and no test gets it.
+    let a_closed = std::net::SocketAddr::from(([127, 0, 0, 1], 1));
 
     // Hanging TCP server for M2 budget & M7 shutdown
     let l_hang = TcpListener::bind("127.0.0.1:0").await.unwrap();

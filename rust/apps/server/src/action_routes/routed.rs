@@ -882,6 +882,25 @@ mod tests {
         }
     }
 
+    /// A proxy login "admin" must not turn the key "net_admin" into one the form does not know.
+    #[test]
+    fn a_short_proxy_login_does_not_mask_the_tick_keys() {
+        let mut detail = json!({
+            "error": "acknowledge_reduced_isolation",
+            "needs": ["net_admin"],
+            "message": "user admin: tick net_admin",
+        });
+        mask(&mut detail, &["admin"]);
+        assert_eq!(
+            detail,
+            json!({
+                "error": "acknowledge_reduced_isolation",
+                "needs": ["net_admin"],
+                "message": "user ***: tick net_***",
+            })
+        );
+    }
+
     #[test]
     fn heartbeat_retry_log_lines() {
         let ok = format_retry_log(1, "honeygain", 7, None, false);

@@ -929,6 +929,30 @@ fn passphrase() -> String {
     ["correct", "horse", "battery", "staple"].join("-")
 }
 
+/// The worker labels a volume it makes again for a restore, and that label beats Docker's date.
+#[tokio::test]
+async fn the_state_id_follows_the_label_of_the_volume() {
+    let created = "2026-05-06T07:08:09Z";
+    let mut engine = mysterium_box(mysterium_state(b"{}"), managed("mysterium", 1));
+    engine.volumes.get_mut("mysterium-data").unwrap()["Labels"] =
+        json!({"cashpilot.state-created": created});
+    let w = worker(engine, vec![], None).await;
+    let (st, body, _) = w
+        .call(
+            Method::POST,
+            "/api/containers/mysterium/backup",
+            Some(json!({"passphrase": passphrase()})),
+            &[],
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let where_ = format!("{MYS_TARGET}|volume|mysterium-data|{created}");
+    assert_eq!(
+        body["state_id"],
+        hex::encode(Sha256::digest(where_.as_bytes()))[..16]
+    );
+}
+
 #[tokio::test]
 async fn backup_pauses_reads_and_seals_the_critical_mount_and_verify_checks_it() {
     let live = mysterium_state(b"{\"address\":\"x\"}");

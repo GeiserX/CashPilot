@@ -179,6 +179,8 @@ fn the_helper() {
         let turn = wait_for_the_work(&dir, &lock, &signal, &mut program).unwrap();
         let mut parts = parts(port, Arc::new(keychain()));
         parts.round = Duration::from_millis(50);
+        // A failed first sample must get another tick before the test's deadline.
+        parts.usage_every = LONG / 3;
         parts.each_round = each_round;
         parts.activity.next = |_| Duration::from_millis(50);
         println!("@@works");
@@ -330,6 +332,7 @@ async fn the_traffic_is_counted_once_when_the_work_changes_hands() {
     window.close().await;
     both.of_helper.arrived("/stats").await;
     both.of_helper.arrived("/stats?stream").await;
+    helper.says("usage").await;
     both.of_window.set_traffic(name, 0, 9_500);
     let window = both.window();
     window.says("works").await;
@@ -341,10 +344,23 @@ async fn the_traffic_is_counted_once_when_the_work_changes_hands() {
     .await;
     both.quiet(&both.of_helper).await;
     assert_eq!(traffic(), (8_500, 3));
+    // The same container sent another 500 bytes since the window read its counter.
+    both.of_helper.set_traffic(name, 0, 10_000);
     window.close().await;
-    helper.says("works").await;
-    // The counter of its Docker is behind, which reads as a restart: so only the end is looked at.
-    until("the helper reads again", || traffic().1 == 4).await;
+    helper.says("usage").await;
+    let deadline = Instant::now() + LONG;
+    loop {
+        let (bytes, beats) = traffic();
+        if beats >= 4 && bytes > 8_500 {
+            assert_eq!(bytes, 9_000);
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the helper did not resume counting: {bytes} bytes, {beats} beats"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 /// The helper settles a deploy that did not finish, and that happens only once. Nobody reads the
