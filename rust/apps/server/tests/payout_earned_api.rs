@@ -452,3 +452,163 @@ async fn bench_three_years_30_services_3_accounts() {
         eprintln!("server /api/fleet/economics run {run}: {:?}", t.elapsed());
     }
 }
+
+async fn send_admin_json(
+    app: &axum::Router,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"));
+    let payload = match body {
+        Some(v) => {
+            req = req.header(header::CONTENT_TYPE, "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let resp = app
+        .clone()
+        .oneshot(req.body(payload).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = to_bytes(resp.into_body(), 4 * 1024 * 1024).await.unwrap();
+    let json = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    (status, json)
+}
+
+#[tokio::test]
+async fn custom_service_created_via_api_accepts_manual_payout_and_counts_in_totals() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let hash = hash_password("CustomPayoutOwner123!").unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('owner', ?1, 'owner')",
+            rusqlite::params![hash],
+        )
+        .unwrap();
+    });
+
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
+    let app = test_routers(store.clone(), fixed_now).ui;
+
+    let (st, created) = send_admin_json(
+        &app,
+        "POST",
+        "/api/custom-services",
+        Some(json!({
+            "name": "My Box",
+            "image": "alpine:3.20"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "create custom service: {created}");
+    let slug = created["slug"].as_str().unwrap().to_owned();
+    assert_eq!(slug, "custom-my-box");
+
+    let (st, usd_out) = send_admin_json(
+        &app,
+        "POST",
+        "/api/earnings/payouts",
+        Some(json!({
+            "platform": slug,
+            "amount": 25.0,
+            "currency": "USD",
+            "method": "PayPal",
+            "date": "2026-12-20"
+        })),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "USD payout on custom service: {usd_out}"
+    );
+    assert_eq!(usd_out["ok"], true);
+    assert_eq!(usd_out["currency"], "USD");
+    assert_eq!(usd_out["priced"], true);
+    let usd_id = usd_out["id"].as_i64().unwrap();
+
+    let (st, eur_out) = send_admin_json(
+        &app,
+        "POST",
+        "/api/earnings/payouts",
+        Some(json!({
+            "platform": slug,
+            "amount": 10.0,
+            "currency": "EUR",
+            "method": "SEPA",
+            "date": "2026-12-15"
+        })),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "EUR payout on custom service: {eur_out}"
+    );
+    assert_eq!(eur_out["ok"], true);
+    assert_eq!(eur_out["currency"], "EUR");
+    let eur_id = eur_out["id"].as_i64().unwrap();
+
+    let progress = get_json(&app, &format!("/api/services/{slug}/payout-progress")).await;
+    assert_eq!(progress["confirmed_payout_count"], 2, "progress={progress}");
+    assert_eq!(progress["record_currency"], "USD", "progress={progress}");
+
+    let summary = get_json(&app, "/api/earnings/summary").await;
+    assert_eq!(summary["paid_out"], json!(25.0), "summary={summary}");
+    assert_eq!(summary["earned_all_time"], json!(25.0), "summary={summary}");
+    assert_eq!(summary["unpriced_payouts"], json!(1), "summary={summary}");
+
+    let (st, deleted) = send_admin_json(
+        &app,
+        "DELETE",
+        &format!("/api/custom-services/{slug}"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "delete custom service: {deleted}");
+
+    let (st, _) = send_admin_json(
+        &app,
+        "POST",
+        "/api/earnings/payouts",
+        Some(json!({
+            "platform": slug,
+            "amount": 5.0,
+            "currency": "USD"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _) = send_admin_json(
+        &app,
+        "GET",
+        &format!("/api/services/{slug}/payout-progress"),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let listed = get_json(&app, &format!("/api/earnings/payouts?platform={slug}")).await;
+    assert_eq!(listed["confirmed"].as_array().unwrap().len(), 2);
+
+    for id in [usd_id, eur_id] {
+        let (st, res) =
+            send_admin_json(&app, "DELETE", &format!("/api/earnings/payouts/{id}"), None).await;
+        assert_eq!(st, StatusCode::OK, "delete payout {id}: {res}");
+    }
+    let after = get_json(&app, &format!("/api/earnings/payouts?platform={slug}")).await;
+    assert!(after["confirmed"].as_array().unwrap().is_empty());
+}

@@ -434,3 +434,90 @@ fn daily_readings_without_an_end_are_all_of_them() {
         (1, 1, 0)
     );
 }
+
+#[test]
+fn record_payout_accepts_active_custom_service_and_rejects_deleted_custom_service() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+
+    assert_eq!(
+        h.earnings
+            .record_payout_at("custom-ghost", 10.0, "USD", "", "", NOW_MS)
+            .unwrap_err(),
+        "unknown service \"custom-ghost\""
+    );
+
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO custom_services (slug, value, deleted, created_at, updated_at) \
+                     VALUES ('custom-box', '', 0, '2026-11-02 08:00:00', '2026-11-02 08:00:00')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+        })
+        .unwrap();
+
+    // Custom services have no default payout currency, so blank currency is refused.
+    let err = h
+        .earnings
+        .record_payout_at("custom-box", 10.0, "", "SEPA", "", NOW_MS)
+        .unwrap_err();
+    assert!(err.contains("type the currency"), "{err}");
+
+    let eur = h
+        .earnings
+        .record_payout_at("custom-box", 9.0, "EUR", "SEPA", "2026-11-02", NOW_MS)
+        .unwrap();
+    assert_eq!(eur.platform, "custom-box");
+    assert_eq!(eur.currency, "EUR");
+    assert_eq!(eur.method, "SEPA");
+    assert_eq!(eur.paid_on, "2026-11-02");
+    assert!(approx(eur.fx_rate_usd.unwrap(), 1.0 / 0.9));
+
+    let usd = h
+        .earnings
+        .record_payout_at("custom-box", 15.0, "USD", "PayPal", "2026-10-15", NOW_MS)
+        .unwrap();
+    assert_eq!(usd.currency, "USD");
+    assert_eq!(usd.paid_on, "2026-10-15");
+    assert_eq!(usd.fx_rate_usd, Some(1.0));
+
+    let s = summary(&h);
+    assert!(approx(s.paid_out.unwrap(), 25.0), "{:?}", s.paid_out);
+    assert!(
+        approx(s.earned_all_time.unwrap(), 25.0),
+        "{:?}",
+        s.earned_all_time
+    );
+
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "UPDATE custom_services SET deleted = 1 WHERE slug = 'custom-box'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+        })
+        .unwrap();
+
+    assert_eq!(
+        h.earnings
+            .record_payout_at("custom-box", 5.0, "USD", "", "", NOW_MS)
+            .unwrap_err(),
+        "unknown service \"custom-box\""
+    );
+
+    let listed = h.earnings.list_payouts("custom-box").unwrap();
+    assert_eq!(listed.len(), 2);
+    for row in listed {
+        h.earnings.remove_payout(row.id).unwrap();
+    }
+    assert!(h.earnings.list_payouts("custom-box").unwrap().is_empty());
+}

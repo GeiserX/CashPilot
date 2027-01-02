@@ -1,11 +1,16 @@
+use std::collections::BTreeMap;
+
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::Request,
 };
-use cashpilot_payout_api::{Caller, Context, Service, demo_router, demo_router_with_progress};
+use cashpilot_payout_api::{
+    Caller, Context, Service, demo_router, demo_router_with_progress, router_with_connection,
+};
 use cashpilot_payout_store::server;
 use cashpilot_payouts::{Cashout, Progress, Rates, detect};
+use cashpilot_store_server::{CredentialMigration, migrate};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -597,4 +602,122 @@ async fn pending_payout_refusal_uses_request_language() {
             "lang={lang} expected localized refusal containing {expected_fragment:?}, got {detail:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn manual_payout_and_progress_succeed_for_active_custom_service_and_404_when_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("custom.db");
+    migrate(&path, CredentialMigration::SkipForCompatibility).unwrap();
+    let db = Connection::open(&path).unwrap();
+    let admin_db = Connection::open(&path).unwrap();
+    admin_db
+        .execute(
+            "INSERT INTO custom_services(slug, definition_encrypted) VALUES ('custom-my-app', 'enc')",
+            [],
+        )
+        .unwrap();
+
+    let mut context = Context::default();
+    context.rates.fiat.insert("EUR".into(), 0.8);
+    let app = router_with_connection(db, context, now, BTreeMap::new());
+
+    add(
+        &app,
+        json!({"platform": "custom-ghost", "amount": 5.0, "currency": "USD"}),
+        404,
+    )
+    .await;
+    call(
+        &app,
+        Some(Caller::Viewer),
+        "GET",
+        "/api/services/custom-ghost/payout-progress",
+        "",
+        404,
+    )
+    .await;
+
+    let before = get(&app, "/api/services/custom-my-app/payout-progress").await;
+    assert_eq!(before["slug"], "custom-my-app");
+    assert_eq!(before["balance_known"], false);
+    assert_eq!(before["confirmed_payout_count"], 0);
+    assert_eq!(before["record_currency"], "USD");
+
+    let recorded = add(
+        &app,
+        json!({
+            "platform": "custom-my-app",
+            "amount": 20.0,
+            "currency": "EUR",
+            "method": "SEPA"
+        }),
+        200,
+    )
+    .await;
+    assert_eq!(recorded["ok"], true);
+    assert_eq!(recorded["currency"], "EUR");
+    assert_eq!(recorded["priced"], true);
+    let id = recorded["id"].as_i64().unwrap();
+
+    let after = get(&app, "/api/services/custom-my-app/payout-progress").await;
+    assert_eq!(after["confirmed_payout_count"], 1);
+    assert_eq!(after["record_currency"], "USD");
+
+    let listed = get(&app, &format!("{BASE}?platform=custom-my-app")).await;
+    assert_eq!(listed["confirmed"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["confirmed"][0]["id"], id);
+    assert_eq!(listed["confirmed"][0]["platform"], "custom-my-app");
+    assert_eq!(listed["confirmed"][0]["amount"], 20.0);
+    assert_eq!(listed["confirmed"][0]["currency"], "EUR");
+    assert_eq!(listed["confirmed"][0]["fx_rate_usd"], 1.25);
+    assert_eq!(listed["confirmed"][0]["method"], "SEPA");
+
+    admin_db
+        .execute(
+            "DELETE FROM custom_services WHERE slug = 'custom-my-app'",
+            [],
+        )
+        .unwrap();
+    admin_db
+        .execute(
+            "INSERT INTO custom_service_tombstones(slug) VALUES ('custom-my-app')",
+            [],
+        )
+        .unwrap();
+
+    add(
+        &app,
+        json!({"platform": "custom-my-app", "amount": 5.0, "currency": "USD"}),
+        404,
+    )
+    .await;
+    call(
+        &app,
+        Some(Caller::Viewer),
+        "GET",
+        "/api/services/custom-my-app/payout-progress",
+        "",
+        404,
+    )
+    .await;
+
+    let still_listed = get(&app, &format!("{BASE}?platform=custom-my-app")).await;
+    assert_eq!(still_listed["confirmed"].as_array().unwrap().len(), 1);
+    assert_eq!(still_listed["confirmed"][0]["id"], id);
+
+    let removed = call(
+        &app,
+        Some(Caller::Writer),
+        "DELETE",
+        &format!("{BASE}/{id}"),
+        "",
+        200,
+    )
+    .await;
+    assert_eq!(removed, json!({"ok": true, "id": id, "removed": true}));
+    assert_eq!(
+        get(&app, &format!("{BASE}?platform=custom-my-app")).await,
+        json!({"confirmed": [], "probable": []})
+    );
 }

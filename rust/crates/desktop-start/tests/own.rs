@@ -4,6 +4,7 @@
 mod support;
 
 use cashpilot_desktop_app::state::AppState;
+use cashpilot_desktop_earnings::EarningsCatalog;
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, encrypt_column_value};
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
 use cashpilot_desktop_services::{CustomDefinition, preflight::PreflightReport};
@@ -209,5 +210,87 @@ async fn one_that_was_not_loaded_at_the_start_comes_back_by_itself() {
     let told = app.events.errors();
     let of_it = told.iter().filter(|e| e.contains("custom-box")).count();
     assert_eq!(of_it, 2, "{told:?}");
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_custom_service_syncs_with_earnings_catalog_for_payouts() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+
+    let saved = app
+        .desktop
+        .deploys
+        .save_custom_service("", &definition("Box", "fixture/box:1"))
+        .unwrap();
+    let slug = saved.slug;
+    let meta = app
+        .desktop
+        .earnings_catalog
+        .get(&slug)
+        .expect("saved custom service must be present in earnings catalog");
+    assert_eq!(meta.name, "Box");
+    assert!(meta.custom);
+
+    let first = app
+        .desktop
+        .earnings
+        .record_payout(&slug, 12.5, "USD", "PayPal", "")
+        .unwrap();
+    assert_eq!(first.platform, slug);
+    assert_eq!(first.currency, "USD");
+
+    app.desktop
+        .deploys
+        .save_custom_service(&slug, &definition("Crate", "fixture/crate:2"))
+        .unwrap();
+    assert_eq!(
+        app.desktop.earnings_catalog.get(&slug).unwrap().name,
+        "Crate"
+    );
+    app.close().await;
+
+    // After restart, startup hydrates earnings_catalog from custom_services.
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    let hydrated = app
+        .desktop
+        .earnings_catalog
+        .get(&slug)
+        .expect("custom service must hydrate into earnings catalog on startup");
+    assert_eq!(hydrated.name, "Crate");
+    assert!(hydrated.custom);
+
+    let second = app
+        .desktop
+        .earnings
+        .record_payout(&slug, 7.5, "USD", "Bank", "")
+        .unwrap();
+    assert_eq!(second.platform, slug);
+
+    app.desktop
+        .deploys
+        .delete_custom_service(&slug)
+        .await
+        .unwrap();
+    assert!(
+        app.desktop.earnings_catalog.get(&slug).is_none(),
+        "deleted custom service must be removed from earnings catalog"
+    );
+    let err = app
+        .desktop
+        .earnings
+        .record_payout(&slug, 5.0, "USD", "", "")
+        .unwrap_err();
+    assert!(err.contains("unknown service"), "{err}");
+
+    let listed = app.desktop.earnings.list_payouts(&slug).unwrap();
+    assert_eq!(listed.len(), 2);
+    for row in listed {
+        app.desktop.earnings.remove_payout(row.id).unwrap();
+    }
+    assert!(app.desktop.earnings.list_payouts(&slug).unwrap().is_empty());
     app.close().await;
 }
