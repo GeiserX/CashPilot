@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name}은(는) 프록시를 통해 실행되는 사본의 것이어서 교체하지 않았습니다. 변경된 내용은 없습니다",
   "go.runtime.deploy.unknownCreated": "Docker가 {name}(으)로 만든 컨테이너를 알려 주지 않았습니다: {error}",
   "go.runtime.deploy.volumesLeft": "사본을 제거했지만 다음 볼륨이 디스크에 남아 있습니다: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "Windows에 로그인하고 Docker Desktop을 실행하거나 WSL2 배포판 안에서 Docker Engine을 시작하세요.",
   "go.runtime.fence.notFiltered": "지금 필터링되는 {network} 네트워크에 Docker가 이 컨테이너를 표시하지 않습니다",
   "go.runtime.fence.unknownNetwork": "{name}은(는) LAN 차단벽 뒤에서만 실행되지만 지금 필터링되는 네트워크를 알 수 없습니다. 실행 중인 컨테이너는 건드리지 않았습니다",
   "go.runtime.guard.loopFailed": "CashPilotClub Desktop의 오류로 컨테이너 확인 작업 하나가 멈췄습니다. 30초 뒤에 다시 시작합니다. 그 후에도 서비스가 설정한 대로 실행되지 않으면 앱을 다시 시작하십시오",

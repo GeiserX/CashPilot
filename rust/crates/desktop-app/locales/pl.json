@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name} należy do kopii działającej przez proxy, więc nie został zastąpiony. Nic nie zmieniono",
   "go.runtime.deploy.unknownCreated": "Docker nie podał, który kontener utworzył jako {name}: {error}",
   "go.runtime.deploy.volumesLeft": "Kopię usunięto, ale te wolumeny nadal są na dysku: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "Zaloguj się do systemu Windows i uruchom Docker Desktop lub uruchom Docker Engine w dystrybucji WSL2.",
   "go.runtime.fence.notFiltered": "Docker nie pokazuje go w sieci {network}, która jest teraz filtrowana",
   "go.runtime.fence.unknownNetwork": "{name} działa tylko za barierą LAN, ale nie wiadomo, która sieć jest teraz filtrowana. Działający kontener pozostał nietknięty",
   "go.runtime.guard.loopFailed": "Jedno ze sprawdzeń kontenerów zatrzymało się z powodu błędu w CashPilotClub Desktop. Rozpocznie się ponownie po pół minuty. Jeśli potem usługi nie działają zgodnie z ustawieniami, uruchom aplikację ponownie",

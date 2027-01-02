@@ -2927,6 +2927,6 @@
   "deploy_consent.mystnodes.title": "Dùng danh tính MystNodes đã khôi phục trong Docker?",
   "deploy_consent.mystnodes.stop": "Đã tìm thấy mysterium-data. Hãy dừng nút cũ trước, kể cả trên máy tính khác. Hai nút không được dùng chung một danh tính.",
   "deploy_consent.mystnodes.go": "Nút cũ đã dừng. Dùng Docker",
-  "deploy_consent.mystnodes.offline": "CashPilot Club không thể kiểm tra xem Docker có danh tính MystNodes đã khôi phục hay không. Hãy hủy và khởi động Docker để thử lại. Nút mới sẽ nhận danh tính mới. Chỉ tiếp tục khi không có nút nào khác dùng danh tính này.",
+  "deploy_consent.mystnodes.offline": "CashPilot Club không thể kiểm tra xem Docker có danh tính MystNodes đã khôi phục hay không. Hãy hủy và khởi động Docker để thử lại. Nút mới sẽ nhận danh tính mới. Chỉ tiếp tục nếu bạn không khôi phục nút cũ.",
   "deploy_consent.mystnodes.start": "Khởi động nút mới"
 }

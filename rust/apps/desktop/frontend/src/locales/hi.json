@@ -2927,6 +2927,6 @@
   "deploy_consent.mystnodes.title": "क्या Docker में MystNodes की बहाल की गई पहचान इस्तेमाल करें?",
   "deploy_consent.mystnodes.stop": "mysterium-data मिला। पहले पुराने नोड को रोकें, भले ही वह दूसरे कंप्यूटर पर हो। दो नोड कभी भी एक ही पहचान इस्तेमाल नहीं कर सकते।",
   "deploy_consent.mystnodes.go": "पुराना नोड बंद है। Docker इस्तेमाल करें",
-  "deploy_consent.mystnodes.offline": "CashPilot Club यह जाँच नहीं सका कि Docker में MystNodes की कोई पहचान बहाल की गई है या नहीं। रद्द करें और फिर से कोशिश करने के लिए Docker शुरू करें। नए नोड को नई पहचान मिलती है। तभी आगे बढ़ें जब कोई दूसरा नोड इस पहचान का इस्तेमाल न कर रहा हो।",
+  "deploy_consent.mystnodes.offline": "CashPilot Club यह जाँच नहीं सका कि Docker में MystNodes की कोई पहचान बहाल की गई है या नहीं। रद्द करें और फिर से कोशिश करने के लिए Docker शुरू करें। नए नोड को नई पहचान मिलती है। तभी आगे बढ़ें जब आप कोई पुराना नोड बहाल नहीं कर रहे हों।",
   "deploy_consent.mystnodes.start": "नया नोड शुरू करें"
 }

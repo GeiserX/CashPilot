@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name}, proxy üzerinden çalışan bir kopyaya ait, bu yüzden değiştirilmedi. Hiçbir şey değiştirilmedi",
   "go.runtime.deploy.unknownCreated": "Docker, {name} olarak hangi konteyneri oluşturduğunu bildirmedi: {error}",
   "go.runtime.deploy.volumesLeft": "Kopya kaldırıldı, ancak şu birimler hâlâ diskte: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "Windows’ta oturum açıp Docker Desktop’ı çalıştırın veya bir WSL2 dağıtımında Docker Engine’i başlatın.",
   "go.runtime.fence.notFiltered": "Docker onu şu anda filtrelenen {network} ağında göstermiyor",
   "go.runtime.fence.unknownNetwork": "{name} yalnızca LAN bariyerinin arkasında çalışır, ancak şu anda hangi ağın filtrelendiği bilinmiyor. Çalışan konteynere dokunulmadı",
   "go.runtime.guard.loopFailed": "CashPilotClub Desktop'taki bir hata yüzünden konteyner denetimlerinden biri durdu. Yarım dakika sonra yeniden başlar. Hizmetler bundan sonra ayarladığınız gibi çalışmıyorsa uygulamayı yeniden başlatın",

@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name} เป็นของสำเนาที่รันผ่านพร็อกซี จึงไม่ได้แทนที่ ไม่มีอะไรถูกเปลี่ยน",
   "go.runtime.deploy.unknownCreated": "Docker ไม่ได้บอกว่าสร้างคอนเทนเนอร์ใดในชื่อ {name}: {error}",
   "go.runtime.deploy.volumesLeft": "นำสำเนาออกแล้ว แต่วอลุ่มเหล่านี้ยังอยู่บนดิสก์: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "ลงชื่อเข้าใช้ Windows แล้วเปิด Docker Desktop หรือเริ่ม Docker Engine ภายในดิสทริบิวชัน WSL2",
   "go.runtime.fence.notFiltered": "Docker ไม่แสดงว่าอยู่บนเครือข่าย {network} ที่กรองอยู่ในขณะนี้",
   "go.runtime.fence.unknownNetwork": "{name} ทำงานเฉพาะหลังรั้วกั้น LAN แต่ไม่ทราบว่าขณะนี้กรองเครือข่ายใดอยู่ ไม่ได้แตะต้องคอนเทนเนอร์ที่ทำงานอยู่",
   "go.runtime.guard.loopFailed": "การตรวจสอบคอนเทนเนอร์รายการหนึ่งหยุดลงเพราะข้อผิดพลาดใน CashPilotClub Desktop และจะเริ่มใหม่หลังจากครึ่งนาที หากหลังจากนั้นบริการยังไม่ทำงานตามที่คุณตั้งค่าไว้ ให้เริ่มแอปใหม่",

@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name} thuộc về một bản sao chạy qua proxy, nên nó không bị thay thế. Chưa có gì bị thay đổi",
   "go.runtime.deploy.unknownCreated": "Docker không cho biết đã tạo container nào với tên {name}: {error}",
   "go.runtime.deploy.volumesLeft": "Đã gỡ bản sao, nhưng các volume này vẫn còn trên đĩa: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "Đăng nhập vào Windows và chạy Docker Desktop hoặc khởi động Docker Engine trong một bản phân phối WSL2.",
   "go.runtime.fence.notFiltered": "Docker không cho thấy nó trên mạng {network} đang được lọc",
   "go.runtime.fence.unknownNetwork": "{name} chỉ chạy sau hàng rào LAN, nhưng không rõ mạng nào đang được lọc. Container đang chạy không bị đụng tới",
   "go.runtime.guard.loopFailed": "Một lượt kiểm tra container đã dừng do lỗi trong CashPilotClub Desktop. Lượt kiểm tra sẽ bắt đầu lại sau nửa phút. Nếu sau đó các dịch vụ không chạy đúng như bạn đã đặt, hãy khởi động lại ứng dụng",

@@ -2927,6 +2927,6 @@
   "deploy_consent.mystnodes.title": "Gamitin ang naibalik na pagkakakilanlan ng MystNodes sa Docker?",
   "deploy_consent.mystnodes.stop": "Nakita ang mysterium-data. Ihinto muna ang lumang node kahit nasa ibang computer ito. Hindi puwedeng gamitin ng dalawang node ang iisang pagkakakilanlan.",
   "deploy_consent.mystnodes.go": "Nakahinto na ang lumang node. Gamitin ang Docker",
-  "deploy_consent.mystnodes.offline": "Hindi masuri ng CashPilot Club kung may naibalik na pagkakakilanlan ng MystNodes sa Docker. Kanselahin at simulan ang Docker para subukang muli. May bagong pagkakakilanlan ang bagong node. Magpatuloy lang kung walang ibang node na gumagamit ng pagkakakilanlang ito.",
+  "deploy_consent.mystnodes.offline": "Hindi masuri ng CashPilot Club kung may naibalik na pagkakakilanlan ng MystNodes sa Docker. Kanselahin at simulan ang Docker para subukang muli. May bagong pagkakakilanlan ang bagong node. Magpatuloy lang kung hindi ka nagbabalik ng lumang node.",
   "deploy_consent.mystnodes.start": "Magsimula ng bagong node"
 }
