@@ -91,7 +91,7 @@ fn unreadable_key_line(
     reported.insert(client_id.to_owned()).then(|| {
         // A Desktop pauses its pairing at the first 401, and only a new join ends the pause.
         let advice = if desktop() {
-            "This one is a CashPilotClub Desktop: it stops reporting at its first 401 and does \
+            "This one is a CashPilot Club Desktop: it stops reporting at its first 401 and does \
              not start again on its own, not even with the original key. Remove it on the fleet \
              page, choose Switch to Run everything here in its Settings, and join it again."
         } else {
