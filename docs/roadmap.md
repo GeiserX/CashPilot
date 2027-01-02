@@ -1,6 +1,6 @@
 # Direction and Roadmap
 
-This page records the current CashPilotClub product line and the work that takes it through the 4.x transition. It is written for operators planning an upgrade, so compatibility details are explicit.
+This page records the current CashPilotClub product line and the work that takes it through the 4.x transition. It is written for operators planning an upgrade, so compatibility details are explicit. The longer direction is one self-hosted, open-source app for [all the money you earn online](#all-earned-money), in any country.
 
 ## What CashPilotClub is today { #what-cashpilot-is-today }
 
@@ -28,11 +28,71 @@ A Firefox image joins Chrome as an option, and an optional companion extension r
 
 ## v4.2 — Isolated Linux Desktop Apps, First Kubernetes Worker & Declarative Fleet State
 
+[Your own sources of income](#own-sources) ship first in this version, because they need none of the other parts.
+
 Linux desktop apps run isolated from your computer and apart from your browser sessions, managed like every other service. A first Kubernetes worker runs the simple bandwidth earners, tested on k3s first. Desired fleet state is reconciled from `cashpilot-fleet.yml` and SQLite, with no secrets in YAML.
 
 ## v4.2 / v4.3 — Multi-Brain P2P Federation
 
 CashPilotClub Web servers and Desktop apps can link over one `iroh` identity without a central server. The authoritative owner signs delta snapshots. Per-peer ACLs support presets, granular scopes and immediate revocation. The server enforces a view-only VNC guard and never puts secrets on the wire. Active-passive worker leases preserve one authoritative owner during failover.
+
+## All the money you earn, in one place { #all-earned-money }
+
+**Direction.** CashPilotClub will track every way a person earns money online, on a server that the same person runs. This adds paid research and studies, surveys and forms, AI training and data annotation, user testing, receipt and cashback apps, mobile earning apps, referrals and custom sources. These sources need no container and no worker. They share one ledger with the containers, nodes and miners that CashPilotClub runs today.
+
+| Area | Works today | Missing |
+|---|---|---|
+| Sources | Every service in the catalog, and [custom services](custom-services.md) that run a container | A source of your own without a container. A custom service cannot hold earnings or cash-outs |
+| Automatic readings | Balances from every provider that has a collector | The other services have no automatic reading |
+| Amounts by hand | A cash-out for a catalog service, with its amount, currency, method and date | Money you earned that is not paid yet, a note, the time it took, and a way to edit an entry |
+| Totals | Today, this month and the chart come from balance readings. Cash-outs count in the all-time total | Earnings by hand in the daily and monthly figures |
+| Imports | Settings from money4band, CashFactory and InternetIncome, and the earnings history of a paired Desktop | Bank and payment statements, and payout emails |
+| Values | The dollar value on the day for most amounts, and totals in the currency you pick | Rates beyond the 30 currencies of the European Central Bank list, such as KES, NGN, ARS, PKR, VND and UAH. A rate for a cash-out with an earlier date in a currency such as EUR, because only coins get that rate later |
+| Taxes | [Income export](income-export.md) as CSV or for Koinly, on a cash or an accrual basis, for the dates you choose | A summary by tax year, source and type |
+
+### Before v4.2: currencies and custom services { #earned-money-currencies }
+
+- **More currencies.** The server and Desktop move from version 1 to version 2 of [Frankfurter](https://frankfurter.dev/), the free service that gives the rates today. It covers about 155 currencies of the ISO 4217 list. Version 2 also lists metals and coins, and the currency menus leave those out of the normal currencies.
+- **Decimals.** Each amount keeps the decimals of its currency: none for the Japanese yen, two for the euro and three for the Kuwaiti dinar.
+- **The right date.** CashPilotClub always asks for the rates of a given day and saves the date of each rate. Without a day, version 2 can answer with the date of tomorrow for some currencies.
+- **Earlier cash-outs.** A cash-out in any of these currencies gets the rate of the day it was paid, also when you enter it later.
+- **Custom services.** They can hold cash-outs, on the server and on Desktop.
+
+### v4.2: sources of your own { #own-sources }
+
+- **Your source.** You create it with a name, a type and a currency.
+- **Ready-made entries.** A list of its own, apart from `services/`, has sites that CashPilotClub cannot run. It has worldwide sites and sites for one country, and you can add your own. They do not count as earners in the catalog.
+- **Entries.** Each one has a date and an amount, and a note and the time you spent if you want. It goes from pending to approved to paid, or it ends as rejected or returned. Approved and paid entries count as earned, once. Pending money has its own figure.
+- **Quick to add.** Adding an entry must be as fast as typing one row in a spreadsheet. Only the source and the amount are required, and the date starts as today.
+- **Three values.** CashPilotClub keeps the amount the site credited, the amount that arrived after exchange and fees, and the value for your taxes. The first two keep their own currency, and the third keeps its rate and the source of that rate.
+- **Cash-outs.** A cash-out records the money that arrived, and it can pay many entries. If you record only cash-outs for a source, they count as earned on the day they arrive.
+- **Reminders.** You set the minimum for a cash-out, the date a balance expires and the day you expect the money. CashPilotClub tells you when you can cash out and when a balance is at risk. After the expected day it asks if the money arrived. Sites need different times: [UserTesting](https://support.usertesting.com/hc/en-us/articles/4405116832019-FAQ-Payments), for example, usually pays 14 days after a test.
+- **Pay for each hour.** You can enter all the minutes you spent, with the unpaid screening and applications. Rejected work keeps its time, so it lowers the figure. The figure uses only entries that have a time, and it says how many those are.
+- **API.** It takes the same entries, so Home Assistant, n8n or a script can add them.
+- **History.** Entries and cash-outs are not deleted after 400 days as balance readings are.
+
+### v4.3: statements, gift cards and points { #earned-money-statements }
+
+- **Known files.** The importer knows the files from PayPal, Wise, Stripe Express, Payoneer, Airtm, Prolific and CloudResearch Connect.
+- **Any other CSV or Excel file.** You choose the columns for the date, amount, fee, currency and reference once, and CashPilotClub saves that choice. This makes a local bank, wallet or app work in any country. You can import a payment by SEPA, Pix, UPI, M-Pesa or a coin such as USDT if your bank or wallet gives you such a file.
+- **You check first.** The server shows every row before it saves anything, and it does not keep the file. It saves only the rows you mark as income. Importing the same file again adds nothing.
+- **One payment, counted once.** A reward can go from a site to PayPal and then to your bank. CashPilotClub links these steps to the entry they pay, with the full amount, each fee and what was left. A refund or a reversal joins the same payment. A row that looks like a cash-out you already have becomes a question, also when a fee makes the amounts differ.
+- **Gift cards, mobile airtime and points.** They stay apart from cash in every total. A gift card or airtime keeps its face value and the value you give it. Points have no money value until you set one.
+
+### v5.0: one view, payout emails and the tax year { #earned-money-one-view }
+
+- **First page.** It shows all sources together. Earned and received are two figures, and CashPilotClub never adds one to the other.
+- **Payout emails.** You upload an `.eml` file, or you let CashPilotClub read one mail folder that you choose. It can only read that folder. It starts with the reward emails of Tremendous, which [Respondent](https://help.respondent.io/en/articles/12552519-participant-incentive-payments-getting-paid-on-respondent-timelines-currencies-how-to-redeem) and [PlaytestCloud](https://players.playtestcloud.com/article/118-rewards-a-summary) use. Other sites send their own emails, and those come one by one. An email can be forged, so each one becomes a question and never counts by itself.
+- **Tax year.** The summary groups income by source and type. You set the day your tax year starts, for example 6 April in the UK. Each amount you received has the exchange rate of the day it arrived.
+- **No form is not the same as no tax.** Some platforms report payments to a tax office, under rules such as [DAC7](https://taxation-customs.ec.europa.eu/taxation/tax-transparency-cooperation/administrative-co-operation-and-mutual-assistance/dac7_en) in the EU. In the US, [Form 1099-NEC](https://www.irs.gov/instructions/i1099mec) and [Form 1099-K](https://www.irs.gov/instructions/i1099k) are required only above a limit, and the limits change. The [IRS says](https://www.irs.gov/newsroom/the-working-families-tax-cuts-what-gig-economy-workers-should-know) that you must report all income, also when no form arrives. The summary shows what CashPilotClub saw and is not tax advice.
+
+### Limits that stay { #earned-money-limits }
+
+- CashPilotClub only tracks this money. It does not answer surveys, do tasks or open accounts.
+- It never asks for a bank, PayPal, Wise or Stripe password, and no third party connects your bank for it.
+- It does not sign in to survey, study or task sites from your server, and it has no browser extension for them. Some of these sites block or restrict people who use a VPN or a proxy, such as [Prolific](https://participant-help.prolific.com/en/articles/445054-vpn-guidance) and [Mercor](https://talent.docs.mercor.com/policies/account-security-conduct). A sign-in from a server could put your account at risk.
+- It shows no expected pay for a source.
+- Casino and sweepstakes sites get no ready-made entry.
 
 ## Secure VM — hosts and guests { #secure-vm-hosts-and-guests }
 
@@ -68,14 +128,14 @@ The worker creates and verifies encrypted `.cpbackup` bundles. Passphrase mode k
 
 ## What we will not build { #g-what-we-will-not-build }
 
-CashPilotClub remains self-hosted. It will not become a hosted service that holds users’ keys, a key-recovery service, or an automatic multi-account setup. The operator keeps the secrets and controls every destination.
+CashPilotClub remains self-hosted. It will not become a hosted service that holds users’ keys, a key-recovery service, or an automatic multi-account setup. It will not do surveys or paid tasks for you, and it will not ask for the password of your bank or payment account. The operator keeps the secrets and controls every destination.
 
 ## Operating principles
 
 - The user holds the keys and controls every destination.
 - Irreversible operations require an explicit, understandable confirmation.
 - The catalog is checked against provider evidence and reports uncertainty honestly.
-- Earnings shown are readings from the user's workers, with no promised rate.
+- Earnings shown are readings from the user's own accounts and workers, or amounts the user enters, with no promised rate.
 - Compatibility names remain stable through the 4.0.0 transition.
 
 The short version, with the catalog counts, is [ROADMAP.md](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md).
