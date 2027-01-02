@@ -626,6 +626,8 @@ fn a_device_limit_is_a_whole_number_from_zero_or_the_entry_is_rejected() {
                 "{key}: {value} {:?}",
                 catalog.diagnostics()
             );
+        }
+    }
 }
 
 /// Whether the catalogue takes a service with this `docker` block.

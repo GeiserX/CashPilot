@@ -5280,13 +5280,13 @@ async fn failed_recovered_asides_write_and_removal_blocks_mount_reuse() {
     handle.abort();
 }
 
+#[path = "worker_deploy_live/custom_containers.rs"]
+mod custom_containers;
+#[path = "worker_deploy_live/host_rights.rs"]
+mod host_rights;
 #[path = "worker_deploy_live/image_update_trial.rs"]
 mod image_update_trial;
 #[path = "worker_deploy_live/init_image_refused.rs"]
 mod init_image_refused;
-#[path = "worker_deploy_live/host_rights.rs"]
-mod host_rights;
 #[path = "worker_deploy_live/volumes.rs"]
 mod volumes;
-#[path = "worker_deploy_live/custom_containers.rs"]
-mod custom_containers;

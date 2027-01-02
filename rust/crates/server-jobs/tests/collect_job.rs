@@ -4932,6 +4932,7 @@ async fn readings_without_a_rate_are_logged_once_per_change() {
         }
     }
 }
+
 type NodeAnswers = Arc<Mutex<std::collections::BTreeMap<i64, Result<Value, String>>>>;
 
 /// Workers whose answer to the node read the test sets, by worker id.

@@ -1130,7 +1130,7 @@ mod tests {
                 .is_none()
         );
         assert!(received.try_recv().is_err());
-}
+    }
 
     #[test]
     fn a_container_is_named_by_the_pin_it_was_created_from_not_by_a_stale_digest() {
