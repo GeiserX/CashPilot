@@ -1907,6 +1907,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-docker-peer"
+version = "4.0.1"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
 name = "cashpilot-domain-replay"
 version = "4.0.1"
 dependencies = [
@@ -3112,14 +3119,22 @@ dependencies = [
 name = "cashpilot-worker"
 version = "4.0.1"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "bytes",
  "cashpilot-backup",
+ "cashpilot-browser-probe",
+ "cashpilot-browser-runtime",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-config",
+ "cashpilot-desktop-instances",
+ "cashpilot-desktop-instances-api",
+ "cashpilot-desktop-stream-api",
+ "cashpilot-docker-peer",
  "cashpilot-enrollment-api",
+ "cashpilot-fleet-tls",
  "cashpilot-health",
  "cashpilot-i18n",
  "cashpilot-lan-fence",
@@ -3135,8 +3150,11 @@ dependencies = [
  "cashpilot-worker-runtime",
  "chrono",
  "fs2",
+ "futures-util",
  "gethostname",
  "hex",
+ "hyper",
+ "hyper-util",
  "if-addrs",
  "rcgen",
  "regex",
@@ -3153,6 +3171,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite",
  "tower",
  "url",
  "uuid",
@@ -3213,7 +3232,9 @@ version = "4.0.1"
 dependencies = [
  "axum",
  "bytes",
+ "cashpilot-browser-runtime",
  "cashpilot-config",
+ "cashpilot-desktop-instances",
  "cashpilot-socket-policy",
  "cashpilot-store-worker",
  "http",

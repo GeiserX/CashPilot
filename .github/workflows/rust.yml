@@ -18,6 +18,7 @@ on:
       - "docker-compose*.yml"
       - "unraid/**"
       - "scripts/cashpilot-vm"
+      - "tests/e2e/fleet_*.py"
       - ".github/workflows/rust.yml"
       - ".github/workflows/**"
   push:
@@ -136,7 +137,20 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Run workspace tests including contract fixtures
+        # Every test program runs, so one red run names all failures.
         run: cargo test --workspace --all-targets --locked --no-fail-fast
+
+      # An owner never updates all machines at once. The programs come from the released images.
+      - name: Pair and unpair with the released 4.0.5 server and worker
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export OLD_BIN="$RUNNER_TEMP/released-4.0.5"
+          ../.github/scripts/released-programs.sh "$OLD_BIN"
+          cargo test --locked -p cashpilot-worker --test worker_fleet_link -- --ignored --exact \
+            a_4_0_5_worker_with_this_server this_worker_with_a_4_0_5_server | tee "$RUNNER_TEMP/released.log"
+          # A renamed or skipped test must not pass as "0 tests".
+          grep -F "test result: ok. 2 passed; 0 failed; 0 ignored" "$RUNNER_TEMP/released.log"
 
       - name: Check the Desktop foreground helper without a window
         run: |
@@ -431,7 +445,7 @@ jobs:
 
       - name: Run Clippy
         if: '!cancelled()'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
 
   web:
     needs: dedup
@@ -593,17 +607,46 @@ jobs:
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      fleet: ${{ steps.fleet.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      # The fleet job below takes minutes, so a pull request runs it only when the
+      # code of the server, the worker or the proxy changed. A push always runs it.
+      - name: Did the server, worker or proxy code change?
+        id: fleet
+        working-directory: .
+        run: |
+          changed=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only HEAD^1 HEAD -- rust/apps/server rust/apps/worker rust/apps/socket-proxy \
+              rust/crates rust/packaging/docker rust/Cargo.toml rust/Cargo.lock rust-toolchain.toml docker-compose.yml \
+              'tests/e2e/fleet_*.py' .github/workflows/rust.yml ':!rust/crates/desktop-*' ':!*.md')
+            [ -n "$files" ] || changed=false
+          fi
+          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust -> target
           shared-key: images-linux
       - name: Compile disposable default server, worker, and socket-proxy binaries
-        run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker -p cashpilot-socket-proxy
+        run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker -p cashpilot-socket-proxy -p cashpilot-viewer-frames
+      - name: Keep the programs for the job with a real fleet
+        if: ${{ steps.fleet.outputs.changed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fleet-programs-linux-amd64
+          path: |
+            rust/target/release/cashpilot-server
+            rust/target/release/cashpilot-worker
+            rust/target/release/cashpilot-socket-proxy
+            rust/target/release/cashpilot-vnc-stdio
+          if-no-files-found: error
+          retention-days: 1
       - name: Build per-mode web assets for the server image
         run: |
           rustup target add wasm32-unknown-unknown
@@ -696,3 +739,23 @@ jobs:
           ../.github/scripts/check-rust-image-start.sh --pull=never server cashpilot-rust-server:disposable linux/amd64
           ../.github/scripts/check-rust-image-start.sh --pull=never worker cashpilot-rust-worker:disposable linux/amd64
           ../.github/scripts/check-rust-image-start.sh --pull=never socket-proxy cashpilot-rust-socket-proxy:disposable linux/amd64
+
+  # The shipped docker-compose.yml with two workers and a real Docker: one worker is paired over
+  # pinned TLS, restarted, broken on purpose in two ways, and unpaired. About 10 minutes, because
+  # a worker reports once a minute. No secrets, and the runner is thrown away afterwards.
+  fleet-pairing:
+    needs: [dedup, images]
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && needs.images.result == 'success' && needs.images.outputs.fleet == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fleet-programs-linux-amd64
+          path: ${{ runner.temp }}/programs
+      - name: Pair a worker with its server over pinned TLS
+        working-directory: .
+        run: python3 -B tests/e2e/fleet_pairing.py "$RUNNER_TEMP/programs"
