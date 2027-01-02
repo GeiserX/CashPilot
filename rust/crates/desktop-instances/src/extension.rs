@@ -112,14 +112,21 @@ impl Provider {
     }
 }
 
-/// An https address with a full host name, no sign-in part and no spaces.
+/// An https address with a full host name, a port that exists, no sign-in part and no spaces.
 pub fn is_web_page(text: &str) -> bool {
     let Some(rest) = text.strip_prefix("https://") else {
         return false;
     };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let name = host.split(':').next().unwrap_or_default();
+    let (name, port) = match host.split_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (host, None),
+    };
+    let port_exists = |port: &str| {
+        port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|port| port > 0)
+    };
     name.contains('.')
+        && port.is_none_or(port_exists)
         && name.split('.').all(|part| !part.is_empty())
         && !host.contains('@')
         && !text.contains(|c: char| c.is_whitespace() || c.is_control())
@@ -249,6 +256,12 @@ mod tests {
             "https://provider..example",
             "https://provider.example.:443/terms",
             "https://user:pass@provider.example/terms",
+            "https://provider.example:invalid/terms",
+            "https://provider.example:99999/terms",
+            "https://provider.example:0/terms",
+            "https://provider.example:+443/terms",
+            "https://provider.example:/terms",
+            "https://provider.example:443:443/terms",
         ] {
             let provider = read("allows_servers", source, date);
             assert!(!provider.terms_allow_servers(), "{source:?}");

@@ -43,11 +43,13 @@ ASSIGNMENT = re.compile(rf"{_NAME}\s*(?:is|:|=)\s*([\"'`]?)([A-Za-z0-9_@.+-]{{6,
 ALLOW = re.compile(
     r"example|placeholder|your-|<[a-z]|\$\{|\$\(|getenv|os\.environ|environment|"
     r"NOT recorded|the (password|secret|token|key)|a (password|secret|token|key)|"
-    r"app signing key|upload key|document\.|getElementById|"
-    # noVNC (rust/vendor) encodes the typed password with this function. The 8 made it a secret.
-    r"encodeUTF8\(this\._",
+    r"app signing key|upload key|document\.|getElementById",
     re.I,
 )
+
+#: noVNC (rust/vendor) encodes the typed password with this function, and the 8 made its name a
+#: secret. Only the call is taken out, so the rest of its line is still checked.
+ENCODED_FIELD = re.compile(r"encodeUTF8\((this\._)")
 
 #: Env-var NAMES are all-caps by convention, and a line naming one is
 #: documentation, not disclosure. Matched case-SENSITIVELY on purpose: an
@@ -100,7 +102,7 @@ def _offences(text: str) -> list[str]:
     for line in text.splitlines():
         if ALLOW.search(line) or ENV_VAR_NAME.search(line):
             continue
-        for match in ASSIGNMENT.finditer(line):
+        for match in ASSIGNMENT.finditer(ENCODED_FIELD.sub(r"\1", line)):
             value = match.group(3)
             # A value equal to its own key name is a label, not a secret:
             # MODE_PASSPHRASE = "passphrase".
@@ -149,6 +151,7 @@ class TestTheCheckCanActuallyFire:
             "auth_token is aaaa-bbbb-cccc-dddd",
             "password: Summer2026(work)",  # a bracket does not make it code
             "const password = encodeUTF8(Summer2026);",
+            'const password = encodeUTF8(this._rfbCredentials.password); const api_key = "hunter2-abcdef";',
         ],
     )
     def test_it_catches_other_literal_shapes(self, line):

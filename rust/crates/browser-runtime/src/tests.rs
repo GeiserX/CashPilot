@@ -14,6 +14,29 @@ fn spec() -> BrowserSpec {
     }
 }
 
+/// From an inspect of Docker 29.5.
+const MASKED_BY_DOCKER: [&str; 12] = [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware",
+];
+const READ_ONLY_BY_DOCKER: [&str; 5] = [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger",
+];
+
 /// What Docker answers for the container `spec` creates.
 fn inspect_of(spec: &BrowserSpec) -> Value {
     let body = create_body(spec).unwrap();
@@ -23,8 +46,8 @@ fn inspect_of(spec: &BrowserSpec) -> Value {
         ("PortBindings", json!({})),
         ("Devices", json!([])),
         ("CgroupnsMode", json!("private")),
-        ("MaskedPaths", json!(["/proc/kcore"])),
-        ("ReadonlyPaths", json!(["/proc/sys"])),
+        ("MaskedPaths", json!(MASKED_BY_DOCKER)),
+        ("ReadonlyPaths", json!(READ_ONLY_BY_DOCKER)),
     ] {
         host[key] = value;
     }
@@ -115,6 +138,23 @@ fn drift_finds_every_changed_or_missing_setting() {
             "Ports",
         ),
         ("/HostConfig/MaskedPaths", json!([]), "MaskedPaths"),
+        (
+            "/HostConfig/MaskedPaths",
+            json!(["/proc/kcore"]),
+            "MaskedPaths",
+        ),
+        (
+            "/HostConfig/ReadonlyPaths",
+            json!(READ_ONLY_BY_DOCKER[1..]),
+            "MaskedPaths",
+        ),
+        ("/HostConfig/LogConfig/Type", json!("local"), "LogConfig"),
+        ("/HostConfig/LogConfig/Config", json!({}), "LogConfig"),
+        (
+            "/HostConfig/LogConfig/Config/max-size",
+            json!("1g"),
+            "LogConfig",
+        ),
         ("/HostConfig/IpcMode", json!("host"), "IpcMode"),
         ("/HostConfig/ReadonlyRootfs", json!(false), "ReadonlyRootfs"),
         ("/HostConfig/Dns", json!(["192.168.1.1"]), "Dns"),
@@ -142,6 +182,14 @@ fn drift_finds_every_changed_or_missing_setting() {
         let card = scorecard(&inspect, &spec, SEEN, 7).unwrap();
         assert_ne!(card.posture, SecurityPosture::ProvenSafe, "{path}");
     }
+}
+
+#[test]
+fn a_log_option_of_the_docker_host_is_no_drift() {
+    let spec = spec();
+    let mut inspect = inspect_of(&spec);
+    inspect["HostConfig"]["LogConfig"]["Config"]["compress"] = json!("true");
+    assert_eq!(drift(&inspect, &spec), Ok(vec![]));
 }
 
 /// The worker's build of serde_json keeps the order of the keys, and Docker has its own.

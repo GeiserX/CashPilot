@@ -12,6 +12,8 @@ name=cashpilot-browser-livecheck
 network=cashpilot-browser-livecheck
 profile=cashpilot-browser-profile-livecheck
 socket=${DOCKER_SOCKET:-/var/run/docker.sock}
+# The same Docker for the commands and for the one call that goes to the socket itself.
+export DOCKER_HOST="unix://$socket"
 work=$(mktemp -d)
 
 fail() {

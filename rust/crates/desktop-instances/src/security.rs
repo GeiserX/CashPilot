@@ -134,6 +134,8 @@ impl SecurityScorecard {
             }
         }
         let has = |outcome| checks.iter().any(|check| check.outcome == outcome);
+        // Nobody here can say what passed.
+        let knows_not_all = checks.iter().any(|check| check.id == CheckId::Unknown);
         let network_holds = checks
             .iter()
             .filter(|check| check.id == CheckId::Network)
@@ -144,7 +146,7 @@ impl SecurityScorecard {
             SecurityPosture::Unverified
         } else if has(CheckOutcome::Degraded) {
             SecurityPosture::Degraded
-        } else if has(CheckOutcome::Unverified) {
+        } else if has(CheckOutcome::Unverified) || knows_not_all {
             SecurityPosture::FencedUnverified
         } else {
             SecurityPosture::ProvenSafe
@@ -212,6 +214,24 @@ mod tests {
             };
             assert_eq!(with(CheckOutcome::Degraded), degraded, "{id:?}");
             assert_eq!(with(CheckOutcome::Unverified), unverified, "{id:?}");
+        }
+    }
+
+    #[test]
+    fn a_check_of_a_later_worker_is_never_proven_safe() {
+        for (outcome, expected) in [
+            (CheckOutcome::Pass, SecurityPosture::FencedUnverified),
+            (CheckOutcome::Degraded, SecurityPosture::Degraded),
+            (CheckOutcome::Unfenced, SecurityPosture::Unfenced),
+        ] {
+            let mut checks = all_pass();
+            checks.push(SecurityCheck {
+                id: CheckId::Unknown,
+                outcome,
+                detail: String::new(),
+            });
+            let card = SecurityScorecard::new(checks, 1);
+            assert_eq!(card.posture, expected, "{outcome:?}");
         }
     }
 
