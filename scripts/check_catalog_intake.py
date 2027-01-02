@@ -23,9 +23,11 @@ The intake rules (all of them, for every entry not in the baseline):
     guide       docs/guides/<slug>.md exists
     scaffold    no "TODO(scaffold)" left anywhere in the file
 
-Two rules hold for every entry, baseline or not: a live (active or beta)
-image is never floating or :latest, and a terms block, wherever it appears,
-has the shape above.
+Three rules hold for every entry, baseline or not: a live (active or beta)
+image is never floating or :latest, a terms block, wherever it appears, has
+the shape above, and a browser_extension block has the shape of
+services/_schema.yml, with real booleans and its terms page and date. The app
+takes a wrong value there as the strict one; this keeps it from shipping.
 
 A new entry is active or beta: a dead or dropped provider is never added. A
 provider admitted earlier may later be retired (broken, dead or dropped) and
@@ -66,6 +68,8 @@ LIVE_STATUSES = {"active", "beta"}
 RETIRED_STATUSES = {"broken", "dead", "dropped"}  # app/catalog.py _VALID_STATUSES
 VM_VERDICTS = {"allowed", "refused", "ambiguous"}
 TERMS_KEYS = {"url", "checked", "vm", "vm_quote"}
+EXTENSION_KEYS = {"chrome_id", "terms", "one_per_household", "home_connection_only", "sign_in"}
+EXTENSION_STATES = {"allows_servers", "not_addressed"}
 CASHOUT_METHODS = {"redirect", "api", "manual", "auto"}  # services/_schema.yml
 PAYOUT_MODELS = {"external", "internal", "minted", "unknown"}
 SCAFFOLD_MARK = "TODO(scaffold)"
@@ -152,6 +156,58 @@ def terms_findings(terms: object) -> list[str]:
         out.append(f"terms.vm is {vm}: quote the clause in terms.vm_quote")
     if "vm_quote" in terms and not _text(terms.get("vm_quote")):
         out.append("terms.vm_quote, when present, must be the clause as text")
+    return out
+
+
+def extension_findings(data: dict) -> list[str]:
+    """The browser_extension block: the page warns and the server refuses by it."""
+    if "browser_extension" not in data:
+        return []
+    block = data["browser_extension"]
+    if not isinstance(block, dict):
+        return ["browser_extension must be a mapping"]
+    out = []
+
+    def keys(where: str, node: dict, allowed: set[str]) -> None:
+        unknown = sorted(str(k) for k in node if k not in allowed)
+        if unknown:
+            out.append(f"{where} has unknown keys {unknown}; it takes {sorted(allowed)}")
+
+    keys("browser_extension", block, EXTENSION_KEYS)
+    if not (isinstance(block.get("chrome_id"), str) and re.fullmatch(r"[a-p]{32}", block["chrome_id"])):
+        out.append("browser_extension.chrome_id must be the 32 letters a to p of its Chrome Web Store page")
+    terms = block.get("terms")
+    if not isinstance(terms, dict):
+        out.append("browser_extension.terms must say state, source and checked_on")
+    else:
+        keys("browser_extension.terms", terms, {"state", "source", "checked_on"})
+        if terms.get("state") not in EXTENSION_STATES:
+            out.append(
+                f"browser_extension.terms.state must be one of {sorted(EXTENSION_STATES)}, got {terms.get('state')!r}"
+            )
+        if not is_https_url(terms.get("source")):
+            out.append("browser_extension.terms.source must be the https:// page that was read")
+        if not _iso_date(terms.get("checked_on")):
+            out.append('browser_extension.terms.checked_on must be the quoted date it was read, "YYYY-MM-DD"')
+    for name in ("one_per_household", "home_connection_only"):
+        if name in block and not isinstance(block[name], bool):
+            out.append(f"browser_extension.{name} must be true or false without quotes, got {block[name]!r}")
+    allows = isinstance(terms, dict) and terms.get("state") == "allows_servers"
+    if not allows and block.get("one_per_household") is not True:
+        out.append("browser_extension.one_per_household must be true: the terms do not allow servers")
+    if "sign_in" in block:
+        sign_in = block["sign_in"]
+        if not isinstance(sign_in, dict) or not _text(sign_in.get("key")):
+            out.append("browser_extension.sign_in must name the key that holds the sign-in")
+        else:
+            keys("browser_extension.sign_in", sign_in, {"key", "field"})
+            if "field" in sign_in and not _text(sign_in["field"]):
+                out.append("browser_extension.sign_in.field, when present, must be text")
+    if data.get("status") not in LIVE_STATUSES:
+        out.append("browser_extension is only for an active or beta entry")
+    platforms = data.get("platforms")
+    if not isinstance(platforms, list) or "browser-extension" not in platforms:
+        out.append("platforms must list browser-extension, because the entry has a browser_extension block")
     return out
 
 
@@ -291,6 +347,7 @@ def check(
             findings.append(f"{rel}: still has {SCAFFOLD_MARK} placeholders; fill them in or delete the lines")
         # Rules for every entry, baseline or not.
         always = [f"terms: {e}" if not e.startswith("terms") else e for e in terms_findings(data.get("terms"))]
+        always += extension_findings(data)
         if data.get("status") in LIVE_STATUSES:
             always += image_findings(data, refuse_latest=False)
         new = before is not None and slug not in before and path.stem not in before

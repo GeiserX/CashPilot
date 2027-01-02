@@ -35,6 +35,9 @@ RUST_REASON_CALL = re.compile(r"""HeldReason::coded\(\s*"(reason\.[^"]+)"\s*,"""
 RUST_SERVER_API_KEY = re.compile(r'"(api\.(?!(?:ipapi\.is|abuseipdb\.com)")[a-z0-9_]+(?:\.[a-z0-9_]+)*)"')
 # Keys the Rust worker's isolation check asks for.
 RUST_ISOLATION_KEY = re.compile(r'"(isolation_check\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)"')
+# Keys the browsers page and the browser routes ask for. A key built with format! is listed beside it.
+RUST_DESKTOPS_KEY = re.compile(r'"(desktops\.(?!css")[a-z_]+(?:\.[a-z_]+)*)"')
+RUST_DESKTOPS_BUILT = re.compile(r'format!\("desktops\.')
 # Any t( that is not a lone literal key: t(key), t(`a.${b}`), t('a.' ~ b), t('a' + b).
 ANY_CALL = re.compile(r"""(?<![\w$])t\((?!\s*\))(?!\s*(['"])[^'"]+\1\s*[,)])""")
 LISTED = re.compile(r"i18n-keys:\s*([\w.\-]+(?:\s*,\s*[\w.\-]+)*)")
@@ -82,9 +85,22 @@ def _scan() -> tuple[set[str], list[str]]:
         text = path.read_text(encoding="utf-8")
         used.update(m.group(1) for m in RUST_REASON_CALL.finditer(text))
         used.update(m.group(1) for m in RUST_ISOLATION_KEY.finditer(text))
-    for path in sorted((ROOT / "rust/apps/server/src").rglob("*.rs")):
-        text = path.read_text(encoding="utf-8")
-        used.update(m.group(1) for m in RUST_SERVER_API_KEY.finditer(text))
+    for folder in ("rust/apps/server/src", "rust/crates/pages-api/src"):
+        for path in sorted((ROOT / folder).rglob("*.rs")):
+            text = path.read_text(encoding="utf-8")
+            used.update(m.group(1) for m in RUST_SERVER_API_KEY.finditer(text))
+    for crate in ("desktops-ui", "desktop-instances-api"):
+        text = (ROOT / f"rust/crates/{crate}/src/lib.rs").read_text(encoding="utf-8")
+        used.update(m.group(1) for m in RUST_DESKTOPS_KEY.finditer(text))
+        lines = text.splitlines()
+        for number, line in enumerate(lines):
+            if not RUST_DESKTOPS_BUILT.search(line):
+                continue
+            listed = LISTED.search(lines[number - 1]) if number else None
+            if listed:
+                used.update(k.strip() for k in listed.group(1).split(","))
+            else:
+                dynamic.append(f"{crate}:{number + 1}: {line.strip()[:120]}")
     return used, dynamic
 
 

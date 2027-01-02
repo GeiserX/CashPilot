@@ -831,6 +831,78 @@
     "text": "아직 이 ID로 실행되는 머신이 있습니다. 먼저 그곳에서 서비스를 제거하십시오",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "워커가 보낸 브라우저 정보를 읽을 수 없습니다.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "이 브라우저에 다른 변경이 진행 중입니다. 잠시 후 다시 시도하십시오.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "서버가 브라우저 목록을 읽거나 저장하지 못했습니다. 이유는 서버 로그에 있습니다.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "브라우저 \"{browser}\"이(가) 이미 있습니다.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service}은(는) 서버의 카탈로그에서 브라우저 확장 프로그램이 아닙니다.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "이 워커에는 브라우저 \"{browser}\"이(가) 없습니다.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "브라우저가 실행 중이 아닙니다. 먼저 시작하십시오.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "먼저 플릿 페이지에서 이 워커를 페어링하십시오. 다른 컴퓨터의 브라우저는 고정된 연결을 통해서만 열립니다.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "서버가 이 워커의 페어링 여부를 읽지 못했습니다. 이유는 서버 로그에 있습니다.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "이 페이지를 열려면 대시보드에 로그인하십시오. API 키로는 열 수 없습니다.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "브라우저가 아직 시작되는 중입니다. 잠시 후 다시 시도하십시오.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "이 브라우저가 아직 워커에 있습니다. 다시 시도하십시오.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "워커가 이 작업을 수행하지 못했습니다. 이유는 워커 로그에 있습니다.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "워커가 제시간에 응답하지 않았습니다. 잠시 후 다시 시도하십시오.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "이 브라우저는 이미 허용된 최대 개수({max})만큼 열려 있습니다. 그중 하나를 닫고 다시 시도하십시오.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "브라우저 화면을 이미 허용된 최대 개수({max})만큼 열어 두었습니다. 그중 하나를 닫고 다시 시도하십시오.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "워커가 제시간에 응답하지 않았습니다. 아직 작업 중일 수 있습니다.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "이 워커는 4.1보다 오래되어 브라우저를 실행할 수 없습니다. 먼저 업데이트하십시오.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "자기 자신은 삭제할 수 없습니다",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "제공업체의 안내에 따라 설정하십시오. CashPilot Club은 잔액을 읽을 수 없으므로 수익은 제공업체의 대시보드에서 확인하십시오.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "서비스를 불러올 수 없습니다. API가 실행 중입니까?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "{platforms} 전용 — 수익은 제공업체의 대시보드에서 확인하십시오",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>추적 풀입니다.</strong> CashPilot Club은 이 풀용 채굴기를 실행하지 않습니다. 직접 운영하는 채굴기를 풀에 연결한 다음 지급 주소를 저장하면 CashPilot Club이 풀에 보관된 잔액을 읽습니다.",
@@ -6359,6 +6431,10 @@
     "text": "메인",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "브라우저",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "카탈로그",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "새 지갑",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "그런 다음 카탈로그에서 브라우저 확장 프로그램인 서비스를 열고 이 브라우저에 추가하십시오.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "이름",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "브라우저 추가",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "브라우저 추가",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "서버",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "브라우저는 실행되는 서버의 연결을 사용합니다. 아직 프록시를 사용할 수 없습니다.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "이 브라우저의 모든 사이트에서 로그아웃되고, 지갑 등 확장 프로그램이 저장한 내용이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "{name}과(와) 로그인을 삭제하시겠습니까?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "브라우저가 중지되고 확장 프로그램은 더 이상 수익을 내지 않습니다. 로그인은 서버에 남습니다.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "{name}을(를) 삭제하시겠습니까?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "지금 브라우저를 실행할 수 있는 서버가 없습니다. 버전 4.1 이상의 온라인 워커가 필요합니다.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "목록을 새로 고치지 못했습니다. {time} 기준 상태를 표시합니다.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "이 브라우저에 추가",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "확장 프로그램을 추가했습니다. 브라우저를 열고 로그인하십시오.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "확장 프로그램을 추가하는 중입니다. 1분 정도 걸릴 수 있습니다.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "이 브라우저는 직접 사용하는 브라우저와 별도로 서버에서 실행됩니다.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "브라우저 열기",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "서버의 브라우저에서 실행",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker}은(는) 4.1보다 오래되어 브라우저를 실행할 수 없습니다. 먼저 업데이트하십시오.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "브라우저 목록으로 돌아가기",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "브라우저에 연결하는 중입니다.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "연결이 종료되었습니다. 브라우저는 계속 실행됩니다. 한동안 아무도 사용하지 않아도 연결이 종료됩니다.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "전체 화면",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "화면이 선택되어 있는 동안 키 입력은 이 브라우저로 전달됩니다. 페이지로 돌아가려면 Esc를 두 번 누르십시오.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "화면을 열 수 없습니다. 다른 컴퓨터의 워커는 먼저 이 서버와 페어링해야 합니다. 그렇지 않으면 입력하는 비밀번호가 보호되지 않은 채 네트워크를 지나갑니다.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "이 브라우저는 실행 중이 아닙니다.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "보내기",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "브라우저가 시작되는 중입니다.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "화면 제어",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "텍스트 입력",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "텍스트는 브라우저에서 선택된 필드에 한 번 입력됩니다. 저장되지 않습니다.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "브라우저에 입력할 텍스트 또는 비밀번호",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "현금화",
@@ -7142,6 +7346,262 @@
   "dashboard.waiting.title": {
     "text": "대기 중인 돈",
     "source": "ef3f211f1dda"
+  },
+  "desktops.add": {
+    "text": "브라우저 추가",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "로그인 만료됨",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "로그인됨",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "로그인 안 됨",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "아직 설치되지 않음",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "로그인 상태 알 수 없음",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "{date}까지",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "컨테이너 제한",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "인터넷으로 나가는 경로",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "확장 프로그램 목록",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "원격 제어",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Chrome 샌드박스",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Docker 접근",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "다른 검사",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "{date}에 확인함",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "증명 복사",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "삭제",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "브라우저 삭제, 로그인은 유지",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "브라우저와 로그인 삭제",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "로그인을 삭제하면 이 브라우저의 모든 사이트에서 로그아웃됩니다. 되돌릴 수 없습니다.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "아직 브라우저가 없습니다. 일부 수익 서비스는 브라우저 확장 프로그램으로만 제공됩니다. 브라우저를 추가하면 직접 사용하는 브라우저와 분리해 여기에서 실행할 수 있습니다.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "아직 확장 프로그램이 없습니다",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "브라우저",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "약해짐",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "정상",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "실패",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "확인 안 됨",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "차단벽 뒤에 있음, 보호 계층 하나 없음",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "차단벽 뒤에 있음, 확인이 완전하지 않음",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "안전함이 입증됨",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "안전하지 않음",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "아직 확인되지 않음",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "이 머신의 자체 연결",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "프록시 {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "연결 알 수 없음",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "시작",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "오류",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "보류됨",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "실행 중",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "시작 중",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "중지됨",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "알 수 없음",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "중지",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "브라우저",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "{worker}의 새 브라우저",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{worker}의 {name}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "{name}에는 VPN이나 데이터 센터 연결을 사용하지 마세요.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "두 워커의 공용 주소를 알 수 없거나 비교할 수 없어 한 가구로 계산합니다. 서로 다른 집에 있다면 {worker}의 CASHPILOT_EGRESS_IP를 해당 워커의 공용 IPv4 주소로 설정하세요.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "두 워커의 공용 주소를 알 수 없거나 비교할 수 없어 한 가구로 계산합니다. 서로 다른 집에 있다면 {worker}와(과) {other}의 CASHPILOT_EGRESS_IP를 각각 자신의 공용 IPv4 주소로 설정하세요.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "{worker}의 브라우저 \"{browser}\"이(가) 이미 사용하고 있습니다.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker}이(가) 이미 컨테이너로 실행하고 있습니다.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "가구(같은 공용 인터넷 주소)마다 {name}을(를) 하나만 실행할 수 있습니다.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "두 워커가 공용 주소 하나를 함께 사용합니다.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker}이(가) 응답하지 않으므로 이미 하나가 있을 수 있습니다. {worker}을(를) 다시 시작하거나, 더 이상 없다면 CashPilot Club에서 제거하세요.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "{name} 약관에는 서버나 컨테이너가 허용되는지 나와 있지 않습니다. {name} 측에서 계정을 제한하거나 폐쇄할 수 있습니다.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "가구(같은 공용 인터넷 주소)마다 {name}을(를) 하나만 실행하세요.",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name}에는 집의 인터넷 연결이 필요하므로 {name}이(가) 있는 브라우저는 프록시를 사용할 수 없습니다.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "{name} 약관, {date}에 확인함",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker}이(가) 응답하지 않아 해당 브라우저가 목록에 없습니다.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Chrome 업데이트",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "지금 확인",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "열기",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "브라우저 목록으로 돌아가기",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "{name} 화면",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "계정 및 다중 계정 규칙은 무엇인가요?",
@@ -9804,8 +10264,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "포트 <code>{port}</code>가 공개되어 있으면 머신과 휴대폰은 지원이 추가된 뒤 그곳에서 TLS로 보고할 수 있습니다. 이 키는 그때 확인할 수 있도록 표시됩니다. 그 전까지는 다른 머신이 이 UI로 가장하는 것을 막지 못합니다.",
-    "source": "7e48313eac82"
+    "text": "포트 <code>{port}</code>가 공개되어 있으면 워커는 그곳에서 TLS로 보고할 수 있습니다. 이 키를 CASHPILOT_UI_KEY로 가진 워커는 아래에서 페어링하면 이 서버하고만 통신합니다. Desktop은 아직 이 키를 확인하지 않습니다.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "플릿 포트가 꺼져 있습니다(CASHPILOT_FLEET_PORT=off).",
@@ -9978,6 +10438,114 @@
   "fleet.key.unknown": {
     "text": "알 수 없음",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "승인되었습니다. 30분 안에 다음 보고가 오면 그때 이 워커의 연결이 고정됩니다.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "고정 안 됨: 포트 {port} 닫힘",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "이 서버의 플릿 포트가 열려 있지 않습니다. 이유는 이 페이지의 \"머신 추가\"에 표시됩니다. 포트가 열릴 때까지 이 워커는 암호화되지 않은 HTTP로 보고합니다.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "이 워커가 이 서버의 플릿 포트에 연결하지 못해 암호화되지 않은 HTTP로 보고합니다. 서버에서 포트 {port}를 공개하고 방화벽에서 허용하십시오.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "{address}에 있는 두 번째 워커가 같은 ID 정보를 사용해 거부되었습니다. 이 워커의 데이터 폴더를 복사한 것으로 보입니다. 그 워커에 빈 데이터 폴더를 지정하면 별도의 워커로 참여합니다.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "워커 ID:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "이전 방식(고정되지 않은 HTTP)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "이 워커와 이 서버는 4.0에서처럼 암호화되지 않은 HTTP로 통신합니다. 연결을 고정하려면 \"머신 추가\"의 CASHPILOT_UI_KEY 및 CASHPILOT_UI_FLEET_URL 줄을 워커 컨테이너에 추가하고 컨테이너를 다시 만드십시오. 서비스는 계속 실행됩니다.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "다른 키 쌍",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "이 워커의 키를 가진 무언가가 다른 키 쌍을 제시하여 서버가 거부했습니다. 이 워커에 새 데이터 폴더를 지정했다면 아래 ID를 워커 컨테이너 로그의 ID와 비교한 다음 \"페어링\"을 누르십시오. 그렇지 않다면 누군가 워커의 키를 복사했을 수 있습니다.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "고정 안 됨: 키 쌍 없음",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "이 워커가 /data에 있는 키 파일을 읽거나 쓸 수 없어 암호화되지 않은 HTTP로 보고합니다. 이유는 워커 컨테이너 로그에 있습니다.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "페어링",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "이 ID로 {name} 워커를 페어링하시겠습니까?\n\n{id}\n\n워커 컨테이너 로그에 같은 ID가 표시될 때만 \"페어링\"을 누르십시오. 그 후 서버와 이 워커는 서로의 암호화되지 않은 HTTP를 거부합니다. 서비스는 계속 실행됩니다.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} 워커가 승인되었습니다. 다음 보고 때 연결이 고정됩니다.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "고정됨",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "이 워커와 이 서버는 연결할 때마다 서로의 키를 확인합니다.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "고정됨: 암호화되지 않은 HTTP 거부됨",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "이 워커의 키가 암호화되지 않은 HTTP로 사용되어 서버가 거부했습니다. 워커를 4.0으로 되돌렸거나 페어링을 해제했다면 \"이전 방식으로 되돌리기\"를 누르십시오. 그렇지 않다면 누군가 워커의 키를 복사했을 수 있습니다.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "이 키 쌍은 이미 {name} 워커의 것입니다. 이 워커에 빈 데이터 폴더를 지정하면 자체 키 쌍을 만듭니다.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "워커에서만 고정됨",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "이 워커의 연결은 고정되어 있지만 이 서버는 이를 알지 못합니다. 예를 들어 백업을 복원한 뒤에 그럴 수 있습니다. 다시 페어링할 때까지 워커는 이 서버의 명령을 거부합니다. 아래 ID를 워커 컨테이너 로그의 ID와 비교한 다음 \"페어링\"을 누르십시오.",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "이전 방식으로 되돌리기",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "{name} 워커를 암호화되지 않은 HTTP로 되돌리시겠습니까?\n\n이 서버와 열려 있는 연결이 지금 종료됩니다. 그런 다음 워커의 머신에서 다음을 실행하십시오:\ndocker exec <your worker container> cashpilot unpair\n\n워커의 키는 그대로 유지됩니다. 이 워커를 페어링하기 전에 누군가 네트워크에서 그 키를 읽었다면 그 사람은 키를 다시 사용할 수 있게 됩니다. 워커에 새 키를 주려면 대신 워커를 제거하십시오. 새 키로 다시 참여합니다.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} 워커가 다시 암호화되지 않은 HTTP를 사용합니다",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "이전 방식(HTTP): 아직 페어링되지 않음",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "이 ID를 워커 컨테이너 로그의 ID와 비교하십시오. 같으면 \"페어링\"을 누르십시오.",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "플릿 데이터를 불러오지 못했습니다: {error}",
@@ -13078,6 +13646,118 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard 파일",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "브라우저의 컨테이너가 생성된 후 변경되었습니다({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "이 워커가 브라우저의 컨테이너를 읽지 못했습니다({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "이 워커의 CASHPILOT_CONTAINER_DNS가 주소 목록이 아닙니다.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "이 워커의 Docker가 이 작업을 수행하지 못했습니다({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "이 워커에서 Docker가 응답하지 않습니다({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "브라우저 \"{browser}\"이(가) 이미 있습니다.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "브라우저가 시작 직후 종료되었습니다.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "이 워커가 차단벽을 설치하지 못했습니다({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "이 워커의 차단벽이 완전하지 않으므로 워커가 복원할 때까지 브라우저는 중지된 상태로 유지됩니다.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "이 워커에서 네트워크 격리가 켜져 있지 않습니다(모드: {mode}). 브라우저는 네트워크 격리 안에서만 실행됩니다.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "이 워커가 차단벽을 읽지 못했으므로({error}) 브라우저는 중지된 상태로 유지됩니다.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "이 워커가 브라우저 목록 {file}을(를) 읽지 못했습니다({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "이 워커가 브라우저 목록을 저장하지 못했습니다({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "이름은 1~{max}자입니다.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "이름이 {name}인 컨테이너가 있으며, 이 워커가 만든 것이 아닙니다.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "브라우저가 네트워크 주소 없이 시작되었습니다.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "이 워커는 개발 빌드이므로 사용할 수 있는 브라우저 이미지가 없습니다.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "이 버전에서는 브라우저를 프록시 뒤에서 실행할 수 없습니다. 프록시 없이 브라우저를 추가하십시오.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "이 워커에는 이 브라우저의 기록이 없습니다.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service}은(는) 이 워커의 카탈로그에서 브라우저 확장 프로그램이 아닙니다.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "이 워커는 브라우저 \"{browser}\"을(를) 가지고 있지 않습니다.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "브라우저는 지금 실행되면 안 되지만 이 워커가 중지하지 못했습니다({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "이 워커에 CASHPILOT_PROXIED_ONLY가 설정되어 있으므로 여기서는 브라우저가 실행되지 않습니다. 이 버전에서는 브라우저가 프록시를 사용할 수 없습니다.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "이 머신의 Docker 소켓 프록시가 이 작업을 거부했습니다. 이 워커보다 오래된 버전이기 때문일 가능성이 큽니다. 새 cashpilot-socket-proxy 이미지를 가져와 컨테이너를 다시 만든 다음 다시 시도하십시오. 프록시의 응답: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image}을(를) 다운로드하지 못했습니다({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "이 워커는 이 브라우저가 인터넷에 어떻게 연결되어야 하는지 알 수 없으므로 브라우저는 중지된 상태로 유지됩니다. 연결을 다시 선택하거나 워커를 업데이트하십시오.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "워커 하나는 브라우저를 최대 {max}개까지 실행합니다.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "이름이 {name}인 볼륨이 있으며, 이 워커가 만든 것이 아닙니다. 먼저 이름을 바꾸거나 제거하십시오.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "이 호스트에서 LAN 차단벽이 완전하지 않으므로, 워커가 차단벽을 복구할 때까지 노드는 중지된 채로 있습니다",

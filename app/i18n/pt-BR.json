@@ -831,6 +831,78 @@
     "text": "Uma máquina ainda roda com este ID; remova o serviço de lá primeiro",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Não foi possível ler a resposta do worker sobre os navegadores dele.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Outra alteração neste navegador está em andamento. Tente de novo em instantes.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "O servidor não conseguiu ler ou salvar a lista de navegadores. O motivo está no log dele.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "O navegador \"{browser}\" já existe.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} não é uma extensão de navegador no catálogo do servidor.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Não há nenhum navegador \"{browser}\" neste worker.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "O navegador não está em execução. Inicie-o primeiro.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Primeiro, pareie este worker na página Frota. Um navegador em outra máquina só abre pela conexão fixada.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "O servidor não conseguiu ler se este worker está pareado. O motivo está no log dele.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Entre no painel para abrir esta página. Uma chave de API não pode abri-la.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "O navegador ainda está iniciando. Tente de novo em instantes.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "O worker ainda tem este navegador. Tente de novo.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "O worker não conseguiu fazer isso. O motivo está no log dele.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "O worker não respondeu a tempo. Tente de novo em instantes.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Este navegador já está aberto em todos os lugares permitidos ({max}). Feche um deles e tente de novo.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Você já tem abertas todas as telas de navegador permitidas ({max}). Feche uma delas e tente de novo.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "O worker não respondeu a tempo. Talvez ele ainda esteja trabalhando nisso.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Este worker é anterior à versão 4.1 e não pode executar navegadores. Atualize-o primeiro.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Você não pode excluir a si mesmo",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Configure seguindo as instruções do provedor. O CashPilot Club não consegue ler o saldo, então confira seus ganhos no painel do provedor.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Não foi possível carregar os serviços. A API está rodando?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Somente {platforms} — confira seus ganhos no painel do provedor",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool acompanhado.</strong> O CashPilot Club não executa nenhum minerador para ele. Aponte seu próprio minerador para o pool, depois salve seu endereço de pagamento e o CashPilot Club lê o saldo que o pool mantém para você.",
@@ -6359,6 +6431,10 @@
     "text": "Principal",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Navegadores",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Catálogo",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Sua nova carteira",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Depois, abra no catálogo um serviço que seja uma extensão de navegador e adicione-o a este navegador.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Nome",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Adicionar um navegador",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Adicionar um navegador",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Servidor",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "O navegador usa a conexão do servidor dele. Ele ainda não pode usar um proxy.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Isso desconecta você de todos os sites neste navegador e exclui o que as extensões dele salvaram, por exemplo uma carteira. Isso não pode ser desfeito.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Excluir {name} e os logins dele?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "O navegador para e as extensões dele deixam de ganhar. Os logins dele continuam no servidor.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Excluir {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Nenhum servidor pode executar um navegador agora. É preciso um worker da versão 4.1 ou mais nova que esteja online.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Não foi possível atualizar a lista. Ela mostra o estado de {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Adicionar a este navegador",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "A extensão foi adicionada. Abra o navegador e faça login nela.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Adicionando a extensão. Isso pode levar um minuto.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "O navegador roda no seu servidor, separado do que você usa.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Abrir o navegador",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Executar em um navegador no seu servidor",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} é anterior à versão 4.1 e não pode executar navegadores. Atualize-o primeiro.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Voltar aos navegadores",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Conectando ao navegador.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "A conexão terminou. O navegador continua em execução. Uma conexão também termina quando ninguém a usa por algum tempo.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Tela cheia",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "As teclas vão para este navegador enquanto a tela dele está selecionada. Pressione Esc duas vezes para voltar à página.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Não foi possível abrir a tela. Um worker em outra máquina precisa primeiro ser pareado com este servidor; sem isso, as senhas que você digita passariam pela rede sem proteção.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Este navegador não está em execução.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Enviar",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "O navegador está iniciando.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Controles da tela",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Digitar texto",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "O texto é digitado uma vez no campo selecionado no navegador. Ele não é salvo.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Texto ou senha para digitar no navegador",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Sacar",
@@ -7142,6 +7346,262 @@
   "dashboard.waiting.title": {
     "text": "Dinheiro aguardando",
     "source": "ef3f211f1dda"
+  },
+  "desktops.add": {
+    "text": "Adicionar um navegador",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Login expirado",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Conectado",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Não conectado",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Ainda não instalada",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Estado do login desconhecido",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "até {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Limites do contêiner",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Saída para a internet",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Lista de extensões",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Controle remoto",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Sandbox do Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Acesso ao Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Outra verificação",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Verificado em {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Copiar a prova",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Excluir",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Excluir o navegador e manter os logins",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Excluir o navegador e os logins",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Excluir os logins desconecta você de todos os sites neste navegador. Isso não pode ser desfeito.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Ainda não há navegadores. Alguns serviços de ganhos existem só como extensão de navegador. Adicione um navegador para executá-los aqui, separados do navegador que você usa.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Ainda não há extensões",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Navegadores",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Mais fraco",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Em ordem",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Falhou",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Não verificado",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Atrás da barreira, falta uma camada",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Atrás da barreira, não totalmente verificado",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Segurança comprovada",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Não seguro",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Ainda não verificado",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "A conexão própria desta máquina",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Conexão desconhecida",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Iniciar",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Erro",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Retido",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Em execução",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Iniciando",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Parado",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Desconhecido",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Parar",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Navegador",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Novo navegador em {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} em {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "Não use VPN nem conexão de data center com {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Os endereços públicos deles não são conhecidos ou não podem ser comparados, então os dois workers contam como uma só residência. Se estão em casas diferentes, defina CASHPILOT_EGRESS_IP em {worker} com o endereço IPv4 público dele.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Os endereços públicos deles não são conhecidos ou não podem ser comparados, então os dois workers contam como uma só residência. Se estão em casas diferentes, defina CASHPILOT_EGRESS_IP em {worker} e em {other}, cada um com o próprio endereço IPv4 público.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "O navegador \"{browser}\" em {worker} já o usa.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} já o executa como contêiner.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "Só um {name} pode rodar em cada residência (o mesmo endereço público de internet).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Os dois workers compartilham um mesmo endereço público.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} não responde, então talvez já tenha um. Inicie {worker} de novo, ou remova-o do CashPilot Club se ele não existe mais.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Os termos de {name} não dizem se servidores ou contêineres são permitidos. {name} pode limitar ou encerrar sua conta.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Execute apenas um {name} por residência (o mesmo endereço público de internet).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} precisa da sua conexão residencial, então um navegador com {name} não pode usar um proxy.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "Termos de {name}, lidos em {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} não responde, então os navegadores dele não aparecem na lista.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Atualizar o Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Verificar agora",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Abrir",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Voltar aos navegadores",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Tela de {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "Quais são as regras de conta e multicontas?",
@@ -9804,8 +10264,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Se a porta <code>{port}</code> estiver publicada, máquinas e celulares poderão se reportar por TLS nela quando tiverem suporte. Esta chave aparece para que a confiram então. Até lá, ela não impede que outra máquina se passe por esta UI.",
-    "source": "7e48313eac82"
+    "text": "Se a porta <code>{port}</code> estiver publicada, os workers podem se reportar por TLS nela. Um worker que tem esta chave como CASHPILOT_UI_KEY só fala com este servidor depois que você o parear abaixo. O Desktop ainda não confere esta chave.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "A porta da frota está desligada (CASHPILOT_FLEET_PORT=off).",
@@ -9978,6 +10438,114 @@
   "fleet.key.unknown": {
     "text": "Desconhecida",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Aprovado. A conexão deste worker será fixada no próximo relatório dele, se ele chegar em até 30 minutos.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Não fixada: porta {port} fechada",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "A porta da frota deste servidor não está aberta. \"Adicionar uma máquina\", nesta página, mostra por quê. Até ela abrir, este worker se reporta por HTTP sem criptografia.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Este worker não conseguiu alcançar a porta da frota deste servidor, então se reporta por HTTP sem criptografia. Publique a porta {port} no servidor e libere-a no firewall.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "Um segundo worker em {address} usa a mesma identidade e foi recusado. Parece uma cópia da pasta de dados deste worker. Dê a esse outro uma pasta de dados vazia, para que ele entre como um worker próprio.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID do worker:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Modo antigo (HTTP não fixado)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Este worker e este servidor se comunicam por HTTP sem criptografia, como na 4.0. Para fixar a conexão, adicione ao seu contêiner do worker as linhas CASHPILOT_UI_KEY e CASHPILOT_UI_FLEET_URL de \"Adicionar uma máquina\" e recrie-o. Os serviços dele continuam rodando.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Outro par de chaves",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Algo com a chave deste worker mostra outro par de chaves, e o servidor o recusou. Se você deu a este worker uma nova pasta de dados, compare o ID abaixo com o do log do seu contêiner do worker e clique em \"Parear\". Se não deu, alguém pode ter copiado a chave do worker.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Não fixada: sem par de chaves",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Este worker não consegue ler ou gravar os arquivos de chave em /data, então se reporta por HTTP sem criptografia. O log do seu contêiner do worker diz por quê.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Parear",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "Parear {name} com este ID?\n\n{id}\n\nClique em \"Parear\" somente se o log do seu contêiner do worker mostrar o mesmo ID. Depois disso, o servidor e este worker recusam o HTTP sem criptografia um do outro. Os serviços dele continuam rodando.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} foi aprovado. A conexão será fixada no próximo relatório.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Conexão fixada",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Este worker e este servidor conferem a chave um do outro em cada conexão.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Fixada: HTTP sem criptografia recusado",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "A chave deste worker foi usada por HTTP sem criptografia, e o servidor a recusou. Se você voltou o worker para a 4.0 ou o despareou, clique em \"Voltar ao modo antigo\". Se não, alguém pode ter copiado a chave do worker.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Este par de chaves já pertence a {name}. Dê a este worker uma pasta de dados vazia, para que ele crie um par de chaves próprio.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Fixada só no worker",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "A conexão deste worker está fixada, mas este servidor não sabe disso, por exemplo depois que você restaurou um backup. O worker recusa comandos deste servidor até você pareá-lo de novo. Compare o ID abaixo com o do log do seu contêiner do worker e clique em \"Parear\".",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Voltar ao modo antigo",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "Voltar {name} para HTTP sem criptografia?\n\nAs conexões abertas dele com este servidor terminam agora. Depois, execute isto na máquina do worker:\ndocker exec <your worker container> cashpilot unpair\n\nO worker mantém a chave. Se alguém leu essa chave na sua rede antes de você parear este worker, ela volta a funcionar para essa pessoa. Para dar uma chave nova ao worker, remova-o em vez disso: ele entra de novo com uma nova.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} voltou a usar HTTP sem criptografia",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Modo antigo (HTTP): ainda não pareado",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Compare este ID com o do log do seu contêiner do worker. Se forem iguais, clique em \"Parear\".",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Falha ao carregar os dados da frota: {error}",
@@ -13078,6 +13646,118 @@
   "proxies.secret.wg_config": {
     "text": "Arquivo WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "O contêiner do navegador mudou depois de ser criado ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Este worker não conseguiu ler o contêiner do navegador ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS neste worker não é uma lista de endereços.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "O Docker neste worker não conseguiu fazer isso ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "O Docker não responde neste worker ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "O navegador \"{browser}\" já existe.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "O navegador encerrou logo depois de iniciar.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Este worker não conseguiu colocar a barreira dele no lugar ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "A barreira deste worker não está completa, então o navegador fica parado até o worker restaurá-la.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "O isolamento de rede não está ativado neste worker (o modo dele é {mode}), e um navegador só roda atrás dele.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Este worker não conseguiu ler a barreira dele ({error}), então o navegador fica parado.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Este worker não conseguiu ler a lista de navegadores dele, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Este worker não conseguiu salvar a lista de navegadores dele ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Um nome tem de 1 a {max} caracteres.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Existe um contêiner chamado {name} que este worker não criou.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "O navegador iniciou sem um endereço de rede.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Este worker é uma compilação de desenvolvimento, então não há imagem de navegador para ele.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Nesta versão, um navegador não pode funcionar atrás de um proxy. Adicione o navegador sem proxy.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Este worker não tem nenhum registro deste navegador.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} não é uma extensão de navegador no catálogo deste worker.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Este worker não tem nenhum navegador \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "O navegador não pode rodar agora, e este worker não conseguiu pará-lo ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "CASHPILOT_PROXIED_ONLY está definido neste worker, então nenhum navegador funciona nele. Nesta versão, um navegador não pode usar um proxy.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "O proxy do socket do Docker desta máquina recusou isto, muito provavelmente porque é mais antigo que este worker. Baixe a nova imagem cashpilot-socket-proxy e recrie o contêiner dela, depois tente de novo. A resposta dele: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Não foi possível baixar {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Este worker não sabe como este navegador deve acessar a internet, então o navegador fica parado. Escolha a conexão dele de novo ou atualize o worker.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Um worker executa no máximo {max} navegadores.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Existe um volume chamado {name} que este worker não criou. Renomeie-o ou remova-o primeiro.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "a barreira da LAN não está completa neste host, então o nó continua parado até o worker restaurá-la",

@@ -14,6 +14,7 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use cashpilot_config::secrets::Secret;
+use cashpilot_fleet_tls::connections::{Closable, Registered};
 use cashpilot_server_auth::{AuthMethod, AuthState, Principal, Role, verify_password};
 use cashpilot_store_server::ServerStore;
 use regex::Regex;
@@ -28,6 +29,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     fleet_bridge::is_phone_system_info,
+    fleet_links::{self, Outgoing},
     live_routes::load_catalog,
     outside::{ReadError, read_capped},
 };
@@ -46,6 +48,8 @@ const WORKER_TEXT_MAX: usize = 400;
 /// The largest answer read from a worker. The largest it sends is a backup bundle: 64 MiB of
 /// archive in base64, below 87 MiB. Container logs stop at 32 MiB before JSON escaping.
 const MAX_WORKER_ANSWER: usize = 128 * 1024 * 1024;
+/// The same about its browsers. The server reads these for everybody who opens that page.
+const MAX_BROWSER_ANSWER: usize = 1024 * 1024;
 const MASK_MIN_LEN: usize = 8;
 const START_SETTLE_SECONDS: u64 = 120;
 const SIDECAR_STOP_SECONDS: u64 = 10;
@@ -55,6 +59,7 @@ pub(crate) enum ApiErrorKind {
     WorkerRefusedKey,
     MalformedWorkerJson,
     WorkerFailed,
+    AnswerTooLarge,
 }
 
 /// Structured HTTP error produced by server -> worker proxy operations.
@@ -345,6 +350,7 @@ pub fn confirmed_worker_key(store: &ServerStore, worker: &WorkerRecord) -> Optio
 async fn get_verified_worker_url(
     store: &ServerStore,
     worker: Option<&WorkerRecord>,
+    pinned: bool,
     lang: &str,
 ) -> Result<(url::Url, Option<String>, Option<std::net::SocketAddr>), ApiError> {
     let Some(worker) = worker else {
@@ -385,10 +391,21 @@ async fn get_verified_worker_url(
             ),
         ));
     }
-    let base_url = url::Url::parse(raw).map_err(|_| bad("api.worker_url_has_no_host"))?;
+    let mut base_url = url::Url::parse(raw).map_err(|_| bad("api.worker_url_has_no_host"))?;
     if !base_url.username().is_empty() || base_url.password().is_some() || raw.contains('\\') {
         return Err(bad("api.worker_s_address_cannot_parsed"));
     }
+    // The worker's one port speaks TLS too, so a pinned worker keeps the address it reports.
+    let https;
+    let raw = if pinned && base_url.scheme() == "http" {
+        let port = base_url.port_or_known_default();
+        let _ = base_url.set_scheme("https");
+        let _ = base_url.set_port(port);
+        https = base_url.to_string();
+        https.as_str()
+    } else {
+        raw
+    };
     let pin = crate::worker_url::pin(&base_url, raw, lang).await?;
     let Some(own_key) = confirmed_worker_key(store, worker) else {
         let key = if worker.key_confirmed && !worker.client_id.is_empty() {
@@ -494,9 +511,14 @@ pub(crate) fn outbound_client_builder() -> Result<reqwest::ClientBuilder, ()> {
         .map_err(|_| ())
 }
 
+/// The client for one call to a worker. Without `pinned_tls` it sends nothing when the worker got
+/// its pin in the meantime.
 pub(crate) fn http_client(
+    store: &ServerStore,
+    worker_id: i64,
     host: &str,
     pin: Option<std::net::SocketAddr>,
+    pinned_tls: Option<rustls::ClientConfig>,
     locale: &str,
 ) -> Result<reqwest::Client, ApiError> {
     let fail = || {
@@ -507,7 +529,18 @@ pub(crate) fn http_client(
     };
     // Keep the original authority for Host, TLS SNI and certificate checks.
     // Worker calls on the LAN bypass outbound proxy environment variables.
-    let mut builder = tls_client_builder().map_err(|_| fail())?;
+    let mut builder = match pinned_tls {
+        Some(tls) => reqwest::Client::builder()
+            .tls_backend_preconfigured(tls)
+            .https_only(true)
+            .no_proxy(),
+        None => tls_client_builder()
+            .map_err(|_| fail())?
+            .connector_layer(fleet_links::PinCheck {
+                store: store.clone(),
+                worker_id,
+            }),
+    };
     if let Some(addr) = pin {
         builder = builder.resolve(host, addr);
     }
@@ -624,6 +657,9 @@ fn safe_worker_detail(body: &Value) -> Option<Value> {
             "expected_containers": targets,
             "group_approval": proof,
         }));
+    }
+    if error == cashpilot_desktop_instances_api::REFUSAL {
+        return crate::desktops::safe_refusal(detail);
     }
     if error == "proxied_copy_stopped" {
         return Some(json!({
@@ -1172,6 +1208,122 @@ pub async fn proxy_to_worker(
     .await
 }
 
+async fn outgoing(
+    store: &ServerStore,
+    worker_id: i64,
+    stream: bool,
+    locale: &str,
+) -> Result<Outgoing, ApiError> {
+    fleet_links::outgoing(store, worker_id, stream)
+        .await
+        .map_err(|why| {
+            // Without the pin there is no safe way to this worker.
+            eprintln!("WARNING: Worker {worker_id} cannot be called: {why}");
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                tr(locale, "api.worker_communication_failed", Value::Null),
+            )
+        })
+}
+
+/// An upgraded connection to a worker. It ends by itself when the worker is removed, unpaired,
+/// or pinned while the stream runs over plain HTTP.
+pub type WorkerStream = Closable<reqwest::Upgraded>;
+
+/// How long a worker may take to answer an upgrade request.
+const UPGRADE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The `error` code when a worker answers an upgrade with `404` or `409`.
+pub const STREAM_REFUSED: &str = "worker_stream_refused";
+
+/// Open `path` on a worker with the worker's own key and upgrade the connection to `protocol`.
+///
+/// A pinned worker is always reached over pinned TLS. For another worker, `plain_ok` decides
+/// with the address the connection really goes to; it is asked before anything is sent.
+pub async fn open_worker_stream(
+    store: &ServerStore,
+    worker_id: i64,
+    path: &str,
+    protocol: &str,
+    headers: &[(String, String)],
+    locale: &str,
+    plain_ok: impl Fn(std::net::SocketAddr) -> bool,
+) -> Result<WorkerStream, ApiError> {
+    validate_worker_path(path)?;
+    let failed = || {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            tr(locale, "api.worker_communication_failed", Value::Null),
+        )
+    };
+    let Outgoing { registered, tls } = outgoing(store, worker_id, true, locale).await?;
+    let worker = try_worker(store, worker_id)?;
+    let (base, key, addr) =
+        get_verified_worker_url(store, worker.as_ref(), tls.is_some(), locale).await?;
+    if tls.is_none() {
+        let port = base.port_or_known_default().unwrap_or_default();
+        let target = addr.or_else(|| match base.host()? {
+            url::Host::Ipv4(ip) => Some((ip, port).into()),
+            url::Host::Ipv6(ip) => Some((ip, port).into()),
+            url::Host::Domain(_) => None,
+        });
+        if !target.is_some_and(plain_ok) {
+            return Err(failed());
+        }
+    }
+    let url = crate::worker_url::join_path(&base, path);
+    let host = url.host_str().unwrap_or_default();
+    let client = http_client(store, worker_id, host, addr, tls, locale)?;
+    let mut request = client
+        .get(url)
+        .version(reqwest::Version::HTTP_11)
+        .header(reqwest::header::CONNECTION, "Upgrade")
+        .header(reqwest::header::UPGRADE, protocol)
+        .header(reqwest::header::ACCEPT_LANGUAGE, locale);
+    if let Some(key) = key {
+        request = request.bearer_auth(key);
+    }
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    let answer = async {
+        let answer = tokio::time::timeout(UPGRADE_TIMEOUT, request.send())
+            .await
+            .map_err(|_| failed())?
+            .map_err(|_| failed())?;
+        match answer.status() {
+            StatusCode::SWITCHING_PROTOCOLS => answer.upgrade().await.map_err(|_| failed()),
+            StatusCode::UNAUTHORIZED => Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                tr(locale, "api.worker_refused_our_key", Value::Null),
+            )
+            .with_kind(ApiErrorKind::WorkerRefusedKey)),
+            // Nothing to open there, or not now. The worker's own text stays here: the page has a
+            // translated one for this code.
+            status @ (StatusCode::NOT_FOUND | StatusCode::CONFLICT) => {
+                Err(ApiError::new(status, json!({"error": STREAM_REFUSED})))
+            }
+            status => Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                worker_failure_text(status.as_u16()),
+            )),
+        }
+    };
+    let upgraded = tokio::select! {
+        upgraded = answer => upgraded?,
+        () = Registered::wait(registered.watch()) => return Err(failed()),
+    };
+    let (stream, mut closer) = Closable::new(upgraded);
+    tokio::spawn(async move {
+        tokio::select! {
+            () = closer.gone() => return,
+            () = Registered::wait(registered.watch()) => {}
+        }
+        closer.close();
+    });
+    Ok(stream)
+}
+
 /// Port of `app/main.py:_proxy_to_worker` with `marked` and `allow_plain_http` options
 /// used by `POST /api/restore` (`_proxy_worker_restore`).
 #[allow(clippy::too_many_arguments)]
@@ -1190,6 +1342,7 @@ pub async fn proxy_to_worker_with_options(
     allow_plain_http: bool,
 ) -> Result<Value, ApiError> {
     validate_worker_path(path)?;
+    let Outgoing { registered, tls } = outgoing(store, worker_id, false, locale).await?;
     let worker = try_worker(store, worker_id)?;
     let desktop_projected: Option<Value> = if let Some(body) = json_body
         && worker.as_ref().is_some_and(WorkerRecord::is_desktop)
@@ -1200,7 +1353,7 @@ pub async fn proxy_to_worker_with_options(
     };
     let effective_body = desktop_projected.as_ref().or(json_body);
     let (mut parsed_url, auth_key, pin) =
-        get_verified_worker_url(store, worker.as_ref(), locale).await?;
+        get_verified_worker_url(store, worker.as_ref(), tls.is_some(), locale).await?;
     if !allow_plain_http && parsed_url.scheme() != "https" {
         let name = worker
             .as_ref()
@@ -1231,7 +1384,8 @@ pub async fn proxy_to_worker_with_options(
             pairs.append_pair(k, v);
         }
     }
-    let client = http_client(parsed_url.host_str().unwrap_or_default(), pin, locale)?;
+    let host = parsed_url.host_str().unwrap_or_default();
+    let client = http_client(store, worker_id, host, pin, tls, locale)?;
 
     let mut headers = HeaderMap::new();
     if let Some(key) = auth_key
@@ -1261,7 +1415,18 @@ pub async fn proxy_to_worker_with_options(
         req = req.json(body);
     }
 
-    let resp = match req.send().await {
+    let dropped = || {
+        ApiError::no_answer(
+            StatusCode::GATEWAY_TIMEOUT,
+            "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
+        )
+    };
+    let sent = tokio::select! {
+        sent = req.send() => sent,
+        // The worker was removed.
+        () = Registered::wait(registered.watch()) => return Err(dropped()),
+    };
+    let resp = match sent {
         Ok(r) => r,
         Err(err) => {
             if err.is_connect() || err.is_builder() {
@@ -1279,23 +1444,30 @@ pub async fn proxy_to_worker_with_options(
                     ),
                 ));
             }
-            return Err(ApiError::no_answer(
-                StatusCode::GATEWAY_TIMEOUT,
-                "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
-            ));
+            return Err(dropped());
         }
     };
 
     let status_u16 = resp.status().as_u16();
     let status = StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY);
     let is_success = (200..300).contains(&status_u16);
-    let body_bytes = match read_capped(resp, MAX_WORKER_ANSWER).await {
+    let largest = match path.strip_prefix("/api/desktops") {
+        Some("") => MAX_BROWSER_ANSWER,
+        Some(rest) if rest.starts_with('/') => MAX_BROWSER_ANSWER,
+        _ => MAX_WORKER_ANSWER,
+    };
+    let body = tokio::select! {
+        body = read_capped(resp, largest) => body,
+        () = Registered::wait(registered.watch()) => return Err(dropped()),
+    };
+    let body_bytes = match body {
         Ok(b) => b,
         Err(ReadError::TooLarge) => {
             return Err(ApiError::no_answer(
                 StatusCode::BAD_GATEWAY,
                 "The worker's answer was too large to read. It may have done what you asked; check the worker.",
-            ));
+            )
+            .with_kind(ApiErrorKind::AnswerTooLarge));
         }
         Err(ReadError::Transport(err)) => {
             if err.is_timeout() {
@@ -1307,10 +1479,7 @@ pub async fn proxy_to_worker_with_options(
                     ),
                 ));
             }
-            return Err(ApiError::no_answer(
-                StatusCode::GATEWAY_TIMEOUT,
-                "The connection to the worker dropped before it answered. It may still be working on it; check the worker.",
-            ));
+            return Err(dropped());
         }
     };
     let parsed: Value = match serde_json::from_slice::<Value>(&body_bytes) {
@@ -1675,7 +1844,10 @@ mod tls_client_tests {
             outbound_roots_count() > 0,
             "production reqwest clients must embed webpki-roots instead of relying on system CA files"
         );
-        let _worker = http_client("worker.lan", None, "en").expect("worker_proxy client");
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let _worker =
+            http_client(&store, 1, "worker.lan", None, None, "en").expect("worker_proxy client");
         let _balances =
             crate::worker_routes::chains::chain_http_client(false).expect("chains balance client");
         let _receipts =
@@ -1771,7 +1943,9 @@ mod tests {
         const NAME: &str = "worker.cashpilot.test";
         if let Ok(port) = std::env::var("CASHPILOT_TEST_TLS_NAME_CHILD") {
             let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port.parse().unwrap()));
-            let client = http_client(NAME, Some(addr), "en").unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+            let client = http_client(&store, 1, NAME, Some(addr), None, "en").unwrap();
             let url = format!("https://{NAME}:{port}/api/health");
             let answer = client.get(url).send().await;
             if std::env::var_os("CASHPILOT_TEST_TLS_OTHER").is_some() {
@@ -1876,6 +2050,98 @@ mod tests {
             let err = validate_slug(bad, "en").expect_err(&format!("should reject {bad:?}"));
             assert_eq!(err.status, StatusCode::NOT_FOUND, "slug {bad:?}");
         }
+    }
+
+    /// Whether the worker's key goes out over plain HTTP in a command, or in a stream, when the
+    /// worker gets its pin while the connection opens.
+    async fn key_goes_out(stream: bool, pinned: bool) -> bool {
+        use std::io::Read;
+        // The address rules refuse loopback, so this needs the address of a real interface.
+        let route = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        route.connect("192.0.2.1:9").unwrap();
+        let ip = route.local_addr().unwrap().ip();
+        let port = std::net::TcpListener::bind((ip, 0)).unwrap();
+        let url = format!("http://{}", port.local_addr().unwrap());
+        let (tx, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut io, _) = port.accept().unwrap();
+            let mut all = Vec::new();
+            io.read_to_end(&mut all).ok();
+            tx.send(String::from_utf8_lossy(&all).into_owned()).ok();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let key = store.fernet().encrypt_value("the-worker-key").unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (id, client_id, name, url, status, api_key_enc, \
+                 key_confirmed) VALUES (1, 'box-1', 'box', ?1, 'online', ?2, 1)",
+                [&url, &key],
+            )
+            .unwrap();
+        });
+        {
+            let call = async {
+                if stream {
+                    let open = open_worker_stream(&store, 1, "/api/x", "x", &[], "en", |_| true);
+                    // The worker never answers.
+                    tokio::time::timeout(Duration::from_secs(2), open)
+                        .await
+                        .is_ok_and(|opened| opened.is_ok())
+                } else {
+                    proxy_to_worker(
+                        &store,
+                        None,
+                        1,
+                        Method::GET,
+                        "/api/status",
+                        None,
+                        None,
+                        None,
+                        "en",
+                        Duration::from_secs(2),
+                    )
+                    .await
+                    .is_ok()
+                }
+            };
+            let mut call = std::pin::pin!(call);
+            // Up to the first wait: the pin was read, and the connection is not open yet.
+            tokio::select! {
+                biased;
+                _ = &mut call => panic!("the call did not wait for the connection"),
+                () = std::future::ready(()) => {}
+            }
+            if pinned {
+                store.with_connection(|conn| {
+                    conn.execute(
+                        "INSERT INTO worker_identities (worker_id, endpoint_id) VALUES (1, ?1)",
+                        ["a".repeat(64)],
+                    )
+                    .unwrap();
+                });
+            }
+            assert!(!call.await);
+        }
+        // Wait on another thread: the connection is closed by a task of this runtime.
+        let got = tokio::task::spawn_blocking(move || got.recv_timeout(Duration::from_secs(5)))
+            .await
+            .unwrap()
+            .unwrap_or_else(|err| panic!("stream: {stream}, pinned: {pinned}: {err}"));
+        got.contains("the-worker-key")
+    }
+
+    // In both tests the key does go out without a pin, so the first check is not empty.
+    #[tokio::test]
+    async fn a_command_never_takes_the_key_over_plain_http_to_a_worker_pinned_meanwhile() {
+        assert!(!key_goes_out(false, true).await);
+        assert!(key_goes_out(false, false).await);
+    }
+
+    #[tokio::test]
+    async fn a_stream_never_takes_the_key_over_plain_http_to_a_worker_pinned_meanwhile() {
+        assert!(!key_goes_out(true, true).await);
+        assert!(key_goes_out(true, false).await);
     }
 
     #[tokio::test]

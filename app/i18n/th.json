@@ -831,6 +831,78 @@
     "text": "ยังมีเครื่องที่ทำงานด้วย ID นี้อยู่ โปรดลบบริการที่นั่นก่อน",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "อ่านคำตอบของเวิร์กเกอร์เกี่ยวกับเบราว์เซอร์ไม่ได้",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "กำลังมีการเปลี่ยนแปลงอื่นกับเบราว์เซอร์นี้ โปรดลองอีกครั้งในอีกสักครู่",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "เซิร์ฟเวอร์อ่านหรือบันทึกรายการเบราว์เซอร์ไม่ได้ ดูสาเหตุได้ในบันทึกของเซิร์ฟเวอร์",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "มีเบราว์เซอร์ “{browser}” อยู่แล้ว",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} ไม่ใช่ส่วนขยายเบราว์เซอร์ในแคตตาล็อกของเซิร์ฟเวอร์",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "ไม่มีเบราว์เซอร์ “{browser}” บนเวิร์กเกอร์นี้",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "เบราว์เซอร์ไม่ได้ทำงานอยู่ โปรดเริ่มเบราว์เซอร์ก่อน",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "โปรดจับคู่เวิร์กเกอร์นี้ในหน้ากลุ่มเครื่องก่อน เบราว์เซอร์บนเครื่องอื่นเปิดได้ผ่านการเชื่อมต่อที่ตรึงไว้เท่านั้น",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "เซิร์ฟเวอร์อ่านไม่ได้ว่าเวิร์กเกอร์นี้จับคู่แล้วหรือไม่ ดูสาเหตุได้ในบันทึกของเซิร์ฟเวอร์",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "โปรดลงชื่อเข้าใช้แดชบอร์ดเพื่อเปิดหน้านี้ คีย์ API เปิดหน้านี้ไม่ได้",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "เบราว์เซอร์ยังเริ่มทำงานไม่เสร็จ โปรดลองอีกครั้งในอีกสักครู่",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "เวิร์กเกอร์ยังมีเบราว์เซอร์นี้อยู่ โปรดลองอีกครั้ง",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "เวิร์กเกอร์ทำสิ่งนี้ไม่ได้ ดูสาเหตุได้ในบันทึกของเวิร์กเกอร์",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "เวิร์กเกอร์ไม่ตอบภายในเวลาที่กำหนด โปรดลองอีกครั้งในอีกสักครู่",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "เบราว์เซอร์นี้เปิดอยู่ครบจำนวนสูงสุดที่อนุญาตแล้ว ({max}) โปรดปิดหนึ่งที่แล้วลองอีกครั้ง",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "คุณเปิดหน้าจอเบราว์เซอร์ครบจำนวนสูงสุดที่อนุญาตแล้ว ({max}) โปรดปิดหนึ่งหน้าจอแล้วลองอีกครั้ง",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "เวิร์กเกอร์ไม่ตอบภายในเวลาที่กำหนด อาจยังดำเนินการอยู่",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "เวิร์กเกอร์นี้เก่ากว่า 4.1 และเรียกใช้เบราว์เซอร์ไม่ได้ โปรดอัปเดตก่อน",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "ลบบัญชีของตัวเองไม่ได้",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "ตั้งค่าตามคำแนะนำของผู้ให้บริการ CashPilot Club อ่านยอดคงเหลือไม่ได้ โปรดดูรายได้ของคุณที่แดชบอร์ดของผู้ให้บริการ",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "โหลดบริการไม่ได้ API ทำงานอยู่หรือไม่?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "เฉพาะ {platforms} เท่านั้น — ดูรายได้ของคุณที่แดชบอร์ดของผู้ให้บริการ",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>พูลที่ติดตาม</strong> CashPilot Club ไม่ได้รันโปรแกรมขุดสำหรับพูลนี้ ให้ชี้โปรแกรมขุดของคุณเองไปที่พูล แล้วบันทึกที่อยู่รับการจ่ายเงินของคุณ จากนั้น CashPilot Club จะอ่านยอดคงเหลือที่พูลถือไว้ให้คุณ",
@@ -6359,6 +6431,10 @@
     "text": "หลัก",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "เบราว์เซอร์",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "แคตตาล็อก",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "กระเป๋าเงินใหม่ของคุณ",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "หลังจากนั้น ให้เปิดบริการที่เป็นส่วนขยายเบราว์เซอร์ในแคตตาล็อก แล้วเพิ่มลงในเบราว์เซอร์นี้",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "ชื่อ",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "เพิ่มเบราว์เซอร์",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "เพิ่มเบราว์เซอร์",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "เซิร์ฟเวอร์",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "เบราว์เซอร์ใช้การเชื่อมต่อของเซิร์ฟเวอร์ที่รันอยู่ ยังใช้พร็อกซีไม่ได้",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "การดำเนินการนี้จะทำให้คุณออกจากระบบทุกเว็บไซต์ในเบราว์เซอร์นี้ และลบสิ่งที่ส่วนขยายบันทึกไว้ เช่น กระเป๋าเงิน การดำเนินการนี้ย้อนกลับไม่ได้",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "ลบ {name} และการลงชื่อเข้าใช้ทั้งหมดหรือไม่?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "เบราว์เซอร์จะหยุด และส่วนขยายจะไม่สร้างรายได้อีก การลงชื่อเข้าใช้จะยังอยู่บนเซิร์ฟเวอร์",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "ลบ {name} หรือไม่?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "ขณะนี้ไม่มีเซิร์ฟเวอร์ใดเรียกใช้เบราว์เซอร์ได้ ต้องมีเวิร์กเกอร์เวอร์ชัน 4.1 ขึ้นไปที่ออนไลน์อยู่",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "รีเฟรชรายการไม่ได้ รายการนี้แสดงสถานะเมื่อ {time}",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "เพิ่มลงในเบราว์เซอร์นี้",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "เพิ่มส่วนขยายแล้ว โปรดเปิดเบราว์เซอร์และลงชื่อเข้าใช้ส่วนขยาย",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "กำลังเพิ่มส่วนขยาย อาจใช้เวลาหนึ่งนาที",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "เบราว์เซอร์ทำงานบนเซิร์ฟเวอร์ของคุณ แยกจากเบราว์เซอร์ที่คุณใช้เอง",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "เปิดเบราว์เซอร์",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "เรียกใช้ในเบราว์เซอร์บนเซิร์ฟเวอร์ของคุณ",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} เก่ากว่า 4.1 และเรียกใช้เบราว์เซอร์ไม่ได้ โปรดอัปเดตก่อน",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "กลับไปที่เบราว์เซอร์",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "กำลังเชื่อมต่อกับเบราว์เซอร์",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "การเชื่อมต่อสิ้นสุดแล้ว เบราว์เซอร์ยังทำงานต่อไป การเชื่อมต่อจะสิ้นสุดเช่นกันเมื่อไม่มีใครใช้งานสักระยะหนึ่ง",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "เต็มหน้าจอ",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "แป้นที่กดจะส่งไปยังเบราว์เซอร์นี้ตราบที่หน้าจอของเบราว์เซอร์ถูกเลือกอยู่ กด Esc สองครั้งเพื่อกลับไปที่หน้าเว็บ",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "เปิดหน้าจอไม่ได้ ต้องจับคู่เวิร์กเกอร์บนเครื่องอื่นกับเซิร์ฟเวอร์นี้ก่อน มิฉะนั้นรหัสผ่านที่คุณพิมพ์จะผ่านเครือข่ายโดยไม่มีการป้องกัน",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "เบราว์เซอร์นี้ไม่ได้ทำงานอยู่",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "ส่ง",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "เบราว์เซอร์กำลังเริ่มทำงาน",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "ตัวควบคุมหน้าจอ",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "พิมพ์ข้อความ",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "ข้อความจะถูกพิมพ์หนึ่งครั้งลงในช่องที่เลือกอยู่ในเบราว์เซอร์ และจะไม่ถูกบันทึก",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "ข้อความหรือรหัสผ่านที่จะพิมพ์ในเบราว์เซอร์",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "ถอนเงิน",
@@ -7142,6 +7346,262 @@
   "dashboard.waiting.title": {
     "text": "เงินที่รออยู่",
     "source": "ef3f211f1dda"
+  },
+  "desktops.add": {
+    "text": "เพิ่มเบราว์เซอร์",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "การลงชื่อเข้าใช้หมดอายุ",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "ลงชื่อเข้าใช้แล้ว",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "ยังไม่ได้ลงชื่อเข้าใช้",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "ยังไม่ได้ติดตั้ง",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "ไม่ทราบสถานะการลงชื่อเข้าใช้",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "ถึง {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "ขีดจำกัดของคอนเทนเนอร์",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "ทางออกสู่อินเทอร์เน็ต",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "รายการส่วนขยาย",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "การควบคุมระยะไกล",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "แซนด์บ็อกซ์ของ Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "การเข้าถึง Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "การตรวจสอบอื่น",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "ตรวจสอบเมื่อ {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "คัดลอกหลักฐาน",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "ลบ",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "ลบเบราว์เซอร์ เก็บการลงชื่อเข้าใช้ไว้",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "ลบเบราว์เซอร์และการลงชื่อเข้าใช้ทั้งหมด",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "การลบการลงชื่อเข้าใช้จะทำให้คุณออกจากระบบทุกเว็บไซต์ในเบราว์เซอร์นี้ และย้อนกลับไม่ได้",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "ยังไม่มีเบราว์เซอร์ บริการสร้างรายได้บางอย่างมีเฉพาะในรูปแบบส่วนขยายของเบราว์เซอร์ เพิ่มเบราว์เซอร์เพื่อเรียกใช้บริการเหล่านั้นที่นี่ แยกจากเบราว์เซอร์ที่คุณใช้เอง",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "ยังไม่มีส่วนขยาย",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "เบราว์เซอร์",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "อ่อนลง",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "ปกติ",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "ไม่ผ่าน",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "ไม่ได้ตรวจสอบ",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "อยู่หลังรั้วกั้น แต่ขาดไปหนึ่งชั้น",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "อยู่หลังรั้วกั้น แต่ยังตรวจสอบไม่ครบ",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "พิสูจน์แล้วว่าปลอดภัย",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "ไม่ปลอดภัย",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "ยังไม่ได้ตรวจสอบ",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "การเชื่อมต่อของเครื่องนี้เอง",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "พร็อกซี {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "ไม่ทราบการเชื่อมต่อ",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "เริ่ม",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "ข้อผิดพลาด",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "ถูกระงับไว้",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "กำลังทำงาน",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "กำลังเริ่ม",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "หยุดแล้ว",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "ไม่ทราบ",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "หยุด",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "เบราว์เซอร์",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "เบราว์เซอร์ใหม่บน {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} บน {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "อย่าใช้ VPN หรือการเชื่อมต่อจากศูนย์ข้อมูลกับ {name}",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "ไม่ทราบที่อยู่สาธารณะของทั้งสองหรือเปรียบเทียบกันไม่ได้ จึงนับเวิร์กเกอร์ทั้งสองเป็นครัวเรือนเดียว หากอยู่คนละบ้าน ให้ตั้งค่า CASHPILOT_EGRESS_IP บน {worker} เป็นที่อยู่ IPv4 สาธารณะของเวิร์กเกอร์นั้น",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "ไม่ทราบที่อยู่สาธารณะของทั้งสองหรือเปรียบเทียบกันไม่ได้ จึงนับเวิร์กเกอร์ทั้งสองเป็นครัวเรือนเดียว หากอยู่คนละบ้าน ให้ตั้งค่า CASHPILOT_EGRESS_IP บน {worker} และบน {other} เป็นที่อยู่ IPv4 สาธารณะของแต่ละเวิร์กเกอร์",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "เบราว์เซอร์ \"{browser}\" บน {worker} ใช้อยู่แล้ว",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} เรียกใช้เป็นคอนเทนเนอร์อยู่แล้ว",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "แต่ละครัวเรือน (ที่อยู่อินเทอร์เน็ตสาธารณะเดียวกัน) เรียกใช้ {name} ได้เพียงหนึ่งรายการ",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "เวิร์กเกอร์ทั้งสองใช้ที่อยู่สาธารณะเดียวกัน",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} ไม่ตอบ จึงอาจมีอยู่แล้ว เริ่ม {worker} อีกครั้ง หรือนำออกจาก CashPilot Club หากไม่มีแล้ว",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "ข้อกำหนดของ {name} ไม่ได้ระบุว่าอนุญาตให้ใช้เซิร์ฟเวอร์หรือคอนเทนเนอร์หรือไม่ {name} อาจจำกัดหรือปิดบัญชีของคุณ",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "เรียกใช้ {name} เพียงหนึ่งรายการต่อครัวเรือน (ที่อยู่อินเทอร์เน็ตสาธารณะเดียวกัน)",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} ต้องใช้การเชื่อมต่อที่บ้านของคุณ เบราว์เซอร์ที่มี {name} จึงใช้พร็อกซีไม่ได้",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "ข้อกำหนดของ {name} อ่านเมื่อ {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} ไม่ตอบ จึงไม่แสดงเบราว์เซอร์ของเครื่องนั้น",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "อัปเดต Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "ตรวจสอบตอนนี้",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "เปิด",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "กลับไปที่เบราว์เซอร์",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "หน้าจอของ {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "กฎเรื่องบัญชีและหลายบัญชีคืออะไร",
@@ -9804,8 +10264,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "หากเผยแพร่พอร์ต <code>{port}</code> ไว้ เครื่องและโทรศัพท์จะรายงานผ่าน TLS ที่พอร์ตนั้นได้เมื่อรองรับแล้ว คีย์นี้แสดงไว้เพื่อให้ตรวจสอบได้ในตอนนั้น จนกว่าจะถึงตอนนั้น คีย์นี้ยังไม่กันเครื่องอื่นไม่ให้ปลอมตัวเป็น UI นี้",
-    "source": "7e48313eac82"
+    "text": "หากเผยแพร่พอร์ต <code>{port}</code> ไว้ เวิร์กเกอร์จะรายงานผ่าน TLS ที่พอร์ตนั้นได้ เวิร์กเกอร์ที่มีคีย์นี้เป็น CASHPILOT_UI_KEY จะคุยกับเซิร์ฟเวอร์นี้เท่านั้นหลังจากคุณจับคู่ไว้ด้านล่าง Desktop ยังไม่ตรวจสอบคีย์นี้",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "พอร์ตกลุ่มเครื่องปิดใช้งานอยู่ (CASHPILOT_FLEET_PORT=off)",
@@ -9978,6 +10438,114 @@
   "fleet.key.unknown": {
     "text": "ไม่ทราบ",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "อนุมัติแล้ว การเชื่อมต่อของเวิร์กเกอร์นี้จะถูกตรึงในการรายงานครั้งถัดไป หากรายงานภายใน 30 นาที",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "ยังไม่ตรึง: พอร์ต {port} ปิดอยู่",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "พอร์ตกลุ่มเครื่องของเซิร์ฟเวอร์นี้ไม่ได้เปิดอยู่ ดูสาเหตุได้ที่ \"เพิ่มเครื่อง\" ในหน้านี้ จนกว่าพอร์ตจะเปิด เวิร์กเกอร์นี้จะรายงานผ่าน HTTP ที่ไม่ได้เข้ารหัส",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "เวิร์กเกอร์นี้เข้าถึงพอร์ตกลุ่มเครื่องของเซิร์ฟเวอร์นี้ไม่ได้ จึงรายงานผ่าน HTTP ที่ไม่ได้เข้ารหัส โปรดเผยแพร่พอร์ต {port} บนเซิร์ฟเวอร์และอนุญาตในไฟร์วอลล์",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "เวิร์กเกอร์ตัวที่สองที่ {address} ใช้ตัวตนเดียวกันและถูกปฏิเสธ ดูเหมือนเป็นสำเนาโฟลเดอร์ข้อมูลของเวิร์กเกอร์นี้ โปรดให้โฟลเดอร์ข้อมูลว่างแก่ตัวที่สองนั้น เพื่อให้เข้าร่วมเป็นเวิร์กเกอร์ของตัวเอง",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID เวิร์กเกอร์:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "โหมดเดิม (HTTP ยังไม่ตรึง)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "เวิร์กเกอร์นี้กับเซิร์ฟเวอร์นี้คุยกันผ่าน HTTP ที่ไม่ได้เข้ารหัสเหมือนใน 4.0 หากต้องการตรึงการเชื่อมต่อ ให้เพิ่มบรรทัด CASHPILOT_UI_KEY และ CASHPILOT_UI_FLEET_URL จาก \"เพิ่มเครื่อง\" ลงในคอนเทนเนอร์เวิร์กเกอร์ของคุณ แล้วสร้างคอนเทนเนอร์ใหม่ บริการต่างๆ จะทำงานต่อไป",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "คู่คีย์อื่น",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "มีบางอย่างที่มีคีย์ของเวิร์กเกอร์นี้แสดงคู่คีย์อื่น และเซิร์ฟเวอร์ปฏิเสธไป หากคุณให้โฟลเดอร์ข้อมูลใหม่แก่เวิร์กเกอร์นี้ ให้เทียบ ID ด้านล่างกับ ID ในบันทึกของคอนเทนเนอร์เวิร์กเกอร์ แล้วกด \"จับคู่\" หากไม่ได้ทำ อาจมีคนคัดลอกคีย์ของเวิร์กเกอร์ไป",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "ยังไม่ตรึง: ไม่มีคู่คีย์",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "เวิร์กเกอร์นี้อ่านหรือเขียนไฟล์คีย์ของตัวเองใน /data ไม่ได้ จึงรายงานผ่าน HTTP ที่ไม่ได้เข้ารหัส ดูสาเหตุได้ในบันทึกของคอนเทนเนอร์เวิร์กเกอร์",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "จับคู่",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "จับคู่ {name} กับ ID นี้ไหม\n\n{id}\n\nกด \"จับคู่\" เฉพาะเมื่อบันทึกของคอนเทนเนอร์เวิร์กเกอร์แสดง ID เดียวกัน หลังจากนั้นเซิร์ฟเวอร์กับเวิร์กเกอร์นี้จะปฏิเสธ HTTP ที่ไม่ได้เข้ารหัสของกันและกัน บริการต่างๆ จะทำงานต่อไป",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "อนุมัติ {name} แล้ว การเชื่อมต่อจะถูกตรึงในการรายงานครั้งถัดไป",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "ตรึงแล้ว",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "เวิร์กเกอร์นี้กับเซิร์ฟเวอร์นี้ตรวจสอบคีย์ของกันและกันทุกครั้งที่เชื่อมต่อ",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "ตรึงแล้ว: ปฏิเสธ HTTP ที่ไม่ได้เข้ารหัส",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "มีการใช้คีย์ของเวิร์กเกอร์นี้ผ่าน HTTP ที่ไม่ได้เข้ารหัส และเซิร์ฟเวอร์ปฏิเสธไป หากคุณย้อนเวิร์กเกอร์กลับไปเป็น 4.0 หรือยกเลิกการจับคู่ ให้กด \"กลับสู่โหมดเดิม\" หากไม่ได้ทำ อาจมีคนคัดลอกคีย์ของเวิร์กเกอร์ไป",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "คู่คีย์นี้เป็นของ {name} อยู่แล้ว โปรดให้โฟลเดอร์ข้อมูลว่างแก่เวิร์กเกอร์นี้ เพื่อให้สร้างคู่คีย์ของตัวเอง",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "ตรึงเฉพาะฝั่งเวิร์กเกอร์",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "การเชื่อมต่อของเวิร์กเกอร์นี้ถูกตรึงแล้ว แต่เซิร์ฟเวอร์นี้ไม่ทราบ เช่น หลังจากคุณกู้คืนข้อมูลสำรอง เวิร์กเกอร์จะปฏิเสธคำสั่งจากเซิร์ฟเวอร์นี้จนกว่าคุณจะจับคู่อีกครั้ง ให้เทียบ ID ด้านล่างกับ ID ในบันทึกของคอนเทนเนอร์เวิร์กเกอร์ แล้วกด \"จับคู่\"",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "กลับสู่โหมดเดิม",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "ให้ {name} กลับไปใช้ HTTP ที่ไม่ได้เข้ารหัสไหม\n\nการเชื่อมต่อที่เปิดอยู่กับเซิร์ฟเวอร์นี้จะสิ้นสุดทันที จากนั้นให้รันคำสั่งนี้บนเครื่องของเวิร์กเกอร์:\ndocker exec <your worker container> cashpilot unpair\n\nเวิร์กเกอร์ยังเก็บคีย์เดิมไว้ หากมีคนอ่านคีย์นั้นในเครือข่ายของคุณก่อนที่คุณจะจับคู่เวิร์กเกอร์นี้ คีย์จะใช้ได้อีกครั้งสำหรับคนนั้น หากต้องการให้คีย์ใหม่แก่เวิร์กเกอร์ ให้ลบเวิร์กเกอร์ออกแทน แล้วเวิร์กเกอร์จะเข้าร่วมอีกครั้งด้วยคีย์ใหม่",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} กลับมาใช้ HTTP ที่ไม่ได้เข้ารหัสแล้ว",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "โหมดเดิม (HTTP): ยังไม่ได้จับคู่",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "เทียบ ID นี้กับ ID ในบันทึกของคอนเทนเนอร์เวิร์กเกอร์ หากตรงกัน ให้กด \"จับคู่\"",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "โหลดข้อมูลกลุ่มเครื่องไม่สำเร็จ: {error}",
@@ -13078,6 +13646,118 @@
   "proxies.secret.wg_config": {
     "text": "ไฟล์ WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "คอนเทนเนอร์ของเบราว์เซอร์เปลี่ยนไปหลังจากสร้างแล้ว ({fields})",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านคอนเทนเนอร์ของเบราว์เซอร์ไม่ได้ ({error})",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS บนเวิร์กเกอร์นี้ไม่ใช่รายการที่อยู่",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker บนเวิร์กเกอร์นี้ทำสิ่งนี้ไม่ได้ ({error})",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker ไม่ตอบสนองบนเวิร์กเกอร์นี้ ({error})",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "มีเบราว์เซอร์ “{browser}” อยู่แล้ว",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "เบราว์เซอร์ปิดตัวลงทันทีหลังจากเริ่มทำงาน",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "เวิร์กเกอร์นี้ติดตั้งรั้วกั้นของตัวเองไม่ได้ ({error})",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "รั้วกั้นของเวิร์กเกอร์นี้ไม่ครบถ้วน เบราว์เซอร์จึงหยุดอยู่จนกว่าเวิร์กเกอร์จะกู้คืนรั้วกั้น",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "ไม่ได้เปิดการแยกเครือข่ายบนเวิร์กเกอร์นี้ (โหมดคือ {mode}) และเบราว์เซอร์ทำงานได้เฉพาะหลังการแยกเครือข่ายเท่านั้น",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านรั้วกั้นของตัวเองไม่ได้ ({error}) เบราว์เซอร์จึงหยุดอยู่",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านรายการเบราว์เซอร์ของตัวเอง {file} ไม่ได้ ({error})",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "เวิร์กเกอร์นี้บันทึกรายการเบราว์เซอร์ของตัวเองไม่ได้ ({error})",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "ชื่อต้องมี 1 ถึง {max} อักขระ",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "มีคอนเทนเนอร์ชื่อ {name} อยู่ และเวิร์กเกอร์นี้ไม่ได้เป็นผู้สร้าง",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "เบราว์เซอร์เริ่มทำงานโดยไม่มีที่อยู่เครือข่าย",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "เวิร์กเกอร์นี้เป็นบิลด์สำหรับการพัฒนา จึงไม่มีอิมเมจเบราว์เซอร์สำหรับเวิร์กเกอร์นี้",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "ในเวอร์ชันนี้ เบราว์เซอร์ทำงานหลังพร็อกซีไม่ได้ โปรดเพิ่มเบราว์เซอร์โดยไม่ใช้พร็อกซี",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "เวิร์กเกอร์นี้ไม่มีข้อมูลของเบราว์เซอร์นี้",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} ไม่ใช่ส่วนขยายเบราว์เซอร์ในแคตตาล็อกของเวิร์กเกอร์นี้",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "เวิร์กเกอร์นี้ไม่มีเบราว์เซอร์ “{browser}”",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "ขณะนี้เบราว์เซอร์ต้องไม่ทำงาน แต่เวิร์กเกอร์นี้หยุดเบราว์เซอร์ไม่ได้ ({error})",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "มีการตั้งค่า CASHPILOT_PROXIED_ONLY บนเวิร์กเกอร์นี้ จึงไม่มีเบราว์เซอร์ทำงานบนเวิร์กเกอร์นี้ ในเวอร์ชันนี้ เบราว์เซอร์ใช้พร็อกซีไม่ได้",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "พร็อกซีซ็อกเก็ต Docker บนเครื่องนี้ปฏิเสธคำขอนี้ ซึ่งน่าจะเป็นเพราะเก่ากว่าเวิร์กเกอร์นี้ ให้ดึงอิมเมจ cashpilot-socket-proxy ใหม่และสร้างคอนเทนเนอร์ของอิมเมจนั้นใหม่ แล้วลองอีกครั้ง คำตอบของพร็อกซี: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "ดาวน์โหลด {image} ไม่ได้ ({error})",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "เวิร์กเกอร์นี้ไม่ทราบว่าเบราว์เซอร์นี้ต้องออกสู่อินเทอร์เน็ตอย่างไร เบราว์เซอร์จึงหยุดอยู่ โปรดเลือกการเชื่อมต่อของเบราว์เซอร์อีกครั้ง หรืออัปเดตเวิร์กเกอร์",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "เวิร์กเกอร์หนึ่งตัวเรียกใช้เบราว์เซอร์ได้สูงสุด {max} ตัว",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "มีวอลุ่มชื่อ {name} อยู่ และเวิร์กเกอร์นี้ไม่ได้เป็นผู้สร้าง โปรดเปลี่ยนชื่อหรือลบออกก่อน",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "รั้วกั้น LAN บนโฮสต์นี้ไม่สมบูรณ์ โหนดจึงหยุดอยู่จนกว่าเวิร์กเกอร์จะสร้างรั้วกั้นกลับคืนมา",

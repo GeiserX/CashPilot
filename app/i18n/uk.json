@@ -831,6 +831,78 @@
     "text": "Якась машина досі працює з цим ID; спершу видаліть сервіс там",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Не вдалося прочитати відповідь воркера про його браузери.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Цей браузер уже змінює інший запит. Спробуйте ще раз трохи згодом.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Серверу не вдалося прочитати або зберегти свій список браузерів. Причину вказано в його журналі.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Браузер «{browser}» уже існує.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} не є розширенням браузера в каталозі сервера.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "На цьому воркері немає браузера «{browser}».",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Браузер не запущено. Спершу запустіть його.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Спершу виконайте сполучення цього воркера на сторінці «Парк». Браузер на іншій машині відкривається лише через закріплене з'єднання.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Серверу не вдалося прочитати, чи виконано сполучення цього воркера. Причину вказано в його журналі.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Увійдіть у панель, щоб відкрити цю сторінку. З ключем API її відкрити не можна.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Браузер ще запускається. Спробуйте ще раз трохи згодом.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Цей браузер досі є на воркері. Спробуйте ще раз.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Воркеру не вдалося це зробити. Причину вказано в його журналі.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Воркер не відповів вчасно. Спробуйте ще раз трохи згодом.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Цей браузер уже відкрито в максимально дозволеній кількості місць ({max}). Закрийте одне з них і спробуйте ще раз.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "У вас уже відкрито максимально дозволену кількість екранів браузера ({max}). Закрийте один із них і спробуйте ще раз.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Воркер не відповів вчасно. Можливо, він ще виконує запит.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Цей воркер старіший за версію 4.1 і не може запускати браузери. Спершу оновіть його.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Неможливо видалити себе",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Налаштуйте його за інструкцією провайдера. CashPilot Club не може прочитати баланс, тому перевіряйте заробіток на панелі провайдера.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Не вдалося завантажити сервіси. Чи працює API?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Лише {platforms} — перевіряйте заробіток на панелі провайдера",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Відстежуваний пул.</strong> CashPilot Club не запускає для нього майнер. Спрямуйте на пул власний майнер, потім збережіть свою адресу для виплат, і CashPilot Club читатиме баланс, який пул зберігає для вас.",
@@ -6359,6 +6431,10 @@
     "text": "Головне меню",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Браузери",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Каталог",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Ваш новий гаманець",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Потім відкрийте в каталозі сервіс, який є розширенням браузера, і додайте його до цього браузера.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Назва",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Додати браузер",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Додати браузер",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Сервер",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Браузер використовує підключення свого сервера. Проксі він поки що використовувати не може.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Ви вийдете з усіх сайтів у цьому браузері, і все, що зберегли його розширення, наприклад гаманець, буде видалено. Це неможливо скасувати.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Видалити {name} і його входи?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Браузер зупиниться, і його розширення більше не зароблятимуть. Його входи залишаться на сервері.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Видалити {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Зараз жоден сервер не може запустити браузер. Потрібен воркер версії 4.1 або новішої, який перебуває онлайн.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Не вдалося оновити список. Показано стан на {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Додати до цього браузера",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Розширення додано. Відкрийте браузер і увійдіть у ньому в акаунт.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Розширення додається. Це може тривати хвилину.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Браузер працює на вашому сервері, окремо від того, яким користуєтеся ви.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Відкрити браузер",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Запустити в браузері на вашому сервері",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} старіший за версію 4.1 і не може запускати браузери. Спершу оновіть його.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Назад до браузерів",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Підключення до браузера.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "З'єднання завершено. Браузер працює далі. З'єднання завершується й тоді, коли ним певний час ніхто не користується.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Повний екран",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Клавіші передаються цьому браузеру, доки вибрано його екран. Щоб повернутися на сторінку, двічі натисніть Esc.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Не вдалося відкрити екран. Воркер на іншій машині спершу потрібно сполучити з цим сервером, інакше паролі, які ви вводите, пройдуть мережею без захисту.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Цей браузер не запущено.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Надіслати",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Браузер запускається.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Керування екраном",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Ввести текст",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Текст вводиться один раз у поле, вибране в браузері. Він не зберігається.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Текст або пароль для введення в браузері",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Вивести",
@@ -7142,6 +7346,262 @@
   "dashboard.waiting.title": {
     "text": "Гроші, що чекають",
     "source": "ef3f211f1dda"
+  },
+  "desktops.add": {
+    "text": "Додати браузер",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Термін входу минув",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Вхід виконано",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Вхід не виконано",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Ще не встановлено",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Стан входу невідомий",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "до {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Обмеження контейнера",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Вихід в інтернет",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Список розширень",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Віддалене керування",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Пісочниця Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Доступ до Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Інша перевірка",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Перевірено {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Скопіювати підтвердження",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Видалити",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Видалити браузер, зберегти його входи",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Видалити браузер і його входи",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Якщо видалити входи, ви вийдете з усіх сайтів у цьому браузері. Це не можна скасувати.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Браузерів поки немає. Деякі сервіси для заробітку існують лише як розширення браузера. Додайте браузер, щоб запускати їх тут, окремо від браузера, яким ви користуєтеся самі.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Розширень поки немає",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Браузери",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Слабше",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Гаразд",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Не пройдено",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Не перевірено",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "За бар'єром, бракує одного шару",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "За бар'єром, перевірено не повністю",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Безпеку підтверджено",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Небезпечно",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Ще не перевірено",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "Власне підключення цієї машини",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Проксі {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Підключення невідоме",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Запустити",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Помилка",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Утримується",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Працює",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Запускається",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Зупинено",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Невідомо",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Зупинити",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Браузер",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Новий браузер на {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} на {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "Не використовуйте {name} через VPN або підключення з дата-центру.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Їхні публічні адреси невідомі або їх не можна порівняти, тому обидва воркери вважаються одним домогосподарством. Якщо вони в різних домівках, задайте CASHPILOT_EGRESS_IP на {worker}, вказавши його публічну IPv4-адресу.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Їхні публічні адреси невідомі або їх не можна порівняти, тому обидва воркери вважаються одним домогосподарством. Якщо вони в різних домівках, задайте CASHPILOT_EGRESS_IP на {worker} і на {other}, вказавши для кожного його власну публічну IPv4-адресу.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Браузер «{browser}» на {worker} уже використовує його.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} уже запускає його як контейнер.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "У кожному домогосподарстві (та сама публічна інтернет-адреса) може працювати лише один екземпляр {name}.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Обидва воркери мають одну публічну адресу.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} не відповідає, тому там уже може бути один екземпляр. Запустіть {worker} знову або видаліть його з CashPilot Club, якщо його більше немає.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "В умовах {name} не сказано, чи дозволені сервери або контейнери. {name} може обмежити або закрити ваш обліковий запис.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Запускайте лише один екземпляр {name} на домогосподарство (та сама публічна інтернет-адреса).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} потребує вашого домашнього підключення, тому браузер із {name} не може використовувати проксі.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "Умови {name}, прочитано {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} не відповідає, тому його браузерів немає у списку.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Оновити Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Перевірити зараз",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Відкрити",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Назад до браузерів",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Екран: {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "Які правила для акаунтів і мультиакаунтів?",
@@ -9804,8 +10264,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Якщо порт <code>{port}</code> опубліковано, машини й телефони зможуть надсилати на нього звіти через TLS, коли почнуть це підтримувати. Цей ключ показано, щоб вони тоді його перевіряли. Доти він не заважає іншій машині видати себе за цей UI.",
-    "source": "7e48313eac82"
+    "text": "Якщо порт <code>{port}</code> опубліковано, воркери можуть надсилати на нього звіти через TLS. Воркер, у якого цей ключ задано як CASHPILOT_UI_KEY, спілкується лише з цим сервером, щойно ви сполучите його нижче. Desktop поки не перевіряє цей ключ.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Порт парку вимкнено (CASHPILOT_FLEET_PORT=off).",
@@ -9978,6 +10438,114 @@
   "fleet.key.unknown": {
     "text": "Невідомо",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Схвалено. З'єднання цього воркера буде закріплено під час його наступного звіту, якщо він надійде протягом 30 хвилин.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Не закріплено: порт {port} закритий",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "Порт парку на цьому сервері не відкритий. У розділі «Додати машину» на цій сторінці вказано чому. Доки він не відкритий, цей воркер надсилає звіти через незашифрований HTTP.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Цей воркер не зміг підключитися до порту парку на цьому сервері, тому надсилає звіти через незашифрований HTTP. Опублікуйте порт {port} на сервері й дозвольте його в брандмауері.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "Другий воркер за адресою {address} використовує ту саму ідентичність, і його відхилено. Схоже, це копія папки даних цього воркера. Дайте тому воркеру порожню папку даних, щоб він приєднався як окремий.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID воркера:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Старий режим (HTTP, не закріплено)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Цей воркер і цей сервер спілкуються через незашифрований HTTP, як у 4.0. Щоб закріпити з'єднання, додайте до контейнера воркера рядки CASHPILOT_UI_KEY і CASHPILOT_UI_FLEET_URL з розділу «Додати машину» і створіть його заново. Його сервіси працюватимуть далі.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Інша пара ключів",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Хтось із ключем цього воркера показує іншу пару ключів, і сервер його відхилив. Якщо ви дали цьому воркеру нову папку даних, порівняйте ID нижче з тим, що в журналі контейнера воркера, і натисніть «Сполучити». Якщо ні, можливо, хтось скопіював ключ воркера.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Не закріплено: немає пари ключів",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Цей воркер не може прочитати або записати свої файли ключів у /data, тому надсилає звіти через незашифрований HTTP. Причину вказано в журналі контейнера воркера.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Сполучити",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "Сполучити {name} з цим ID?\n\n{id}\n\nНатискайте «Сполучити», лише якщо в журналі контейнера воркера той самий ID. Після цього сервер і цей воркер відхиляють незашифрований HTTP одне від одного. Його сервіси працюватимуть далі.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "Воркер {name} схвалено. З'єднання буде закріплено під час наступного звіту.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Закріплено",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Цей воркер і цей сервер перевіряють ключі одне одного під час кожного з'єднання.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Закріплено: незашифрований HTTP відхилено",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "Ключ цього воркера використали через незашифрований HTTP, і сервер це відхилив. Якщо ви повернули воркер на 4.0 або скасували сполучення, натисніть «Повернути старий режим». Якщо ні, можливо, хтось скопіював ключ воркера.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Ця пара ключів уже належить воркеру {name}. Дайте цьому воркеру порожню папку даних, щоб він створив власну пару ключів.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Закріплено лише на воркері",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "З'єднання цього воркера закріплено, але цей сервер про це не знає, наприклад після відновлення резервної копії. Воркер відхиляє команди цього сервера, доки ви не сполучите його знову. Порівняйте ID нижче з тим, що в журналі контейнера воркера, і натисніть «Сполучити».",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Повернути старий режим",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "Повернути {name} на незашифрований HTTP?\n\nВідкриті з'єднання з цим сервером зараз завершаться. Потім виконайте це на машині воркера:\ndocker exec <your worker container> cashpilot unpair\n\nВоркер зберігає свій ключ. Якщо хтось прочитав цей ключ у вашій мережі до сполучення, він знову зможе ним користуватися. Щоб дати воркеру новий ключ, натомість видаліть його: він приєднається знову з новим.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} знову використовує незашифрований HTTP",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Старий режим (HTTP): ще не сполучено",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Порівняйте цей ID з тим, що в журналі контейнера воркера. Якщо вони однакові, натисніть «Сполучити».",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Не вдалося завантажити дані парку: {error}",
@@ -13078,6 +13646,118 @@
   "proxies.secret.wg_config": {
     "text": "Файл WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Контейнер браузера змінився після створення ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Цьому воркеру не вдалося прочитати контейнер браузера ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS на цьому воркері не є списком адрес.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker на цьому воркері не зміг це зробити ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker на цьому воркері не відповідає ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Браузер «{browser}» уже існує.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Браузер завершив роботу одразу після запуску.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Цьому воркеру не вдалося встановити свій бар'єр ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Бар'єр цього воркера неповний, тому браузер залишається зупиненим, доки воркер його не відновить.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Мережеву ізоляцію на цьому воркері не ввімкнено (його режим: {mode}), а браузер працює лише за нею.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Цьому воркеру не вдалося прочитати свій бар'єр ({error}), тому браузер залишається зупиненим.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Цьому воркеру не вдалося прочитати свій список браузерів, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Цьому воркеру не вдалося зберегти свій список браузерів ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Довжина назви — від 1 до {max} символів.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Контейнер із назвою {name} існує, і створив його не цей воркер.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Браузер запустився без мережевої адреси.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Цей воркер — збірка для розробки, тому образу браузера для нього немає.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "У цій версії браузер не може працювати через проксі. Додайте браузер без проксі.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Цей воркер не має запису про цей браузер.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} не є розширенням браузера в каталозі цього воркера.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Цей воркер не має браузера «{browser}».",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Браузер зараз не повинен працювати, але цьому воркеру не вдалося його зупинити ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "На цьому воркері задано CASHPILOT_PROXIED_ONLY, тому браузери на ньому не працюють. У цій версії браузер не може використовувати проксі.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Проксі сокета Docker на цій машині відхилив це, найімовірніше тому, що він старіший за цей воркер. Завантажте новий образ cashpilot-socket-proxy і створіть його контейнер заново, а потім спробуйте ще раз. Його відповідь: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Не вдалося завантажити {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Цей воркер не знає, як цей браузер має виходити в інтернет, тому браузер залишається зупиненим. Виберіть його підключення ще раз або оновіть воркер.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Найбільша кількість браузерів на одному воркері: {max}.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Том із назвою {name} існує, і створив його не цей воркер. Спершу перейменуйте або видаліть його.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "бар'єр LAN на цьому хості неповний, тож вузол залишається зупиненим, доки воркер його не відновить",

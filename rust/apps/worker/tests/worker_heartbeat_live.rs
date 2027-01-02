@@ -910,6 +910,7 @@ async fn no_secret_or_full_address_in_debug_or_status_page() {
         egress_cache: None,
         secure_vm_fence_file: None,
         secure_vm_selftest_file: None,
+        link: None,
     };
     let dbg_rt = format!("{rt:?}");
     assert!(!dbg_rt.contains("hunter2"));

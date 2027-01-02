@@ -831,6 +831,78 @@
     "text": "لا تزال آلة تعمل بهذا المعرّف؛ أزل الخدمة من هناك أولًا",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "تعذّرت قراءة رد العامل بشأن متصفحاته.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "يجري الآن تغيير آخر على هذا المتصفح. أعد المحاولة بعد قليل.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "تعذّر على الخادم قراءة قائمة متصفحاته أو حفظها. السبب مذكور في سجله.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "المتصفح \"{browser}\" موجود بالفعل.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} ليس إضافة متصفح في كتالوج الخادم.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "لا يوجد متصفح \"{browser}\" على هذا العامل.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "المتصفح لا يعمل. شغّله أولًا.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "اقرن هذا العامل أولًا من صفحة الأسطول. لا يُفتح متصفح على جهاز آخر إلا عبر الاتصال المثبّت.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "تعذّر على الخادم قراءة ما إذا كان هذا العامل مقترنًا. السبب مذكور في سجله.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "سجّل الدخول إلى لوحة التحكم لفتح هذه الصفحة. لا يمكن فتحها بمفتاح API.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "لا يزال المتصفح قيد بدء التشغيل. أعد المحاولة بعد قليل.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "لا يزال هذا المتصفح موجودًا على العامل. أعد المحاولة.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "تعذّر على العامل تنفيذ ذلك. السبب مذكور في سجله.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "لم يرد العامل في الوقت المحدد. أعد المحاولة بعد قليل.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "هذا المتصفح مفتوح بالفعل في أقصى عدد مسموح به من الأماكن ({max}). أغلق أحدها ثم حاول مرة أخرى.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "لديك بالفعل أقصى عدد مسموح به من شاشات المتصفح المفتوحة ({max}). أغلق إحداها ثم حاول مرة أخرى.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "لم يرد العامل في الوقت المحدد. ربما لا يزال يعمل على ذلك.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "هذا العامل أقدم من 4.1 ولا يمكنه تشغيل المتصفحات. حدّثه أولًا.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "لا يمكنك حذف نفسك",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "أعدّه باتباع تعليمات المزوّد. لا يستطيع CashPilot Club قراءة رصيده، لذا راجع أرباحك في لوحة تحكم المزوّد.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "تعذّر تحميل الخدمات. هل واجهة API تعمل؟",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "{platforms} فقط؛ راجع أرباحك في لوحة تحكم المزوّد",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>مجمّع تعدين متتبَّع.</strong> لا يشغّل CashPilot Club أي مُعدِّن له. وجّه المُعدِّن الخاص بك إلى المجمّع، ثم احفظ عنوان الدفعة الخاص بك، فيقرأ CashPilot Club الرصيد الذي يحتفظ به المجمّع لك.",
@@ -6359,6 +6431,10 @@
     "text": "الرئيسية",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "المتصفحات",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "الكتالوج",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "محفظتك الجديدة",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "بعد ذلك، افتح من الكتالوج خدمة تكون إضافة متصفح، ثم أضفها إلى هذا المتصفح.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "الاسم",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "إضافة متصفح",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "إضافة متصفح",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "الخادم",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "يستخدم المتصفح اتصال خادمه. لا يمكنه استخدام وكيل بعد.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "يؤدي هذا إلى تسجيل خروجك من كل المواقع في هذا المتصفح وحذف ما حفظته إضافاته، مثل محفظة. لا يمكن التراجع عن ذلك.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "هل تريد حذف {name} وعمليات تسجيل الدخول فيه؟",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "يتوقف المتصفح ولا تعود إضافاته تكسب. تبقى عمليات تسجيل الدخول فيه على الخادم.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "هل تريد حذف {name}؟",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "لا يمكن لأي خادم تشغيل متصفح الآن. يلزم وجود عامل متصل من الإصدار 4.1 أو أحدث.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "تعذّر تحديث القائمة. تعرض القائمة الحالة عند {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "إضافة إلى هذا المتصفح",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "تمت إضافة الإضافة. افتح المتصفح وسجّل الدخول إليها.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "تجري إضافة الإضافة. قد يستغرق ذلك دقيقة.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "يعمل المتصفح على خادمك، منفصلًا عن المتصفح الذي تستخدمه بنفسك.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "فتح المتصفح",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "تشغيلها في متصفح على خادمك",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} أقدم من 4.1 ولا يمكنه تشغيل المتصفحات. حدّثه أولًا.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "العودة إلى المتصفحات",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "يجري الاتصال بالمتصفح.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "انتهى الاتصال. يستمر المتصفح في العمل. ينتهي الاتصال أيضًا عندما لا يستخدمه أحد لبعض الوقت.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "ملء الشاشة",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "تذهب ضغطات المفاتيح إلى هذا المتصفح ما دامت شاشته محددة. اضغط Esc مرتين للعودة إلى الصفحة.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "تعذّر فتح الشاشة. يجب أولًا اقتران العامل الموجود على جهاز آخر بهذا الخادم، وإلا فستمر كلمات المرور التي تكتبها عبر الشبكة دون حماية.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "هذا المتصفح لا يعمل.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "إرسال",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "المتصفح قيد بدء التشغيل.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "عناصر التحكم في الشاشة",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "كتابة نص",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "يُكتب النص مرة واحدة في الحقل المحدد في المتصفح. ولا يتم حفظه.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "النص أو كلمة المرور المراد كتابتها في المتصفح",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "سحب الأرباح",
@@ -7142,6 +7346,262 @@
   "dashboard.waiting.title": {
     "text": "أموال في الانتظار",
     "source": "ef3f211f1dda"
+  },
+  "desktops.add": {
+    "text": "إضافة متصفح",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "انتهت صلاحية تسجيل الدخول",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "تم تسجيل الدخول",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "لم يتم تسجيل الدخول",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "غير مثبتة بعد",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "حالة تسجيل الدخول غير معروفة",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "حتى {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "حدود الحاوية",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "المنفذ إلى الإنترنت",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "قائمة الإضافات",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "التحكم عن بُعد",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "صندوق الحماية في Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "الوصول إلى Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "فحص آخر",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "تم الفحص في {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "نسخ الإثبات",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "حذف",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "حذف مع الاحتفاظ بتسجيلات الدخول",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "حذف المتصفح وعمليات تسجيل الدخول فيه",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "يؤدي حذف عمليات تسجيل الدخول إلى تسجيل خروجك من كل المواقع في هذا المتصفح. لا يمكن التراجع عن ذلك.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "لا توجد متصفحات بعد. بعض خدمات الكسب متاحة فقط كإضافة للمتصفح. أضف متصفحًا لتشغيلها هنا، بمعزل عن المتصفح الذي تستخدمه بنفسك.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "لا توجد إضافات بعد",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "المتصفحات",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "أضعف",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "سليم",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "فشل",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "لم يُفحص",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "خلف الحاجز، تنقص طبقة واحدة",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "خلف الحاجز، لم يكتمل الفحص",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "ثبت أنه آمن",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "غير آمن",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "لم يُفحص بعد",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "اتصال هذه الآلة نفسها",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "الوكيل {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "الاتصال غير معروف",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "تشغيل",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "خطأ",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "موقوف مؤقتًا",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "قيد التشغيل",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "قيد البدء",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "متوقف",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "غير معروف",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "إيقاف",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "المتصفح",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "متصفح جديد على {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} على {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "لا تستخدم VPN أو اتصال مركز بيانات مع {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "عنواناهما العامان غير معروفين أو لا يمكن مقارنتهما، لذلك يُحسب العاملان كمنزل واحد. إذا كانا في منزلين مختلفين، فاضبط CASHPILOT_EGRESS_IP على {worker} ليكون عنوان IPv4 العام الخاص به.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "عنواناهما العامان غير معروفين أو لا يمكن مقارنتهما، لذلك يُحسب العاملان كمنزل واحد. إذا كانا في منزلين مختلفين، فاضبط CASHPILOT_EGRESS_IP على {worker} وعلى {other}، لكل منهما عنوان IPv4 العام الخاص به.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "المتصفح \"{browser}\" على {worker} يستخدمه بالفعل.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} يشغّله بالفعل كحاوية.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "يمكن تشغيل نسخة واحدة فقط من {name} في كل منزل (عنوان الإنترنت العام نفسه).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "يتشارك العاملان عنوانًا عامًا واحدًا.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} لا يستجيب، لذلك قد تكون لديه نسخة بالفعل. شغّل {worker} مرة أخرى، أو أزله من CashPilot Club إذا لم يعد موجودًا.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "لا تذكر شروط {name} ما إذا كانت الخوادم أو الحاويات مسموحًا بها. قد تقيّد {name} حسابك أو تغلقه.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "شغّل نسخة واحدة فقط من {name} لكل منزل (عنوان الإنترنت العام نفسه).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "يحتاج {name} إلى اتصال منزلك، لذلك لا يمكن لمتصفح يحتوي على {name} استخدام وكيل.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "شروط {name}، قُرئت في {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} لا يستجيب، لذلك لا تظهر متصفحاته في القائمة.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "تحديث Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "افحص الآن",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "فتح",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "العودة إلى المتصفحات",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "شاشة {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "ما قواعد الحسابات والحسابات المتعددة؟",
@@ -9804,8 +10264,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "إذا كان المنفذ <code>{port}</code> منشورًا، يمكن للآلات والهواتف الإبلاغ عبر TLS عليه عندما تدعم ذلك. يُعرض هذا المفتاح لتتحقق منه حينها. وإلى أن تفعل ذلك، لا يمنع أي آلة أخرى من انتحال صفة هذه الواجهة.",
-    "source": "7e48313eac82"
+    "text": "إذا كان المنفذ <code>{port}</code> منشورًا، يمكن للعمال الإبلاغ عبر TLS عليه. العامل الذي لديه هذا المفتاح في CASHPILOT_UI_KEY لا يتواصل إلا مع هذا الخادم بعد أن تقرنه أدناه. لا يتحقق Desktop من هذا المفتاح بعد.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "منفذ الأسطول متوقف (CASHPILOT_FLEET_PORT=off).",
@@ -9978,6 +10438,114 @@
   "fleet.key.unknown": {
     "text": "غير معروف",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "تمت الموافقة. سيُثبَّت اتصال هذا العامل عند تقريره التالي، إذا وصل خلال 30 دقيقة.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "غير مثبّت: المنفذ {port} مغلق",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "منفذ الأسطول في هذا الخادم غير مفتوح. يوضّح قسم «إضافة آلة» في هذه الصفحة السبب. وإلى أن يُفتح، يُبلغ هذا العامل عبر HTTP غير مشفّر.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "لم يتمكن هذا العامل من الوصول إلى منفذ الأسطول في هذا الخادم، لذا يُبلغ عبر HTTP غير مشفّر. انشر المنفذ {port} على الخادم واسمح به في جدار الحماية.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "يستخدم عامل ثانٍ على العنوان {address} الهوية نفسها، وقد رُفض. يبدو أنه نسخة من مجلد بيانات هذا العامل. أعطِ ذلك العامل مجلد بيانات فارغًا كي ينضم كعامل مستقل.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "معرّف العامل:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "الوضع القديم (HTTP غير مثبّت)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "يتواصل هذا العامل وهذا الخادم عبر HTTP غير مشفّر، كما في 4.0. لتثبيت الاتصال، أضف سطرَي CASHPILOT_UI_KEY وCASHPILOT_UI_FLEET_URL من «إضافة آلة» إلى حاوية العامل وأعد إنشاءها. تستمر خدماته في العمل.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "زوج مفاتيح آخر",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "شيء ما لديه مفتاح هذا العامل يعرض زوج مفاتيح آخر، وقد رفضه الخادم. إذا أعطيت هذا العامل مجلد بيانات جديدًا، فقارن المعرّف أدناه بالمعرّف الموجود في سجل حاوية العامل، ثم اضغط «اقتران». وإن لم تفعل، فربما نسخ شخص ما مفتاح العامل.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "غير مثبّت: لا يوجد زوج مفاتيح",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "لا يستطيع هذا العامل قراءة ملفات مفاتيحه في /data أو كتابتها، لذا يُبلغ عبر HTTP غير مشفّر. تجد السبب في سجل حاوية العامل.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "اقتران",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "هل تريد إقران {name} بهذا المعرّف؟\n\n{id}\n\nاضغط «اقتران» فقط إذا كان سجل حاوية العامل يعرض المعرّف نفسه. بعد ذلك يرفض الخادم وهذا العامل HTTP غير المشفّر من بعضهما. تستمر خدماته في العمل.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "تمت الموافقة على {name}. سيُثبَّت اتصاله عند تقريره التالي.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "مثبّت",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "يتحقق هذا العامل وهذا الخادم كلٌّ من مفتاح الآخر في كل اتصال.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "مثبّت: رُفض HTTP غير المشفّر",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "استُخدم مفتاح هذا العامل عبر HTTP غير مشفّر، ورفضه الخادم. إذا أعدت العامل إلى 4.0 أو ألغيت اقترانه، فاضغط «العودة إلى الوضع القديم». وإن لم تفعل، فربما نسخ شخص ما مفتاح العامل.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "زوج المفاتيح هذا يخص {name} بالفعل. أعطِ هذا العامل مجلد بيانات فارغًا كي ينشئ زوج مفاتيح خاصًا به.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "مثبّت على العامل فقط",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "اتصال هذا العامل مثبّت، لكن هذا الخادم لا يعلم بذلك، مثلًا بعد أن استعدت نسخة احتياطية. يرفض العامل أوامر هذا الخادم إلى أن تقرنه مرة أخرى. قارن المعرّف أدناه بالمعرّف الموجود في سجل حاوية العامل، ثم اضغط «اقتران».",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "العودة إلى الوضع القديم",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "هل تريد إعادة {name} إلى HTTP غير المشفّر؟\n\nتنتهي الآن اتصالاته المفتوحة بهذا الخادم. ثم شغّل هذا الأمر على آلة العامل:\ndocker exec <your worker container> cashpilot unpair\n\nيحتفظ العامل بمفتاحه. إذا قرأ شخص ما هذا المفتاح على شبكتك قبل أن تقرن هذا العامل، فسيعمل المفتاح لديه من جديد. لإعطاء العامل مفتاحًا جديدًا، أزله بدلًا من ذلك: سينضم مجددًا بمفتاح جديد.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "يستخدم {name} الآن HTTP غير المشفّر من جديد",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "الوضع القديم (HTTP): لم يُقرن بعد",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "قارن هذا المعرّف بالمعرّف الموجود في سجل حاوية العامل. إذا كانا متطابقين، فاضغط «اقتران».",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "فشل تحميل بيانات الأسطول: {error}",
@@ -13078,6 +13646,118 @@
   "proxies.secret.wg_config": {
     "text": "ملف WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "تغيّرت حاوية المتصفح بعد إنشائها ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "تعذّر على هذا العامل قراءة حاوية المتصفح ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "قيمة CASHPILOT_CONTAINER_DNS على هذا العامل ليست قائمة عناوين.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "تعذّر على Docker تنفيذ ذلك على هذا العامل ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "لا يستجيب Docker على هذا العامل ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "المتصفح \"{browser}\" موجود بالفعل.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "توقّف المتصفح فور بدء تشغيله.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "تعذّر على هذا العامل وضع حاجزه ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "حاجز هذا العامل غير مكتمل، لذلك يبقى المتصفح متوقفًا حتى يستعيده العامل.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "عزل الشبكة غير مفعّل على هذا العامل (وضعه هو {mode})، ولا يعمل المتصفح إلا خلفه.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "تعذّر على هذا العامل قراءة حاجزه ({error})، لذلك يبقى المتصفح متوقفًا.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "تعذّر على هذا العامل قراءة قائمة متصفحاته {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "تعذّر على هذا العامل حفظ قائمة متصفحاته ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "يتكوّن الاسم من 1 إلى {max} من الأحرف.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "توجد حاوية باسم {name}، ولم ينشئها هذا العامل.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "بدأ المتصفح دون عنوان شبكة.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "هذا العامل إصدار تطوير، لذلك لا توجد له صورة متصفح.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "في هذا الإصدار، لا يمكن تشغيل متصفح خلف وكيل. أضف المتصفح بدون وكيل.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "لا يوجد لدى هذا العامل سجل لهذا المتصفح.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} ليس إضافة متصفح في كتالوج هذا العامل.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "لا يوجد لدى هذا العامل متصفح \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "لا يجوز أن يعمل المتصفح الآن، وتعذّر على هذا العامل إيقافه ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "تم ضبط CASHPILOT_PROXIED_ONLY على هذا العامل، لذلك لا يعمل عليه أي متصفح. في هذا الإصدار، لا يمكن للمتصفح استخدام وكيل.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "رفض وكيل مقبس Docker على هذه الآلة هذا، والأرجح أن السبب هو أنه أقدم من هذا العامل. اسحب صورة cashpilot-socket-proxy الجديدة وأعد إنشاء حاويتها، ثم حاول مرة أخرى. ردّه: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "تعذّر تنزيل {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "لا يعرف هذا العامل كيف ينبغي لهذا المتصفح أن يصل إلى الإنترنت، لذلك يبقى المتصفح متوقفًا. اختر اتصاله مرة أخرى، أو حدّث العامل.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "الحد الأقصى لعدد المتصفحات على العامل الواحد هو {max}.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "توجد وحدة تخزين باسم {name}، ولم ينشئها هذا العامل. أعد تسميتها أو أزلها أولًا.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "حاجز الشبكة المحلية غير مكتمل على هذا المضيف، لذا تبقى العقدة متوقفة حتى يعيد العامل بناءه",

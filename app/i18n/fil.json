@@ -831,6 +831,78 @@
     "text": "May makina pang tumatakbo gamit ang id na ito; alisin muna roon ang serbisyo",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Hindi mabasa ang sagot ng worker tungkol sa mga browser nito.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "May isa pang pagbabagong ginagawa sa browser na ito. Subukan ulit maya-maya.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Hindi mabasa o ma-save ng server ang listahan nito ng mga browser. Nasa log nito ang dahilan.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Mayroon nang browser na \"{browser}\".",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "Hindi browser extension ang {service} sa catalog ng server.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Walang browser na \"{browser}\" sa worker na ito.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Hindi tumatakbo ang browser. Simulan muna ito.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Ipares muna ang worker na ito sa page na Fleet. Bubukas lang ang browser sa ibang machine sa pamamagitan ng naka-pin na koneksyon.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Hindi mabasa ng server kung naipares na ang worker na ito. Nasa log nito ang dahilan.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Mag-sign in sa dashboard para buksan ang pahinang ito. Hindi ito mabubuksan gamit ang API key.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Nagsisimula pa ang browser. Subukan ulit maya-maya.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Nasa worker pa rin ang browser na ito. Subukan ulit.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Hindi ito nagawa ng worker. Nasa log nito ang dahilan.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Hindi sumagot sa oras ang worker. Subukan ulit maya-maya.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Bukas na ang browser na ito sa pinakamaraming lugar na pinapayagan ({max}). Isara ang isa sa mga iyon, saka subukan ulit.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Bukas na ang pinakamaraming screen ng browser na pinapayagan para sa iyo ({max}). Isara ang isa sa mga iyon, saka subukan ulit.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Hindi sumagot sa oras ang worker. Maaaring ginagawa pa rin nito iyon.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Mas luma sa 4.1 ang worker na ito at hindi makapagpatakbo ng mga browser. I-update muna ito.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Hindi mo puwedeng burahin ang sarili mo",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "I-set up ito gamit ang mga tagubilin ng provider. Hindi mabasa ng CashPilot Club ang balanse nito, kaya tingnan ang kita mo sa dashboard ng provider.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Hindi ma-load ang mga serbisyo. Tumatakbo ba ang API?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Sa {platforms} lang — tingnan ang kita mo sa dashboard ng provider",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Sinusubaybayang pool.</strong> Walang pinapatakbong miner ang CashPilot Club para dito. Ituro ang sarili mong miner sa pool, saka i-save ang payout address mo at babasahin ng CashPilot Club ang balanseng hawak ng pool para sa iyo.",
@@ -6359,6 +6431,10 @@
     "text": "Pangunahin",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Mga browser",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Katalogo",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Ang bago mong wallet",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Pagkatapos, buksan sa catalog ang isang serbisyong browser extension at idagdag ito sa browser na ito.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Pangalan",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Magdagdag ng browser",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Magdagdag ng browser",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Server",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Ginagamit ng browser ang koneksyon ng server nito. Hindi pa ito puwedeng gumamit ng proxy.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Masa-sign out ka nito sa bawat site sa browser na ito at buburahin ang na-save ng mga extension nito, halimbawa ang isang wallet. Hindi na ito maibabalik.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Burahin ang {name} at ang mga login nito?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Hihinto ang browser at hindi na kikita ang mga extension nito. Mananatili sa server ang mga login nito.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Burahin ang {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Walang server na makapagpatakbo ng browser ngayon. Kailangan nito ng online na worker na bersyon 4.1 o mas bago.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Hindi na-refresh ang listahan. Ipinapakita nito ang kalagayan noong {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Idagdag sa browser na ito",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Naidagdag na ang extension. Buksan ang browser at mag-sign in dito.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Idinaragdag ang extension. Maaaring tumagal ito nang isang minuto.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Tumatakbo ang browser sa server mo, hiwalay sa browser na ginagamit mo mismo.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Buksan ang browser",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Patakbuhin ito sa browser sa server mo",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "Mas luma sa 4.1 ang {worker} at hindi makapagpatakbo ng mga browser. I-update muna ito.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Bumalik sa mga browser",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Kumokonekta sa browser.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Natapos ang koneksyon. Tumatakbo pa rin ang browser. Natatapos din ang koneksyon kapag walang gumagamit nito nang ilang panahon.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Buong screen",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Napupunta sa browser na ito ang mga key habang napili ang screen nito. Pindutin ang Esc nang dalawang beses para bumalik sa page.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Hindi mabuksan ang screen. Kailangan munang ipares sa server na ito ang worker na nasa ibang machine, dahil kung hindi, dadaan sa network nang walang proteksyon ang mga password na ita-type mo.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Hindi tumatakbo ang browser na ito.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Ipadala",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Nagsisimula ang browser.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Mga kontrol ng screen",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Mag-type ng text",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Isang beses ita-type ang text sa field na napili sa browser. Hindi ito sine-save.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Text o password na ita-type sa browser",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "I-cash out",
@@ -7142,6 +7346,262 @@
   "dashboard.waiting.title": {
     "text": "Perang naghihintay",
     "source": "ef3f211f1dda"
+  },
+  "desktops.add": {
+    "text": "Magdagdag ng browser",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Nag-expire ang pag-sign in",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Naka-sign in",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Hindi naka-sign in",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Hindi pa naka-install",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Hindi alam ang lagay ng pag-sign in",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "hanggang {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Mga limitasyon ng container",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Labasan papunta sa internet",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Listahan ng mga extension",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Remote control",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Sandbox ng Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Access sa Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Iba pang pagsusuri",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Sinuri noong {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Kopyahin ang patunay",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Burahin",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Burahin, itago ang mga login",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Burahin kasama ang mga login",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Kapag binura ang mga login, masa-sign out ka sa bawat site sa browser na ito. Hindi na ito mababawi.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Wala pang browser. May mga serbisyong pangkita na browser extension lang. Magdagdag ng browser para patakbuhin ang mga ito rito, hiwalay sa browser na ikaw mismo ang gumagamit.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Wala pang extension",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Mga browser",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Mas mahina",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Ayos",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Hindi pumasa",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Hindi nasuri",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Nasa likod ng bakod, may kulang na isang patong",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Nasa likod ng bakod, hindi pa lubos na nasuri",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Napatunayang ligtas",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Hindi ligtas",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Hindi pa nasusuri",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "Sariling koneksyon ng makinang ito",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Hindi alam ang koneksyon",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Simulan",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Error",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Pinipigilan",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Tumatakbo",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Nagsisimula",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Nakahinto",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Hindi alam",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Ihinto",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Browser",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Bagong browser sa {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} sa {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "Huwag gumamit ng VPN o koneksyon ng data center sa {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Hindi alam o hindi maihambing ang mga pampublikong address nila, kaya binibilang na iisang sambahayan ang dalawang worker. Kung nasa magkaibang bahay sila, itakda ang CASHPILOT_EGRESS_IP sa {worker} sa pampublikong IPv4 address nito.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Hindi alam o hindi maihambing ang mga pampublikong address nila, kaya binibilang na iisang sambahayan ang dalawang worker. Kung nasa magkaibang bahay sila, itakda ang CASHPILOT_EGRESS_IP sa {worker} at sa {other}, bawat isa sa sarili nitong pampublikong IPv4 address.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Ginagamit na ito ng browser na \"{browser}\" sa {worker}.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "Pinapatakbo na ito ng {worker} bilang container.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "Iisang {name} lang ang puwedeng tumakbo sa bawat sambahayan (ang parehong pampublikong internet address).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Iisa ang pampublikong address ng dalawang worker.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "Hindi sumasagot ang {worker}, kaya maaaring mayroon na ito. Simulan muli ang {worker}, o alisin ito sa CashPilot Club kung wala na ito.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Hindi sinasabi sa mga tuntunin ng {name} kung pinapayagan ang mga server o container. Maaaring limitahan o isara ng {name} ang iyong account.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Magpatakbo ng iisang {name} lang sa bawat sambahayan (ang parehong pampublikong internet address).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "Kailangan ng {name} ang koneksyon mo sa bahay, kaya hindi puwedeng gumamit ng proxy ang browser na may {name}.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "Mga tuntunin ng {name}, binasa noong {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "Hindi sumasagot ang {worker}, kaya wala sa listahan ang mga browser nito.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "I-update ang Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Suriin ngayon",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Buksan",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Bumalik sa mga browser",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Screen ng {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "Ano ang mga tuntunin sa account at multi-account?",
@@ -9804,8 +10264,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Kung naka-publish ang port <code>{port}</code>, puwedeng mag-report doon sa TLS ang mga makina at phone kapag suportado na nila ito. Ipinapakita ang key na ito para ma-check nila ito pagdating noon. Hanggang doon, hindi nito napipigilan ang ibang makina na magpanggap na ito ang UI.",
-    "source": "7e48313eac82"
+    "text": "Kung naka-publish ang port <code>{port}</code>, puwedeng mag-report doon sa TLS ang mga worker. Ang worker na may ganitong key bilang CASHPILOT_UI_KEY ay sa server na ito lang makikipag-usap kapag naipares mo na ito sa ibaba. Hindi pa tinitingnan ng Desktop ang key na ito.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Naka-off ang fleet port (CASHPILOT_FLEET_PORT=off).",
@@ -9978,6 +10438,114 @@
   "fleet.key.unknown": {
     "text": "Hindi alam",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Naaprubahan. Mai-pin ang koneksyon ng worker na ito sa susunod nitong report, kung dumating iyon sa loob ng 30 minuto.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Hindi naka-pin: sarado ang port {port}",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "Hindi bukas ang fleet port ng server na ito. Makikita sa \"Magdagdag ng makina\" sa page na ito kung bakit. Hangga't hindi ito bukas, nagre-report ang worker na ito sa HTTP na walang encryption.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Hindi maabot ng worker na ito ang fleet port ng server na ito, kaya nagre-report ito sa HTTP na walang encryption. I-publish ang port {port} sa server at payagan ito sa firewall.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "May pangalawang worker sa {address} na gumagamit ng parehong identity at tinanggihan ito. Mukhang kopya ito ng data folder ng worker na ito. Bigyan ang isang iyon ng walang-lamang data folder para sumali ito bilang sariling worker.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "ID ng worker:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Lumang mode (HTTP, hindi naka-pin)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Nag-uusap ang worker na ito at ang server na ito sa HTTP na walang encryption, gaya sa 4.0. Para i-pin ang koneksyon, idagdag sa worker container mo ang mga linyang CASHPILOT_UI_KEY at CASHPILOT_UI_FLEET_URL mula sa \"Magdagdag ng makina\" at gawin itong muli. Patuloy na tatakbo ang mga serbisyo nito.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Ibang pares ng key",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "May bagay na may key ng worker na ito na nagpapakita ng ibang pares ng key, at tinanggihan ito ng server. Kung binigyan mo ng bagong data folder ang worker na ito, ikumpara ang ID sa ibaba sa nasa log ng worker container mo, saka pindutin ang \"Ipares\". Kung hindi, baka may kumopya ng key ng worker.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Hindi naka-pin: walang pares ng key",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Hindi mabasa o maisulat ng worker na ito ang mga key file nito sa /data, kaya nagre-report ito sa HTTP na walang encryption. Nasa log ng worker container mo kung bakit.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Ipares",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "Ipares ang {name} sa ID na ito?\n\n{id}\n\nPindutin lang ang \"Ipares\" kung pareho ang ID na ipinapakita ng log ng worker container mo. Pagkatapos noon, tatanggihan ng server at ng worker na ito ang HTTP na walang encryption ng isa't isa. Patuloy na tatakbo ang mga serbisyo nito.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "Naaprubahan ang {name}. Mai-pin ang koneksyon nito sa susunod nitong report.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Naka-pin",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Tinitingnan ng worker na ito at ng server na ito ang key ng isa't isa sa bawat koneksyon.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Naka-pin: tinanggihan ang HTTP na walang encryption",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "Ginamit ang key ng worker na ito sa HTTP na walang encryption, at tinanggihan ito ng server. Kung ibinalik mo ang worker sa 4.0 o inalis mo ang pagkakapares nito, pindutin ang \"Bumalik sa lumang mode\". Kung hindi, baka may kumopya ng key ng worker.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Pag-aari na ng {name} ang pares ng key na ito. Bigyan ang worker na ito ng walang-lamang data folder para gumawa ito ng sariling pares ng key.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Naka-pin sa worker lang",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "Naka-pin ang koneksyon ng worker na ito, pero hindi iyon alam ng server na ito, halimbawa pagkatapos mong mag-restore ng backup. Tinatanggihan ng worker ang mga command ng server na ito hanggang ipares mo itong muli. Ikumpara ang ID sa ibaba sa nasa log ng worker container mo, saka pindutin ang \"Ipares\".",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Bumalik sa lumang mode",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "Ibalik ang {name} sa HTTP na walang encryption?\n\nMatatapos ngayon ang mga bukas nitong koneksyon sa server na ito. Pagkatapos, patakbuhin ito sa makina ng worker:\ndocker exec <your worker container> cashpilot unpair\n\nMananatili sa worker ang key nito. Kung may nakabasa ng key na iyon sa network mo bago mo ipinares ang worker na ito, gagana ulit iyon para sa kanya. Para bigyan ng bagong key ang worker, alisin na lang ito: sasali itong muli na may bagong key.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "Gumagamit na ulit ang {name} ng HTTP na walang encryption",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Lumang mode (HTTP): hindi pa naipares",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Ikumpara ang ID na ito sa nasa log ng worker container mo. Kung pareho, pindutin ang \"Ipares\".",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Nabigong i-load ang data ng fleet: {error}",
@@ -13078,6 +13646,118 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard file",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Nagbago ang container ng browser matapos itong gawin ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Hindi mabasa ng worker na ito ang container ng browser ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "Hindi listahan ng mga address ang CASHPILOT_CONTAINER_DNS sa worker na ito.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Hindi ito nagawa ng Docker sa worker na ito ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Hindi sumasagot ang Docker sa worker na ito ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Mayroon nang browser na \"{browser}\".",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Nagsara ang browser pagkasimula nito.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Hindi mailagay ng worker na ito ang bakod nito ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Hindi kumpleto ang bakod ng worker na ito, kaya mananatiling nakahinto ang browser hanggang maibalik ito ng worker.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Hindi naka-on ang network isolation sa worker na ito (ang mode nito ay {mode}), at sa likod lang nito tumatakbo ang browser.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Hindi mabasa ng worker na ito ang bakod nito ({error}), kaya mananatiling nakahinto ang browser.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Hindi mabasa ng worker na ito ang listahan nito ng mga browser, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Hindi ma-save ng worker na ito ang listahan nito ng mga browser ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Ang pangalan ay may 1 hanggang {max} character.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "May container na pinangalanang {name}, at hindi ito ginawa ng worker na ito.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Nagsimula ang browser nang walang network address.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Development build ang worker na ito, kaya walang image ng browser para dito.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Sa bersyong ito, hindi puwedeng tumakbo ang browser sa likod ng proxy. Idagdag ang browser nang walang proxy.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Walang tala ang worker na ito tungkol sa browser na ito.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "Hindi browser extension ang {service} sa catalog ng worker na ito.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Walang browser na \"{browser}\" ang worker na ito.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Hindi dapat tumakbo ngayon ang browser, at hindi ito mapahinto ng worker na ito ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "Nakatakda ang CASHPILOT_PROXIED_ONLY sa worker na ito, kaya walang browser na tumatakbo rito. Sa bersyong ito, hindi puwedeng gumamit ng proxy ang browser.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Tinanggihan ito ng Docker socket proxy sa makinang ito, malamang dahil mas luma ito kaysa sa worker na ito. I-pull ang bagong cashpilot-socket-proxy image at gawing muli ang container nito, saka subukang muli. Ang sagot nito: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Hindi ma-download ang {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Hindi alam ng worker na ito kung paano dapat kumonekta sa internet ang browser na ito, kaya mananatiling nakahinto ang browser. Piliin ulit ang koneksyon nito, o i-update ang worker.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Hanggang {max} browser lang ang pinapatakbo ng isang worker.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "May volume na pinangalanang {name}, at hindi ito ginawa ng worker na ito. Palitan muna ang pangalan nito o alisin ito.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "hindi kumpleto ang bakod sa LAN sa host na ito, kaya mananatiling nakahinto ang node hanggang maibalik ito ng worker",

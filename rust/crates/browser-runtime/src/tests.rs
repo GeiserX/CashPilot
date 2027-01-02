@@ -181,6 +181,31 @@ fn drift_finds_every_changed_or_missing_setting() {
         );
         let card = scorecard(&inspect, &spec, SEEN, 7).unwrap();
         assert_ne!(card.posture, SecurityPosture::ProvenSafe, "{path}");
+        // The guard stops a running browser only for what breaks the fence.
+        let waits = [
+            "Image",
+            "Labels",
+            "Env",
+            "Memory",
+            "MemorySwap",
+            "PidsLimit",
+            "LogConfig",
+        ];
+        assert_eq!(found[0].breaks_fence, !waits.contains(&field), "{path}");
+    }
+}
+
+/// The body's folders in memory are the only ones that the browser can write to, next to its
+/// two volumes. No program starts from them.
+#[test]
+fn nothing_runs_from_a_folder_in_memory() {
+    for (folder, options) in TMPFS {
+        for option in ["noexec", "nosuid", "nodev"] {
+            assert!(
+                options.split(',').any(|o| o == option),
+                "{folder}: {option}"
+            );
+        }
     }
 }
 

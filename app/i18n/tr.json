@@ -831,6 +831,78 @@
     "text": "Bir makine hâlâ bu ID ile çalışıyor; önce hizmeti oradan kaldırın",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Worker'ın tarayıcılarıyla ilgili yanıtı okunamadı.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Bu tarayıcıda başka bir değişiklik sürüyor. Birazdan tekrar deneyin.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Sunucu, tarayıcı listesini okuyamadı veya kaydedemedi. Nedeni günlüğünde yazıyor.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "\"{browser}\" tarayıcısı zaten var.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service}, sunucunun kataloğunda bir tarayıcı uzantısı değil.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Bu worker'da \"{browser}\" adlı bir tarayıcı yok.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Tarayıcı çalışmıyor. Önce onu başlatın.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Önce bu worker'ı Filo sayfasında eşleştirin. Başka bir makinedeki tarayıcı yalnızca sabitlenmiş bağlantı üzerinden açılır.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Sunucu, bu worker'ın eşleştirilip eşleştirilmediğini okuyamadı. Nedeni günlüğünde yazıyor.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Bu sayfayı açmak için panoda oturum açın. Sayfa bir API anahtarıyla açılamaz.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Tarayıcı hâlâ başlatılıyor. Birazdan tekrar deneyin.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Bu tarayıcı worker'da hâlâ var. Tekrar deneyin.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Worker bunu yapamadı. Nedeni günlüğünde yazıyor.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker zamanında yanıt vermedi. Birazdan tekrar deneyin.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Bu tarayıcı zaten izin verilen en fazla sayıda yerde açık ({max}). Birini kapatıp tekrar deneyin.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Zaten izin verilen en fazla sayıda tarayıcı ekranınız açık ({max}). Birini kapatıp tekrar deneyin.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Worker zamanında yanıt vermedi. Hâlâ bunun üzerinde çalışıyor olabilir.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Bu worker 4.1'den eski ve tarayıcı çalıştıramaz. Önce onu güncelleyin.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Kendinizi silemezsiniz",
     "source": "9913ca7b8468"
@@ -6068,8 +6140,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Sağlayıcının kendi talimatlarıyla kurun. CashPilot Club bakiyesini okuyamaz; bu yüzden kazancınıza sağlayıcının panosundan bakın.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Hizmetler yüklenemedi. API çalışıyor mu?",
@@ -6132,8 +6204,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Yalnızca {platforms}; kazancınıza sağlayıcının panosundan bakın",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Takip edilen havuz.</strong> CashPilot Club bunun için madenci çalıştırmaz. Kendi madencinizi havuza yönlendirin, sonra ödeme adresinizi kaydedin; CashPilot Club havuzun sizin için tuttuğu bakiyeyi okur.",
@@ -6359,6 +6431,10 @@
     "text": "Ana",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Tarayıcılar",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Katalog",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Yeni cüzdanınız",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Ardından katalogda tarayıcı uzantısı olan bir hizmeti açın ve onu bu tarayıcıya ekleyin.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Ad",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Tarayıcı ekle",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Tarayıcı ekle",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Sunucu",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Tarayıcı, sunucusunun bağlantısını kullanır. Henüz proxy kullanamaz.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Bu, bu tarayıcıdaki tüm sitelerde oturumunuzu kapatır ve uzantılarının kaydettiklerini, örneğin bir cüzdanı siler. Bu geri alınamaz.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "{name} ve oturumları silinsin mi?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Tarayıcı durur ve uzantıları artık kazanmaz. Oturumları sunucuda kalır.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "{name} silinsin mi?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Şu anda hiçbir sunucu tarayıcı çalıştıramıyor. Bunun için 4.1 veya daha yeni sürümde çevrimiçi bir worker gerekir.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Liste yenilenemedi. {time} itibarıyla durumu gösteriyor.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Bu tarayıcıya ekle",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Uzantı eklendi. Tarayıcıyı açın ve uzantıda oturum açın.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Uzantı ekleniyor. Bu bir dakika sürebilir.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Tarayıcı, sizin kullandığınızdan ayrı olarak sunucunuzda çalışır.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Tarayıcıyı aç",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Sunucunuzdaki bir tarayıcıda çalıştırın",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} 4.1'den eski ve tarayıcı çalıştıramaz. Önce onu güncelleyin.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Tarayıcılara dön",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Tarayıcıya bağlanılıyor.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Bağlantı sona erdi. Tarayıcı çalışmaya devam ediyor. Bir süre kimse kullanmadığında da bağlantı sona erer.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Tam ekran",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Ekranı seçili olduğu sürece tuşlar bu tarayıcıya gider. Sayfaya dönmek için Esc tuşuna iki kez basın.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Ekran açılamadı. Başka bir makinedeki worker önce bu sunucuyla eşleştirilmelidir; aksi halde yazdığınız parolalar ağdan korumasız geçer.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Bu tarayıcı çalışmıyor.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Gönder",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Tarayıcı başlatılıyor.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Ekran denetimleri",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Metin yaz",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Metin, tarayıcıda seçili olan alana bir kez yazılır. Kaydedilmez.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Tarayıcıya yazılacak metin veya parola",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Nakit çek",
@@ -7142,6 +7346,262 @@
   "dashboard.waiting.title": {
     "text": "Bekleyen para",
     "source": "ef3f211f1dda"
+  },
+  "desktops.add": {
+    "text": "Tarayıcı ekle",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Oturumun süresi doldu",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Oturum açık",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Oturum açılmadı",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Henüz yüklenmedi",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Oturum durumu bilinmiyor",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "{date} tarihine kadar",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Konteyner sınırları",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "İnternete çıkış",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Uzantı listesi",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Uzaktan kontrol",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Chrome korumalı alanı",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Docker erişimi",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Başka bir denetim",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Denetlendi: {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Kanıtı kopyala",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Sil",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Tarayıcıyı sil, oturumlarını koru",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Tarayıcıyı ve oturumlarını sil",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Oturumları silmek, bu tarayıcıdaki tüm sitelerde oturumunuzu kapatır. Bu işlem geri alınamaz.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Henüz tarayıcı yok. Bazı kazanç hizmetleri yalnızca tarayıcı uzantısı olarak bulunur. Onları burada, kendi kullandığınız tarayıcıdan ayrı çalıştırmak için bir tarayıcı ekleyin.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Henüz uzantı yok",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Tarayıcılar",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Daha zayıf",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Sorun yok",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Başarısız",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Denetlenmedi",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Bariyerin arkasında, bir katman eksik",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Bariyerin arkasında, tam denetlenmedi",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Güvenli olduğu kanıtlandı",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Güvenli değil",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Henüz denetlenmedi",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "Bu makinenin kendi bağlantısı",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Bağlantı bilinmiyor",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Başlat",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Hata",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Bekletiliyor",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Çalışıyor",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Başlatılıyor",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Durduruldu",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Bilinmiyor",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Durdur",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Tarayıcı",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "{worker} üzerinde yeni tarayıcı",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{worker} üzerinde {name}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "{name} ile VPN veya veri merkezi bağlantısı kullanmayın.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Genel adresleri bilinmiyor veya karşılaştırılamıyor, bu yüzden iki worker tek hane sayılıyor. Farklı evlerdelerse {worker} üzerinde CASHPILOT_EGRESS_IP değerini onun genel IPv4 adresine ayarlayın.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Genel adresleri bilinmiyor veya karşılaştırılamıyor, bu yüzden iki worker tek hane sayılıyor. Farklı evlerdelerse {worker} ve {other} üzerinde CASHPILOT_EGRESS_IP değerini her birinin kendi genel IPv4 adresine ayarlayın.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "{worker} üzerindeki \"{browser}\" tarayıcısı onu zaten kullanıyor.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} onu zaten konteyner olarak çalıştırıyor.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "Her hanede (aynı genel internet adresi) yalnızca bir {name} çalışabilir.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "İki worker aynı genel adresi paylaşıyor.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} yanıt vermiyor, bu yüzden zaten bir tane olabilir. {worker} adlı worker'ı yeniden başlatın veya artık yoksa CashPilot Club'dan kaldırın.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "{name} şartlarında sunuculara veya konteynerlere izin verilip verilmediği yazmıyor. {name} hesabınızı kısıtlayabilir veya kapatabilir.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Her hane için (aynı genel internet adresi) yalnızca bir {name} çalıştırın.",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} ev bağlantınızı gerektirir, bu yüzden {name} bulunan bir tarayıcı proxy kullanamaz.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "{name} şartları, okunma tarihi: {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} yanıt vermiyor, bu yüzden tarayıcıları listelenmiyor.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Chrome'u güncelle",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Şimdi denetle",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Aç",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Tarayıcılara dön",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "{name} ekranı",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "Hesap ve çoklu hesap kuralları nelerdir?",
@@ -9804,8 +10264,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "<code>{port}</code> portu yayımlanmışsa makineler ve telefonlar desteklediklerinde orada TLS üzerinden rapor verebilir. Bu anahtar, o zaman kontrol edebilmeleri için gösterilir. O zamana kadar başka bir makinenin bu arayüz gibi davranmasını engellemez.",
-    "source": "7e48313eac82"
+    "text": "<code>{port}</code> portu yayımlanmışsa worker'lar orada TLS üzerinden rapor verebilir. Bu anahtarı CASHPILOT_UI_KEY olarak taşıyan bir worker, siz onu aşağıda eşleştirdikten sonra yalnızca bu sunucuyla konuşur. Desktop bu anahtarı henüz denetlemiyor.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Filo portu kapalı (CASHPILOT_FLEET_PORT=off).",
@@ -9978,6 +10438,114 @@
   "fleet.key.unknown": {
     "text": "Bilinmiyor",
     "source": "b764cdc0eab7"
+  },
+  "fleet.link.approved": {
+    "text": "Onaylandı. Bu worker'ın bağlantısı, 30 dakika içinde gelirse bir sonraki raporunda sabitlenir.",
+    "source": "56440da57321"
+  },
+  "fleet.link.closed": {
+    "text": "Sabitlenmedi: {port} portu kapalı",
+    "source": "dffff86a3a98"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "Bu sunucunun filo portu açık değil. Nedenini bu sayfadaki \"Makine ekle\" bölümü gösterir. Port açılana kadar bu worker şifrelenmemiş HTTP üzerinden rapor verir.",
+    "source": "0478956685d6"
+  },
+  "fleet.link.closed_tip": {
+    "text": "Bu worker, bu sunucunun filo portuna ulaşamadı; bu yüzden şifrelenmemiş HTTP üzerinden rapor veriyor. Sunucuda {port} portunu yayımlayın ve güvenlik duvarında izin verin.",
+    "source": "e5d746626297"
+  },
+  "fleet.link.copy": {
+    "text": "{address} adresindeki ikinci bir worker aynı kimliği kullanıyor ve reddedildi. Bu worker'ın veri klasörünün bir kopyası gibi görünüyor. Kendi başına bir worker olarak katılması için ona boş bir veri klasörü verin.",
+    "source": "637f22292176"
+  },
+  "fleet.link.id": {
+    "text": "Worker kimliği:",
+    "source": "27bb354b1a11"
+  },
+  "fleet.link.legacy": {
+    "text": "Eski mod (sabitlenmemiş HTTP)",
+    "source": "9c15e3f4709d"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "Bu worker ve bu sunucu, 4.0'daki gibi şifrelenmemiş HTTP üzerinden konuşuyor. Bağlantıyı sabitlemek için \"Makine ekle\" bölümündeki CASHPILOT_UI_KEY ve CASHPILOT_UI_FLEET_URL satırlarını worker konteynerinize ekleyin ve konteyneri yeniden oluşturun. Üzerindeki hizmetler çalışmaya devam eder.",
+    "source": "cdcd92b2a891"
+  },
+  "fleet.link.new_key": {
+    "text": "Başka anahtar çifti",
+    "source": "ea7403df8143"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Bu worker'ın anahtarına sahip bir şey başka bir anahtar çifti gösteriyor ve sunucu onu reddetti. Bu worker'a yeni bir veri klasörü verdiyseniz aşağıdaki kimliği worker konteynerinizin günlüğündekiyle karşılaştırın, sonra \"Eşleştir\" düğmesine basın. Vermediyseniz biri worker'ın anahtarını kopyalamış olabilir.",
+    "source": "0b5f9f5f5e9d"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Sabitlenmedi: anahtar çifti yok",
+    "source": "6f14aebbc25a"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "Bu worker /data içindeki anahtar dosyalarını okuyamıyor veya yazamıyor; bu yüzden şifrelenmemiş HTTP üzerinden rapor veriyor. Nedeni worker konteynerinizin günlüğünde yazar.",
+    "source": "f662ab1f356a"
+  },
+  "fleet.link.pair": {
+    "text": "Eşleştir",
+    "source": "989da04b0aaa"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "{name} bu kimlikle eşleştirilsin mi?\n\n{id}\n\n\"Eşleştir\" düğmesine yalnızca worker konteynerinizin günlüğü aynı kimliği gösteriyorsa basın. Bundan sonra sunucu ve bu worker birbirinin şifrelenmemiş HTTP bağlantısını reddeder. Üzerindeki hizmetler çalışmaya devam eder.",
+    "source": "6d249be1a036"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} onaylandı. Bağlantısı bir sonraki raporunda sabitlenir.",
+    "source": "8609363bc80a"
+  },
+  "fleet.link.pinned": {
+    "text": "Sabitlendi",
+    "source": "f20c87946555"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "Bu worker ve bu sunucu her bağlantıda birbirinin anahtarını denetler.",
+    "source": "d3532104ee08"
+  },
+  "fleet.link.plain_again": {
+    "text": "Sabitlendi: şifrelenmemiş HTTP reddedildi",
+    "source": "c33befa11f4d"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "Bu worker'ın anahtarı şifrelenmemiş HTTP üzerinden kullanıldı ve sunucu bunu reddetti. Worker'ı 4.0 sürümüne geri aldıysanız veya eşleştirmesini kaldırdıysanız \"Eski moda dön\" düğmesine basın. Yapmadıysanız biri worker'ın anahtarını kopyalamış olabilir.",
+    "source": "d80c7c942634"
+  },
+  "fleet.link.taken": {
+    "text": "Bu anahtar çifti zaten şu worker'a ait: {name}. Kendi anahtar çiftini oluşturması için bu worker'a boş bir veri klasörü verin.",
+    "source": "51c45f63fbf3"
+  },
+  "fleet.link.unknown": {
+    "text": "Yalnızca worker'da sabitlendi",
+    "source": "95cf79cb04ca"
+  },
+  "fleet.link.unknown_note": {
+    "text": "Bu worker'ın bağlantısı sabitlenmiş, ama bu sunucu bunu bilmiyor; örneğin bir yedeği geri yüklemiş olabilirsiniz. Siz yeniden eşleştirene kadar worker bu sunucunun komutlarını reddeder. Aşağıdaki kimliği worker konteynerinizin günlüğündekiyle karşılaştırın, sonra \"Eşleştir\" düğmesine basın.",
+    "source": "4f618a83f976"
+  },
+  "fleet.link.unpair": {
+    "text": "Eski moda dön",
+    "source": "9e615e6bdb61"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "{name} şifrelenmemiş HTTP'ye döndürülsün mü?\n\nBu sunucuyla açık bağlantıları şimdi sona erer. Sonra worker'ın makinesinde şunu çalıştırın:\ndocker exec <your worker container> cashpilot unpair\n\nWorker anahtarını korur. Siz bu worker'ı eşleştirmeden önce biri bu anahtarı ağınızda okuduysa anahtar onun için yeniden çalışır. Worker'a yeni bir anahtar vermek için bunun yerine onu kaldırın: yeni bir anahtarla yeniden katılır.",
+    "source": "c5ad2d722a87"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} yeniden şifrelenmemiş HTTP kullanıyor",
+    "source": "af8f698fe4c9"
+  },
+  "fleet.link.waiting": {
+    "text": "Eski mod (HTTP): henüz eşleştirilmedi",
+    "source": "b265c51cce17"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Bu kimliği worker konteynerinizin günlüğündekiyle karşılaştırın. Aynıysa \"Eşleştir\" düğmesine basın.",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Filo verileri yüklenemedi: {error}",
@@ -13078,6 +13646,118 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard dosyası",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Tarayıcının konteyneri oluşturulduktan sonra değişti ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Bu worker, tarayıcının konteynerini okuyamadı ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "Bu worker'daki CASHPILOT_CONTAINER_DNS bir adres listesi değil.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Bu worker'daki Docker bunu yapamadı ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker bu worker'da yanıt vermiyor ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "\"{browser}\" tarayıcısı zaten var.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Tarayıcı başlatıldıktan hemen sonra kapandı.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Bu worker bariyerini kuramadı ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Bu worker'ın bariyeri tam değil, bu yüzden worker onu geri yükleyene kadar tarayıcı durdurulmuş kalır.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Bu worker'da ağ yalıtımı açık değil (modu: {mode}) ve bir tarayıcı yalnızca onun arkasında çalışır.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Bu worker bariyerini okuyamadı ({error}), bu yüzden tarayıcı durdurulmuş kalır.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Bu worker, tarayıcı listesini ({file}) okuyamadı ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Bu worker, tarayıcı listesini kaydedemedi ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Bir ad 1 ila {max} karakterden oluşur.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "{name} adlı bir konteyner var ve onu bu worker oluşturmadı.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Tarayıcı bir ağ adresi olmadan başladı.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Bu worker bir geliştirme derlemesi, bu yüzden onun için bir tarayıcı imajı yok.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Bu sürümde bir tarayıcı proxy arkasında çalışamaz. Tarayıcıyı proxy olmadan ekleyin.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Bu worker'da bu tarayıcıya ait bir kayıt yok.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service}, bu worker'ın kataloğunda bir tarayıcı uzantısı değil.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Bu worker'ın \"{browser}\" adlı bir tarayıcısı yok.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Tarayıcı şu anda çalışmamalı, ancak bu worker onu durduramadı ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "Bu worker'da CASHPILOT_PROXIED_ONLY ayarlı, bu yüzden üzerinde hiçbir tarayıcı çalışmaz. Bu sürümde bir tarayıcı proxy kullanamaz.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Bu makinedeki Docker soket proxy'si bunu reddetti; büyük olasılıkla bu worker'dan daha eski. Yeni cashpilot-socket-proxy imajını çekin ve konteynerini yeniden oluşturun, sonra tekrar deneyin. Yanıtı: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} indirilemedi ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Bu worker, bu tarayıcının internete nasıl çıkması gerektiğini bilmiyor, bu yüzden tarayıcı durdurulmuş kalır. Bağlantısını yeniden seçin veya worker'ı güncelleyin.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Bir worker en fazla {max} tarayıcı çalıştırır.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "{name} adlı bir birim var ve onu bu worker oluşturmadı. Önce adını değiştirin veya onu kaldırın.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "LAN bariyeri bu ana makinede tamamlanmamış, bu yüzden düğüm, worker bariyeri onarana kadar durdurulmuş kalır",

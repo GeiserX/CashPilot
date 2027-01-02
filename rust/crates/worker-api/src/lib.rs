@@ -16,6 +16,8 @@ pub mod observations;
 mod proxied;
 mod updates;
 
+pub use updates::refused_option;
+
 use axum::{
     Extension, Json, Router,
     extract::Request,

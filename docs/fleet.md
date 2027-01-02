@@ -360,9 +360,9 @@ To fix it, give the box an `https://` address (a reverse proxy with a certificat
 
 ### The fleet port
 
-The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT`, default `8443`). It speaks TLS 1.3 only and answers only `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`, with the same keys as on `8080`. Every other path answers `404`, so the dashboard is never on it.
+The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT`, default `8443`). It speaks TLS 1.3 only and answers only `POST /api/workers/heartbeat`, `POST /api/workers/earnings-import` and `POST /api/workers/retire`, with the same keys as on `8080`. Every other path answers `404`, so the dashboard is never on it.
 
-- **The UI's key.** At first start the UI makes its own Ed25519 key in `/data/.identity_key`. The Fleet page shows its id under **Add a box**, and the block you copy there carries it as `CASHPILOT_UI_KEY`, next to `CASHPILOT_UI_FLEET_URL=https://<this host>:8443`. It is there so boxes and phones can check it on the fleet port. No worker or Desktop checks it in this release (that comes with step 2b), so for them it does not yet stop another machine posing as your UI. From the Android app release after 1.1.0, a phone checks it when you give it the key ([A phone on the fleet port](#a-phone-on-the-fleet-port)). The certificate is self-signed on purpose: the id is the check, not a certificate authority.
+- **The UI's key.** At first start the UI makes its own Ed25519 key in `/data/.identity_key`. The Fleet page shows its id under **Add a box**, and the block you copy there carries it as `CASHPILOT_UI_KEY`, next to `CASHPILOT_UI_FLEET_URL=https://<this host>:8443`. A worker that has both lines talks only to your UI once you [paired it](#pin-a-worker-to-this-server), so no other machine can pose as your UI to it. Desktop does not check the key yet. From the Android app release after 1.1.0, a phone checks it when you give it the key ([A phone on the fleet port](#a-phone-on-the-fleet-port)). The certificate is self-signed on purpose: the id is the check, not a certificate authority.
 - **Back up the key file.** Keep `/data/.identity_key` with your other UI backups ([Backing up and restoring](backup-restore.md)). A UI restored with it keeps its id. A UI without it makes a new id, and every box that checks the id must be given the new one.
 - **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilotClub never replaces the file by itself. Restore it, or delete it and restart for a new id. A key file CashPilotClub cannot read (wrong owner or mode) closes the port the same way: fix its owner or mode and restart. So does a key file other users can read when CashPilotClub cannot make it private: run `chmod 600` on it, or `chown` it to the user CashPilotClub runs as, and restart. The dashboard and `8080` keep working.
 - **Behind a reverse proxy, pass the port through as TCP.** A proxy that ends TLS on the fleet port replaces the UI's certificate with its own, and a box that checks the id then refuses it. Use TCP passthrough (Caddy's layer4, nginx `stream`, Traefik TCP routers), or let boxes reach the port directly.
@@ -377,6 +377,24 @@ The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT
     ```
 
     If another program on the host already uses that port, Docker does not start the container at all, dashboard included. A busy port inside the app only closes the fleet port. Pick a free number for `CASHPILOT_FLEET_PORT` in `.env`, never the dashboard's own port.
+
+#### Pin a worker to this server
+
+By default a worker and your UI talk over plain HTTP, and the Fleet page shows it as **Legacy (unpinned HTTP)**. When you pair them, each side checks the other's key on every connection, in both directions, and refuses plain HTTP. Pairing is your choice, per worker. The earners on that machine keep running through all of it.
+
+1. Publish the fleet port (above).
+2. Add the `CASHPILOT_UI_KEY` and `CASHPILOT_UI_FLEET_URL` lines from **Add a box** to the worker's settings and recreate the worker container. The worker keeps reporting as before, and its row shows an id.
+3. Compare that id with the one in the worker's log: `docker logs <your worker container>`. If they are the same, press **Pair**. You have 30 minutes until the next report, which comes within a minute.
+
+The row then says **Pinned**. If it says **Not pinned: port 8443 closed**, the worker could not reach the fleet port and still reports over plain HTTP.
+
+A new worker that joins over the fleet port is pinned by its second report. If it went offline before that report and comes back after more than 24 hours, it waits until you press **Pair**.
+
+**To go back**, press **Back to Legacy** on the row, and run `docker exec <your worker container> cashpilot unpair` on the worker's machine. The command also works while the worker cannot reach your UI. The worker keeps its key, so a key that somebody read on your network before the pairing works for them again. To give the worker a new key, remove it on the Fleet page instead: it joins again with a new one.
+
+**Before you take a paired worker or the UI back to 4.0**, go back to Legacy first. If you did not, the side that still knows the pairing refuses plain HTTP. The Fleet page and the worker's log say which of the two steps above is missing.
+
+**A copied data folder is refused.** Two workers cannot share one `/data` folder. The first one keeps its row, and the page names the address of the second one. Give that one an empty data folder.
 
 #### A phone on the fleet port
 
@@ -601,6 +619,10 @@ Known limitation: grouping matches on the exact address, so on a **native-IPv6**
 connection each machine has its own global address and no conflict is detected.
 The check is therefore best-effort: it can miss a conflict, but it will not
 invent one.
+
+[Browser desktops](browser-desktops.md#one-device-per-household) have a stricter
+rule: there a second device is refused, and an unknown address counts as the same
+household.
 
 ### Volume mounts
 

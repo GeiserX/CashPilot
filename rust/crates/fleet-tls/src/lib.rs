@@ -6,10 +6,12 @@
 #![forbid(unsafe_code)]
 
 pub mod cert;
+pub mod connections;
 pub mod identity;
 pub mod listener;
+pub mod pinned;
 
-use std::fmt;
+use std::{fmt, net::SocketAddr, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,11 +19,27 @@ pub const IDENTITY_KEY_FILE: &str = ".identity_key";
 pub const TLS_KEY_FILE: &str = ".tls_key";
 pub const TLS_CHAIN_FILE: &str = ".tls_chain.pem";
 pub const LOCK_FILE: &str = ".fleet_tls.lock";
+/// A paired worker's copy of its server's endpoint id (docs/fleet-transport.md section 7.5).
+pub const UI_PIN_FILE: &str = ".ui_pin";
 pub const DEFAULT_FLEET_PORT: u16 = 8443;
 pub const SHORT_ID_LEN: usize = 10;
 
-/// The only two routes the 8443 fleet listener forwards (exact raw path, POST only).
-pub const FLEET_ROUTES: &[&str] = &["/api/workers/heartbeat", "/api/workers/earnings-import"];
+/// The only routes the 8443 fleet listener forwards (exact raw path, POST only).
+pub const FLEET_ROUTES: &[&str] = &[
+    "/api/workers/heartbeat",
+    "/api/workers/earnings-import",
+    "/api/workers/retire",
+];
+
+/// Who sent a request to the fleet port. A request without this extension came in over the
+/// dashboard port.
+#[derive(Clone)]
+pub struct FleetPeer {
+    /// The identity the TLS handshake proved, or `None` when the client sent no certificate.
+    pub endpoint_id: Option<String>,
+    pub addr: SocketAddr,
+    pub connection: Arc<connections::Registered>,
+}
 
 /// Format a 32-byte raw Ed25519 public key as 64 lowercase hex characters.
 pub fn endpoint_id(raw_public_key: &[u8; 32]) -> String {
