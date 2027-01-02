@@ -113,5 +113,32 @@ leaves_out rust-desktop windows-task-proof "&& needs.dedup.outputs.desktop != 'f
 leaves_out rust-desktop native "&& needs.frontend.result == 'success' }}"
 leaves_out rust-desktop windows-release-start "&& needs.frontend.result == 'success' &&"
 
+# "test" is the one check that stands for all jobs of test.yml. It needs each of them, runs even
+# when one of them failed, and is red unless every one of them passed.
+jobs_of() { sed -n '/^jobs:/,$s/^  \([a-z-]*\):$/\1/p' "$workflows/$1.yml"; }
+gate=$(sed -n '/^  test:$/,$p' "$workflows/test.yml")
+needs=$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' <<< "$gate" | tr -d ' ' | tr , '\n')
+[ "$(sort <<< "$needs")" = "$(jobs_of test | grep -vx test | sort)" ] || { echo "WRONG: test must need every job" && failed=1; }
+grep -qx '    if: always()' <<< "$gate" || { echo "WRONG: test must always run" && failed=1; }
+results=$(sed -n 's/^          \([A-Z_]*\): \${{ needs\.\([a-z-]*\)\.result }}$/\2 \1/p' <<< "$gate")
+verdict=$(sed -n '/^        run: |$/,/^$/{/^          /s/^ *//p;}' <<< "$gate" | head -2)
+passes() { # <job> <its result>, and every other job passed
+  local job variable
+  (while read -r job variable; do
+    if [ "$job" = "$1" ]; then export "$variable=$2"; else export "$variable=success"; fi
+  done <<< "$results"
+  bash -e -c "$verdict") > /dev/null
+}
+passes none success || { echo "WRONG: test is red although every job passed" && failed=1; }
+for job in $needs; do
+  for result in failure cancelled skipped ''; do
+    ! passes "$job" "$result" || { echo "WRONG: test is green with $job = '$result'" && failed=1; }
+  done
+done
+# The other required check waits for a job that may fail. It must run then too.
+# shellcheck disable=SC2016 # GitHub expands it
+sed -n '/^    name: build (strict)$/,/^    steps:/p' "$workflows/docs.yml" | grep -qx '    if: ${{ !cancelled() }}' ||
+  { echo "WRONG: build (strict) would be skipped after a failed earner-scan" && failed=1; }
+
 [ "$failed" = 0 ] && echo "ci-scope.sh runs what each change needs."
 exit "$failed"

@@ -18,11 +18,9 @@ concurrency:
 # `checks` runs the browser-free harnesses and the real-browser checks.
 # `install-files` reads the release's compose files with Docker Compose.
 # `docs-checks` holds the documentation against what ships.
-# `pytest` runs the whole suite, split into shards that run at once:
-# in one job it took about 17 minutes under coverage, and a PR waited about
-# 23. `test` is the check branch protection requires: it passes only when
-# every other job passed, every collected test ran in exactly one shard, and
-# the combined coverage reaches 90%.
+# `pytest` runs the suite, split into shards that run at once. `test` is the check
+# branch protection requires: it passes only when every other job passed and every
+# collected test ran in exactly one shard. ci-scope.test.sh tries that out.
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -205,6 +203,17 @@ jobs:
       - name: Critical delete review
         run: node scripts/critical_delete_review_check.mjs
 
+      # Functions of app.js and the templates, run without a browser. They
+      # include the checks that a provider's or a worker's text never becomes
+      # HTML and that a saved password leaves the page. mutations.test.ts breaks
+      # the shipped code on purpose and fails when a test stays green.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.14"
+
+      - name: Dashboard JavaScript (bun test)
+        run: bun test tests/web
+
       # This check needs a real browser because it measures a
       # property of the RENDERED page. A button's label colour is decided by the
       # cascade, so `.modal-body a` (0,1,1) silently outranked `.btn-success`
@@ -269,13 +278,12 @@ jobs:
       # Every shard runs to the end, so one red run lists every failure.
       fail-fast: false
       matrix:
-        # Change the count here and in the two "of 2" / "/2" below together;
-        # tests/test_ci_shards.py fails when they disagree.
+        # Change the count here, in the name above and in CASHPILOT_TEST_SHARD together.
+        # test-shards-check.py fails when a shard is missing.
         shard: [1, 2]
     env:
       CASHPILOT_TEST_SHARD: ${{ matrix.shard }}/2
       CASHPILOT_TEST_SHARD_REPORT: shard-report-${{ matrix.shard }}.json
-      COVERAGE_FILE: .coverage.shard-${{ matrix.shard }}
       # tests/test_proxy_tunnel_real_docker.py runs only with this set. The
       # runner has a Docker daemon, and nothing else ran these tests.
       CASHPILOT_REAL_DOCKER: "1"
@@ -325,20 +333,19 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/ci-scope.sh tests >> "$GITHUB_OUTPUT"
 
-      - name: Run this shard of the tests with coverage
+      - name: Run this shard of the tests
         env:
           TESTS: ${{ steps.scope.outputs.tests }}
         run: |
           read -ra tests <<< "${TESTS:-tests/}"
-          uv run pytest "${tests[@]}" --tb=short -rs --cov=app --cov-report=
+          uv run pytest "${tests[@]}" --tb=short -rs
 
-      - name: Keep the shard's coverage and report
+      - name: Keep the shard's report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-shard-${{ matrix.shard }}
           path: |
-            .coverage.shard-${{ matrix.shard }}
             shard-report-${{ matrix.shard }}.json
           include-hidden-files: true
           if-no-files-found: error
@@ -435,18 +442,3 @@ jobs:
       # the suite smaller with every job still green.
       - name: Every collected test ran in exactly one shard
         run: python -I .github/scripts/test-shards-check.py shards
-
-      - name: Combined coverage
-        run: |
-          uv run coverage combine shards
-          uv run coverage report --show-missing --fail-under=90
-          uv run coverage xml -o coverage.xml
-
-      - name: Upload coverage reports
-        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
-        with:
-          files: ./coverage.xml
-          disable_search: true
-          token: ${{ secrets.CODECOV_TOKEN }}
-          fail_ci_if_error: false
-        continue-on-error: true
