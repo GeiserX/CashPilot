@@ -629,3 +629,22 @@ fn a_device_limit_is_a_whole_number_from_zero_or_the_entry_is_rejected() {
         }
     }
 }
+
+/// What the providers themselves say about devices on one account. `0` is a stated "no limit",
+/// and a missing value means that the provider gives no number.
+#[test]
+fn the_shipped_account_limits_follow_the_providers() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../services");
+    let catalog = Catalog::load(root).unwrap();
+    for (slug, limit) in [
+        ("honeygain", Some(10)),
+        ("earnapp", Some(0)),
+        ("iproyal", Some(0)),
+        ("mysterium", Some(0)),
+        ("repocket", None),
+    ] {
+        let service = catalog.get(slug).unwrap();
+        let found = &service.data()["requirements"]["devices_per_account"];
+        assert_eq!(found.as_i64(), limit, "{slug}: {found}");
+    }
+}

@@ -293,6 +293,109 @@ mod tests {
         assert!(explorer_json(answer(json).await).await.is_none());
     }
 
+    /// The address lookup of the owner's choice would send the address in the clear.
+    #[tokio::test]
+    async fn an_own_lookup_address_without_https_is_never_asked() {
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        let app = axum::Router::new().fallback(move || async move {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            axum::Json(json!({"proxy": true}))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/{{ip}}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let answer = Live::default().lookup("custom_url", "8.8.8.8", &url).await;
+        assert!(matches!(answer, Err(Failure::Unavailable)));
+        assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    /// An https address may not pass the address on to a plain one either.
+    #[tokio::test]
+    async fn an_own_lookup_address_that_points_to_a_plain_one_is_not_followed() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        const CHILD: &str = "CASHPILOT_TEST_LOOKUP_REDIRECT_URL";
+
+        // The client reads its trusted roots from the environment, so it runs in a child process.
+        if let Ok(url) = std::env::var(CHILD) {
+            let answer = Live::default().lookup("custom_url", "8.8.8.8", &url).await;
+            assert!(matches!(answer, Err(Failure::Unavailable)));
+            return;
+        }
+
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let plain = axum::Router::new().fallback(move || async move {
+            count.fetch_add(1, Relaxed);
+            axum::Json(json!({"proxy": true}))
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let target = format!("http://{}/8.8.8.8", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, plain).await.unwrap() });
+
+        let mut params = rcgen::CertificateParams::default();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let ca_key = rcgen::KeyPair::generate().unwrap();
+        let ca = params.self_signed(&ca_key).unwrap();
+        let key = rcgen::KeyPair::generate().unwrap();
+        let leaf = rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()])
+            .unwrap()
+            .signed_by(&key, &ca, &ca_key)
+            .unwrap();
+        #[allow(deprecated)]
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![leaf.der().clone()],
+            rustls::pki_types::PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+        )
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("https://{}/{{ip}}", listener.local_addr().unwrap());
+        let secure = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut conn = acceptor.accept(tcp).await.unwrap();
+            let mut seen = vec![0; 4096];
+            let n = conn.read(&mut seen).await.unwrap();
+            let answer = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            conn.write_all(answer.as_bytes()).await.unwrap();
+            let _ = conn.shutdown().await;
+            String::from_utf8_lossy(&seen[..n]).into_owned()
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("ca.pem");
+        std::fs::write(&bundle, ca.pem()).unwrap();
+        let out = tokio::task::spawn_blocking(move || {
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "outside::tests::an_own_lookup_address_that_points_to_a_plain_one_is_not_followed"])
+                .env("SSL_CERT_FILE", bundle)
+                .env(CHILD, url)
+                .env("NO_PROXY", "127.0.0.1")
+                .output()
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        // The child passes without a test too, and with a refused certificate.
+        let seen = secure.await.unwrap();
+        assert!(seen.starts_with("GET /8.8.8.8 "), "{seen}");
+        assert_eq!(asked.load(Relaxed), 0);
+    }
+
     #[test]
     fn system_ca_bundle_is_loaded_when_ssl_cert_file_is_unset() {
         let mut params = rcgen::CertificateParams::default();
