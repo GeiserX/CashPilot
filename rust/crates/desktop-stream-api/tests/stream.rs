@@ -58,7 +58,11 @@ impl DisplayOpener for Containers {
 #[derive(Clone)]
 struct Way(Arc<Mutex<(Result<(), StreamError>, usize)>>);
 
-struct Worker(String, Way);
+/// Whether the worker's viewer never answers, and how many wait for it.
+#[derive(Clone, Default)]
+struct Hangs(Arc<Mutex<(bool, usize)>>);
+
+struct Worker(String, Way, Hangs);
 
 #[async_trait]
 impl WorkerConnector for Worker {
@@ -70,6 +74,14 @@ impl WorkerConnector for Worker {
     }
 
     async fn connect(&self, _: i64, id: &InstanceId) -> Result<WorkerSocket, StreamError> {
+        let hangs = {
+            let mut hangs = self.2.0.lock().unwrap();
+            hangs.1 += usize::from(hangs.0);
+            hangs.0
+        };
+        if hangs {
+            std::future::pending::<()>().await;
+        }
         let tcp = TcpStream::connect(&self.0).await.unwrap();
         let url = format!("ws://{}/api/desktops/{id}/stream", self.0);
         let (socket, _) = client_async(url, tcp)
@@ -103,6 +115,7 @@ struct Setup {
     containers: Containers,
     login: Login,
     way: Way,
+    hangs: Hangs,
 }
 
 async fn setup(principal: Principal) -> Setup {
@@ -111,9 +124,10 @@ async fn setup(principal: Principal) -> Setup {
     let viewers = Viewers::default();
     let login = Login(Arc::new(Mutex::new(Ok(Some(principal.clone())))));
     let way = Way(Arc::new(Mutex::new((Ok(()), 0))));
+    let hangs = Hangs::default();
     let app = server_routes(
         viewers.clone(),
-        Arc::new(Worker(worker, way.clone())),
+        Arc::new(Worker(worker, way.clone(), hangs.clone())),
         Arc::new(login.clone()),
     )
     .layer(Extension(principal));
@@ -123,6 +137,7 @@ async fn setup(principal: Principal) -> Setup {
         containers,
         login,
         way,
+        hangs,
     }
 }
 
@@ -433,4 +448,27 @@ async fn a_page_that_answers_no_ping_is_closed() {
         .expect("the silent page kept its relay");
     assert!(started.elapsed() > PAGE_SILENCE - Duration::from_secs(5));
     drop(page);
+}
+
+#[tokio::test]
+async fn a_logout_ends_viewers_that_still_wait_for_the_worker() {
+    let s = setup(who(Role::Writer, AuthMethod::Session)).await;
+    let ours = s.ours();
+    s.hangs.0.lock().unwrap().0 = true;
+    let open = async || {
+        let ticket = s.ticket(Some(&ours)).await.1;
+        let open = s.open(&ticket, Some(&ours), &[]);
+        let answer = tokio::time::timeout(Duration::from_secs(5), open).await;
+        answer.expect("the viewer went on waiting").err()
+    };
+    let logout = async {
+        soon(async || (s.hangs.0.lock().unwrap().1 == MAX_OPEN_PER_BROWSER).then_some(())).await;
+        let full = s.ticket(Some(&ours)).await.0;
+        s.viewers.close_session("cookie");
+        full
+    };
+    let (a, b, c, full) = tokio::join!(open(), open(), open(), logout);
+    assert_eq!((a, b, c), (Some(403), Some(403), Some(403)));
+    assert_eq!(full, 429);
+    assert_eq!(s.ticket(Some(&ours)).await.0, 200, "a place stayed taken");
 }
