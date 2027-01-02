@@ -155,11 +155,7 @@ class TestEveryWorkflowThatRunsTheSuiteFetchesTags:
     def _runs_the_drift_test(command: str) -> bool:
         """Whether a pytest invocation would actually collect the drift test.
 
-        A marker or keyword filter means it would not. collector-live-check.yml
-        runs `pytest tests/ -m live`, and no test here carries that marker — so
-        requiring tags there would be a rule about a problem that workflow
-        cannot have. The first version of this guard flagged it, which is how
-        the distinction got noticed.
+        A marker or keyword filter can select a different subset of tests.
 
         Comments are stripped first. release.yml's change detector explains that
         a pytest bump used to cut a release, and on the raw text that prose read

@@ -1,4 +1,4 @@
-# Site strings for the vi docs build (.github/scripts/docs-i18n.py).
+# Site strings for the vi docs build (.github/scripts/docs-i18n.ts).
 
 [notices]
 # On an English page shown in this locale because it has no translation yet.
@@ -20,7 +20,7 @@ stale = "Bản tiếng Anh của trang này mới hơn. [Đọc bản tiếng An
 "On-chain payout balances" = "Số dư thanh toán on-chain"
 "Income export for taxes" = "Xuất thu nhập để khai thuế"
 "FAQ" = "Câu hỏi thường gặp"
-"How CashPilotClub compares" = "CashPilotClub so với các công cụ khác"
+"How CashPilot Club compares" = "CashPilot Club so với các công cụ khác"
 "Moving from another tool" = "Chuyển từ công cụ khác"
 "Service guides" = "Hướng dẫn dịch vụ"
 "Overview" = "Tổng quan"
@@ -51,7 +51,7 @@ stale = "Bản tiếng Anh của trang này mới hơn. [Đọc bản tiếng An
 "Backing up node identities" = "Sao lưu danh tính của nút"
 "Prometheus metrics" = "Số liệu Prometheus"
 "Upgrading" = "Nâng cấp"
-"Removing CashPilotClub completely" = "Gỡ bỏ hoàn toàn CashPilotClub"
+"Removing CashPilot Club completely" = "Gỡ bỏ hoàn toàn CashPilot Club"
 "Reference" = "Tham khảo"
 "Provider ratings" = "Xếp hạng nhà cung cấp"
 "Discontinued services" = "Dịch vụ đã ngừng"

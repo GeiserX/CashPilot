@@ -1,4 +1,4 @@
-# Site strings for the th docs build (.github/scripts/docs-i18n.py).
+# Site strings for the th docs build (.github/scripts/docs-i18n.ts).
 
 [notices]
 # On an English page shown in this locale because it has no translation yet.
@@ -20,7 +20,7 @@ stale = "ฉบับภาษาอังกฤษของหน้านี�
 "On-chain payout balances" = "ยอดการจ่ายเงินบนเชน"
 "Income export for taxes" = "การส่งออกรายได้สำหรับภาษี"
 "FAQ" = "คำถามที่พบบ่อย"
-"How CashPilotClub compares" = "CashPilotClub เทียบกับเครื่องมืออื่น"
+"How CashPilot Club compares" = "CashPilot Club เทียบกับเครื่องมืออื่น"
 "Moving from another tool" = "ย้ายมาจากเครื่องมืออื่น"
 "Service guides" = "คู่มือบริการ"
 "Overview" = "ภาพรวม"
@@ -51,7 +51,7 @@ stale = "ฉบับภาษาอังกฤษของหน้านี�
 "Backing up node identities" = "การสำรองข้อมูลระบุตัวตนของโหนด"
 "Prometheus metrics" = "เมตริก Prometheus"
 "Upgrading" = "การอัปเกรด"
-"Removing CashPilotClub completely" = "การลบ CashPilotClub ออกทั้งหมด"
+"Removing CashPilot Club completely" = "การลบ CashPilot Club ออกทั้งหมด"
 "Reference" = "ข้อมูลอ้างอิง"
 "Provider ratings" = "การจัดอันดับผู้ให้บริการ"
 "Discontinued services" = "บริการที่ยุติแล้ว"

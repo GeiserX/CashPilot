@@ -283,6 +283,7 @@ pub struct DeploySpec {
     pub wallet_seed: Option<Value>,
     pub settle_seconds: f64,
     pub expect_image: String,
+    pub only_if_running: bool,
 }
 
 impl std::fmt::Debug for DeploySpec {
@@ -321,6 +322,7 @@ impl std::fmt::Debug for DeploySpec {
             )
             .field("settle_seconds", &self.settle_seconds)
             .field("expect_image", &self.expect_image)
+            .field("only_if_running", &self.only_if_running)
             .finish()
     }
 }
@@ -496,6 +498,11 @@ pub(crate) fn extract_deploy_spec(
         String::new()
     };
 
+    let only_if_running = obj
+        .get("only_if_running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
     Ok(DeploySpec {
         image,
         env,
@@ -521,6 +528,7 @@ pub(crate) fn extract_deploy_spec(
         wallet_seed: obj.get("wallet_seed").filter(|v| v.is_object()).cloned(),
         settle_seconds,
         expect_image,
+        only_if_running,
     })
 }
 
@@ -3305,6 +3313,22 @@ async fn deploy_raw_inner(
             ),
         });
     }
+    if start
+        && spec.only_if_running
+        && old
+            .as_ref()
+            .is_none_or(|c| guards::status_of(c) != "running")
+    {
+        return Err(DeployError::Response(detail(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "container_stopped",
+                "message": format!(
+                    "{name} was stopped after the check, and an update would start it. Nothing changed."
+                ),
+            }),
+        )));
+    }
 
     let mut replaced: Option<Value> = None;
     let mut recovered_aside: Option<Value> = None;
@@ -3633,8 +3657,9 @@ async fn deploy_raw_inner(
         all_labels.insert(LABEL_INSTANCE.into(), spec.instance.to_string());
     }
 
+    let earner_mode = secret_env::resolve_for_state(state).await;
     let secrets_plan = secret_env::plan(
-        &state.earner_secrets_mode,
+        earner_mode,
         &state.shim_binary,
         slug,
         guards::service_data(state, slug),

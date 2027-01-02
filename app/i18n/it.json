@@ -3607,6 +3607,62 @@
     "text": "Proteggi le app di guadagno su {box}",
     "source": "650912368ca5"
   },
+  "app.es.switch.confirm": {
+    "text": "Passare {box} alla modalità file? CashPilot Club ridistribuisce quindi ogni app di guadagno in esecuzione che conserva una password nella configurazione Docker, riavviandola una volta. Un'app di guadagno ferma, un servizio con una copia ferma e una copia tramite proxy restano invariati e passeranno alla modalità file alla prossima distribuzione. Per tornare indietro, imposta CASHPILOT_EARNER_SECRETS=env sul worker.",
+    "source": "b08fe1dc7ff6"
+  },
+  "app.es.switch.failed_item": {
+    "text": "{slug}: {error}",
+    "source": "5425364d98cc"
+  },
+  "app.es.switch.later": {
+    "text": "Queste passeranno alla modalità file alla prossima distribuzione: {names}.",
+    "source": "3451257a1def"
+  },
+  "app.es.switch.move": {
+    "text": "Ridistribuiscile ora",
+    "source": "599832d255c9"
+  },
+  "app.es.switch.moving": {
+    "text": "Ridistribuzione di {slug} ({i} di {n})…",
+    "source": "7aec055783a5"
+  },
+  "app.es.switch.not_confirmed": {
+    "text": "{slug} è stato ridistribuito, ma il worker non lo ha confermato: {error}",
+    "source": "0426024ec4a1"
+  },
+  "app.es.switch.offer": {
+    "text": "Questa macchina è stata aggiornata, quindi le sue password sono rimaste nella configurazione Docker. Le nuove installazioni le salvano in un file.",
+    "source": "56ec671ea872"
+  },
+  "app.es.switch.on": {
+    "text": "La modalità file è attiva.",
+    "source": "48175ccdd19f"
+  },
+  "app.es.switch.on_failed": {
+    "text": "Impossibile passare alla modalità file: {error}",
+    "source": "9135004dae5d"
+  },
+  "app.es.switch.on_moved": {
+    "text": "La modalità file è attiva. Ridistribuiti: {names}.",
+    "source": "b462dab8c68b"
+  },
+  "app.es.switch.on_partial": {
+    "text": "{done} Non completati: {failed}",
+    "source": "743477e07a79"
+  },
+  "app.es.switch.still_in_config": {
+    "text": "{slug} conserva ancora la password nella configurazione Docker perché non può avviarsi da un file. Il log del worker indica il motivo",
+    "source": "74a4122a6c23"
+  },
+  "app.es.switch.turn_on": {
+    "text": "Passa alla modalità file",
+    "source": "18affbbb2153"
+  },
+  "app.es.switch.turning_on": {
+    "text": "Passaggio alla modalità file…",
+    "source": "54e51d423946"
+  },
   "app.es.to_redeploy": {
     "text": "{n, plural, one {# app di guadagno da ridistribuire dopo il passaggio 2} many {# app di guadagno da ridistribuire dopo il passaggio 2} other {# app di guadagno da ridistribuire dopo il passaggio 2}}",
     "source": "987f0a6aa92a"

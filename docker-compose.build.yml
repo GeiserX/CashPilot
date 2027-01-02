@@ -1,6 +1,9 @@
 # CashPilotClub - build from source (for contributors / local development)
 # https://github.com/GeiserX/CashPilot
 #
+# From the repository root on a native Linux host, prepare all three images
+# before each build. See rust/packaging/docker/README.md for prerequisites.
+#   bash scripts/prepare-compose-build.sh
 #   docker compose -f docker-compose.build.yml up -d --build
 #
 # Regular users should use docker-compose.yml, which pulls the published
@@ -8,7 +11,10 @@
 
 services:
   cashpilot-ui:
-    build: .
+    build:
+      context: rust/target/compose
+      dockerfile: Dockerfile
+    pull_policy: build
     image: drumsergio/cashpilot:dev
     container_name: cashpilot-ui
     env_file:
@@ -30,15 +36,11 @@ services:
     networks:
       - cashpilot_owned
 
-  # Before building cashpilot-socket-proxy from source, stage the binary and
-  # baked policy files into rust/packaging/docker/ (same as .github/workflows/rust.yml):
-  #   cargo build --release --manifest-path rust/Cargo.toml -p cashpilot-worker -p cashpilot-socket-proxy
-  #   ./rust/target/release/cashpilot-worker policy render --out rust/packaging/docker
-  #   cp rust/target/release/cashpilot-socket-proxy rust/packaging/docker/cashpilot-socket-proxy
   cashpilot-socket-proxy:
     build:
-      context: rust/packaging/docker
+      context: rust/target/compose
       dockerfile: Dockerfile.socket-proxy
+    pull_policy: build
     image: drumsergio/cashpilot-socket-proxy:dev
     container_name: cashpilot-socket-proxy
     user: "0:0"
@@ -67,8 +69,9 @@ services:
 
   cashpilot-worker:
     build:
-      context: .
+      context: rust/target/compose
       dockerfile: Dockerfile.worker
+    pull_policy: build
     image: drumsergio/cashpilot-worker:dev
     container_name: cashpilot-worker
     labels:

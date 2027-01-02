@@ -37,6 +37,7 @@ pub mod state;
 pub mod state_backup;
 pub mod status;
 pub mod step_up;
+pub mod stun_ports;
 pub mod tar;
 pub mod wallet_seed;
 
@@ -679,7 +680,14 @@ pub async fn bind(
     {
         state.secure_vm_of = Some(vm.chars().take(64).collect());
     }
-    state.earner_secrets_mode = secret_env::mode_from(env.raw(secret_env::MODE_ENV)).to_owned();
+    state.earner_secrets_setting = env
+        .raw(secret_env::MODE_ENV)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    state.earner_secrets_mode = String::new();
+    // Explicit CASHPILOT_EARNER_SECRETS=env removes any earlier .earner_secrets_file marker.
+    let _ = secret_env::decided(&state);
     if let Some(shim) = env
         .raw("CASHPILOT_SHIM_BINARY")
         .map(str::trim)
