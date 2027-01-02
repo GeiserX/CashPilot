@@ -248,10 +248,6 @@ async fn daily_rates_come_whole_or_not_at_all() {
             r#"[{"date":"2025-11-14","base":"EUR","quote":"EUR","rate":0.9}]"#,
         ),
         (
-            "no first day",
-            r#"[{"date":"2025-11-17","base":"USD","quote":"EUR","rate":0.9}]"#,
-        ),
-        (
             "a day after the end",
             r#"[{"date":"2025-11-14","base":"USD","quote":"EUR","rate":0.9},{"date":"2025-11-18","base":"USD","quote":"EUR","rate":0.9}]"#,
         ),
@@ -272,7 +268,10 @@ async fn daily_rates_come_whole_or_not_at_all() {
         *src.fr_body.lock().unwrap() = Some(body);
         assert_eq!(ask("EUR").await, Err(Unavailable), "{why}");
     }
-    // Empty 200 array means no data for that currency/period -> UnknownFiat (400), not Unavailable (502).
+    // Missing opening day (uncovered range) and empty 200 array map to UnknownFiat (400), not Unavailable (502).
+    *src.fr_body.lock().unwrap() =
+        Some(r#"[{"date":"2025-11-17","base":"USD","quote":"EUR","rate":0.9}]"#);
+    assert_eq!(ask("EUR").await, Err(UnknownFiat), "no first day");
     *src.fr_body.lock().unwrap() = Some("[]");
     assert_eq!(ask("EUR").await, Err(UnknownFiat), "empty 200 array");
     src.fr_fail.store(true, Ordering::SeqCst);
@@ -345,6 +344,24 @@ async fn v2_refresh_merges_partial_skips_bad_non_fiat_and_rejects_future_or_stal
     assert_eq!(merged.fiat.get("EUR"), Some(&0.91));
     assert_eq!(merged.fiat.get("JPY"), Some(&150.0));
     assert_eq!(merged.fiat.get("KWD"), Some(&0.31));
+
+    // An older quote date for EUR must not overwrite the newer cached quote,
+    // while a new currency (CAD) from the same response still merges in.
+    *src.fr_body.lock().unwrap() = Some(
+        r#"[{"date":"2026-10-30","base":"USD","quote":"EUR","rate":0.55},{"date":"2026-11-02","base":"USD","quote":"CAD","rate":1.38}]"#,
+    );
+    ex.refresh().await.unwrap();
+    let kept_newer = ex.snapshot();
+    assert_eq!(
+        kept_newer.fiat.get("EUR"),
+        Some(&0.91),
+        "older quote date must not replace newer cached EUR quote"
+    );
+    assert_eq!(
+        kept_newer.fiat_dates.get("EUR").map(String::as_str),
+        Some("2026-11-02")
+    );
+    assert_eq!(kept_newer.fiat.get("CAD"), Some(&1.38));
 
     // One day later (2026-11-03): KWD's 2026-10-23 quote is now 11 days old (> 10) and must drop,
     // while JPY (2026-10-31, 3 days old) stays.
@@ -426,6 +443,32 @@ async fn v2_daily_rates_prefers_ecb_falls_back_cleanly_and_enforces_gaps() {
                     200,
                     br#"[{"date":"2025-12-24","base":"USD","quote":"AUD","rate":1.52}]"#.to_vec(),
                 ))
+            } else if url.contains("quotes=XCG") {
+                if is_ecb {
+                    Ok((200, b"[]".to_vec()))
+                } else {
+                    Ok((
+                        200,
+                        br#"[{"date":"2025-03-31","base":"USD","quote":"XCG","rate":1.79},{"date":"2025-04-04","base":"USD","quote":"XCG","rate":1.79}]"#
+                            .to_vec(),
+                    ))
+                }
+            } else if url.contains("quotes=NZD") {
+                if is_ecb {
+                    Ok((200, b"[]".to_vec()))
+                } else {
+                    Ok((200, b"not-json".to_vec()))
+                }
+            } else if url.contains("quotes=SEK") {
+                if is_ecb {
+                    Ok((503, b"down".to_vec()))
+                } else {
+                    Ok((
+                        200,
+                        br#"[{"date":"2025-12-31","base":"USD","quote":"SEK","rate":10.5}]"#
+                            .to_vec(),
+                    ))
+                }
             } else {
                 Ok((500, vec![]))
             };
@@ -440,6 +483,8 @@ async fn v2_daily_rates_prefers_ecb_falls_back_cleanly_and_enforces_gaps() {
     let ex = Exchange::new(Arc::clone(&src) as Arc<_>, clock as Arc<_>)
         .with_base_urls("http://cg", "http://fr");
 
+    let mar1_2025 = 20_148; // 2025-03-01
+    let apr5_2025 = 20_183; // 2025-04-05
     let dec24_2025 = 20_446; // 2025-12-24
     let jan1_2026 = 20_454; // 2026-01-01
     let jan4_2026 = 20_457; // 2026-01-04
@@ -493,27 +538,46 @@ async fn v2_daily_rates_prefers_ecb_falls_back_cleanly_and_enforces_gaps() {
         Err(UnknownFiat)
     );
 
-    // Jan 1 carry-forward accepted; future quote, stale opening, 11-day internal gap, 11-day tail gap rejected.
+    // Jan 1 carry-forward accepted; uncovered blended ranges (stale opening, 11-day gaps,
+    // pre-inception XCG) map to UnknownFiat; future quote, bad JSON, and ECB 5xx stay Unavailable.
     assert_eq!(
         ex.fetch_daily_fiat_rates("XPF", jan1_2026, jan1_2026).await,
         Ok(BTreeMap::from([(jan1_2026 - 1, 101.62)]))
+    );
+    assert_eq!(
+        ex.fetch_daily_fiat_rates("AOA", jan1_2026, jan1_2026).await,
+        Err(UnknownFiat)
+    );
+    assert_eq!(
+        ex.fetch_daily_fiat_rates("CAD", dec24_2025, jan4_2026)
+            .await,
+        Err(UnknownFiat)
+    );
+    assert_eq!(
+        ex.fetch_daily_fiat_rates("AUD", dec24_2025, jan4_2026)
+            .await,
+        Err(UnknownFiat)
+    );
+    assert_eq!(
+        ex.fetch_daily_fiat_rates("XCG", mar1_2025, apr5_2025).await,
+        Err(UnknownFiat)
     );
     assert_eq!(
         ex.fetch_daily_fiat_rates("CHF", jan1_2026, jan1_2026).await,
         Err(Unavailable)
     );
     assert_eq!(
-        ex.fetch_daily_fiat_rates("AOA", jan1_2026, jan1_2026).await,
+        ex.fetch_daily_fiat_rates("NZD", jan1_2026, jan1_2026).await,
+        Err(Unavailable)
+    );
+    // ECB 5xx while blended would succeed must return Unavailable without sending a blended request.
+    src.urls.lock().unwrap().clear();
+    assert_eq!(
+        ex.fetch_daily_fiat_rates("SEK", jan1_2026, jan1_2026).await,
         Err(Unavailable)
     );
     assert_eq!(
-        ex.fetch_daily_fiat_rates("CAD", dec24_2025, jan4_2026)
-            .await,
-        Err(Unavailable)
-    );
-    assert_eq!(
-        ex.fetch_daily_fiat_rates("AUD", dec24_2025, jan4_2026)
-            .await,
-        Err(Unavailable)
+        *src.urls.lock().unwrap(),
+        vec!["http://fr/v2/rates?base=USD&quotes=SEK&date=2026-01-01&providers=ECB".to_owned()]
     );
 }

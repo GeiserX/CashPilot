@@ -238,25 +238,8 @@ pub fn is_valid_quote_series<I: IntoIterator<Item = i64>>(days: I, start: i64, e
 
 fn decimal_digits(abs_val: f64) -> (String, String) {
     let raw = abs_val.to_string();
-    if let Some((mantissa, exp_str)) = raw.split_once(['e', 'E']) {
-        let exp: isize = exp_str.parse().unwrap_or(0);
-        let (m_int, m_frac) = mantissa.split_once('.').unwrap_or((mantissa, ""));
-        let digits = format!("{m_int}{m_frac}");
-        let point = m_int.len() as isize + exp;
-        if point <= 0 {
-            let zeros = "0".repeat((-point) as usize);
-            ("0".to_owned(), format!("{zeros}{digits}"))
-        } else if (point as usize) >= digits.len() {
-            let zeros = "0".repeat(point as usize - digits.len());
-            (format!("{digits}{zeros}"), String::new())
-        } else {
-            let p = point as usize;
-            (digits[..p].to_owned(), digits[p..].to_owned())
-        }
-    } else {
-        let (int_part, frac_part) = raw.split_once('.').unwrap_or((&raw, ""));
-        (int_part.to_owned(), frac_part.to_owned())
-    }
+    let (int_part, frac_part) = raw.split_once('.').unwrap_or((&raw, ""));
+    (int_part.to_owned(), frac_part.to_owned())
 }
 
 /// Format a fiat amount with decimal round-half-away-from-zero (`halfExpand`) on

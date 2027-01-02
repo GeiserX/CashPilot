@@ -175,5 +175,90 @@ for (const [label, native, disp, fiat, crypto, want] of modeCases) {
   console.log(`${label} got=${got.padEnd(14)} expected=${want.padEnd(14)} ${ok?'ok':'MISMATCH'}`);
 }
 
+// Run the real renderServiceRow() from app.js end-to-end on the balance cell so
+// reverting app.js back to formatCurrency(...).includes(currency) fails here.
+const rowFns = [
+  'effectiveDisplayCurrency',
+  'serviceBalanceDisplayMode',
+  'formatCurrency',
+  'formatNative',
+  'isFiatCurrency',
+  'formatAmount',
+  'renderServiceRow',
+].map(grab).join('\n');
+
+const rowStubs = `
+  const escapeHtml = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const statusLabelOf = s => s;
+  const dashboardLink = () => null;
+  const brk = s => s;
+  const cashOutGuideLink = () => '';
+  const readingAge = () => null;
+  const cashoutFor = () => ({});
+  const instanceState = () => 'ok';
+  const routeBadge = () => '';
+  const layersBadge = () => '';
+  const diskCell = () => '';
+  const gpuCell = () => '';
+  const _isOwner = false;
+  const _canWrite = false;
+  const CUSTOM_SERVICE_TITLE = '';
+  const ICON_RESTART = '';
+  const ICON_STOP = '';
+  const ICON_LOGS = '';
+`;
+
+const noPriceText = globalThis.t('app.row.no_price');
+const rowCases = [
+  {
+    label: 'renderServiceRow CHF on CHF (priced)',
+    native: 'CHF', disp: 'CHF', amt: 10,
+    fiat: {USD: 1, CHF: 0.88}, crypto: {},
+    mustInclude: [money(10, 'CHF', 2)],
+    mustNotInclude: [noPriceText, '10.00 CHF'],
+  },
+  {
+    label: 'renderServiceRow EUR on EUR (priced)',
+    native: 'EUR', disp: 'EUR', amt: 10,
+    fiat: {USD: 1, EUR: 0.9}, crypto: {},
+    mustInclude: [money(10, 'EUR', 2)],
+    mustNotInclude: [noPriceText, '10.00 EUR'],
+  },
+  {
+    label: 'renderServiceRow EUR on USD (priced)',
+    native: 'EUR', disp: 'USD', amt: 10,
+    fiat: {USD: 1, EUR: 0.8}, crypto: {},
+    mustInclude: [money(12.5, 'USD', 2), '<div class="cell-sub">10.00 EUR</div>'],
+    mustNotInclude: [noPriceText],
+  },
+  {
+    label: 'renderServiceRow MYST on USD (unpriced)',
+    native: 'MYST', disp: 'USD', amt: 10,
+    fiat: {USD: 1}, crypto: {},
+    mustInclude: [`<div class="cell-sub">${noPriceText}</div>`],
+    mustNotInclude: [],
+  },
+];
+
+for (const tc of rowCases) {
+  const renderRow = new Function('_displayCurrency', '_exchangeRates',
+    `${rowStubs}\n${rowFns}\nreturn renderServiceRow;`)(tc.disp, {fiat: tc.fiat, crypto_usd: tc.crypto});
+  const html = renderRow(
+    {slug: 'demo', name: 'Demo', container_status: 'running', balance: tc.amt, balance_known: true, currency: tc.native, instances: 1, instance_details: [{}]},
+    {balance: tc.amt, currency: tc.native, delta: 0},
+  );
+  const m = html.match(/<td class="c-bal c-num">([\s\S]*?)<\/td>/);
+  const cell = m ? m[1] : '';
+  const missing = tc.mustInclude.filter(s => !cell.includes(s));
+  const forbidden = tc.mustNotInclude.filter(s => cell.includes(s));
+  const ok = Boolean(m) && missing.length === 0 && forbidden.length === 0;
+  if (!ok) bad++;
+  console.log(`${tc.label.padEnd(40)} ${ok ? 'ok' : 'MISMATCH'}   cell=${cell}`);
+  if (!ok) {
+    if (missing.length) console.log(`  missing: ${JSON.stringify(missing)}`);
+    if (forbidden.length) console.log(`  forbidden: ${JSON.stringify(forbidden)}`);
+  }
+}
+
 console.log(bad ? '\nRESULT: FAIL' : '\nRESULT: PASS');
 process.exit(bad ? 1 : 0);

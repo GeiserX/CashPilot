@@ -14,7 +14,7 @@ import { renderEarningsBars } from "../render/chart";
 import { deployNotice, type DeployStatus, runDeployWithStatus } from "../render/deploy_consent";
 import { renderFenceStatusLine } from "../render/fence_status";
 import { renderAccountIDs, renderFleetSection } from "../render/fleet";
-import { escapeHtml, formatBalance, formatNativeBalance } from "../render/format";
+import { escapeHtml, formatNativeBalance } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";

@@ -297,10 +297,24 @@ impl LiveRates {
             let requested_num = day_number(requested_day);
             cache.fiat.insert("USD".to_owned(), 1.0);
             for (code, rate) in new_fiat.rates {
-                cache.fiat.insert(code, rate);
-            }
-            for (code, date) in new_fiat.dates {
-                cache.fiat_dates.insert(code, date);
+                if code == "USD" {
+                    continue;
+                }
+                let Some(new_date) = new_fiat.dates.get(&code) else {
+                    continue;
+                };
+                let Some(new_day) = parse_canonical_date(new_date) else {
+                    continue;
+                };
+                let keep_new = cache
+                    .fiat_dates
+                    .get(&code)
+                    .and_then(|existing| parse_canonical_date(existing))
+                    .is_none_or(|prev_day| new_day >= prev_day);
+                if keep_new {
+                    cache.fiat.insert(code.clone(), rate);
+                    cache.fiat_dates.insert(code, new_date.clone());
+                }
             }
             let mut expired = Vec::new();
             cache.fiat_dates.retain(|code, date_str| {
@@ -506,7 +520,8 @@ fn day_number(day: NaiveDate) -> i64 {
 
 enum DailyFetchOutcome {
     Rates(BTreeMap<i64, f64>),
-    UnknownOrEmpty,
+    UnknownStatus(u16),
+    Empty,
     Uncovered,
     Unavailable,
 }
@@ -527,7 +542,7 @@ async fn fetch_daily_fiat_once(
         return DailyFetchOutcome::Unavailable;
     };
     if matches!(response.status, 404 | 422) {
-        return DailyFetchOutcome::UnknownOrEmpty;
+        return DailyFetchOutcome::UnknownStatus(response.status);
     }
     if response.status != 200 {
         return DailyFetchOutcome::Unavailable;
@@ -539,7 +554,7 @@ async fn fetch_daily_fiat_once(
         return DailyFetchOutcome::Unavailable;
     };
     if rows.is_empty() {
-        return DailyFetchOutcome::UnknownOrEmpty;
+        return DailyFetchOutcome::Empty;
     }
     let mut output = BTreeMap::new();
     for entry in rows {
@@ -610,14 +625,17 @@ async fn fetch_daily_fiat_currency(
     match fetch_daily_fiat_once(client, &ecb_url, &currency, start, end).await {
         DailyFetchOutcome::Rates(rates) => return Ok(rates),
         DailyFetchOutcome::Unavailable => return Err(DailyFiatError::Unavailable),
-        DailyFetchOutcome::UnknownOrEmpty | DailyFetchOutcome::Uncovered => {}
+        DailyFetchOutcome::UnknownStatus(status) => {
+            eprintln!("exchange_rates: Frankfurter ECB returned HTTP {status} for {currency}");
+        }
+        DailyFetchOutcome::Empty | DailyFetchOutcome::Uncovered => {}
     }
     match fetch_daily_fiat_once(client, &base_url, &currency, start, end).await {
         DailyFetchOutcome::Rates(rates) => Ok(rates),
-        DailyFetchOutcome::UnknownOrEmpty => Err(DailyFiatError::UnknownFiat),
-        DailyFetchOutcome::Uncovered | DailyFetchOutcome::Unavailable => {
-            Err(DailyFiatError::Unavailable)
-        }
+        DailyFetchOutcome::UnknownStatus(_)
+        | DailyFetchOutcome::Empty
+        | DailyFetchOutcome::Uncovered => Err(DailyFiatError::UnknownFiat),
+        DailyFetchOutcome::Unavailable => Err(DailyFiatError::Unavailable),
     }
 }
 
