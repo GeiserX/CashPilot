@@ -666,7 +666,7 @@ function renderRuntimeView(current: AppState) {
 
 // First run: the same bar as the app, one column, one step at a time.
 function gateBar() {
-  return `<header class="gate-bar"><span class="topbar-brand">${officialLogoMark()}<span>CashPilotClub</span></span></header>`;
+  return `<header class="gate-bar"><span class="topbar-brand">${officialLogoMark()}<span>CashPilot Club</span></span></header>`;
 }
 
 // First run, step 2: Run everything here, or Join my CashPilot.

@@ -8,65 +8,77 @@ pub fn preferred_locale(locales: impl Iterator<Item = String>) -> &'static str {
 // Only the tray needs to exist before the shared web client loads.
 pub fn labels(locale: &str) -> Option<(&'static str, &'static str)> {
     Some(match locale {
-        "en" => ("Show CashPilotClub Desktop", "Quit CashPilotClub Desktop"),
+        "en" => ("Show CashPilot Club Desktop", "Quit CashPilot Club Desktop"),
         "es" => (
-            "Mostrar CashPilotClub Desktop",
-            "Salir de CashPilotClub Desktop",
+            "Mostrar CashPilot Club Desktop",
+            "Salir de CashPilot Club Desktop",
         ),
         "pt-BR" => (
-            "Mostrar o CashPilotClub Desktop",
-            "Sair do CashPilotClub Desktop",
+            "Mostrar o CashPilot Club Desktop",
+            "Sair do CashPilot Club Desktop",
         ),
         "fr" => (
-            "Afficher CashPilotClub Desktop",
-            "Quitter CashPilotClub Desktop",
+            "Afficher CashPilot Club Desktop",
+            "Quitter CashPilot Club Desktop",
         ),
         "de" => (
-            "CashPilotClub Desktop anzeigen",
-            "CashPilotClub Desktop beenden",
+            "CashPilot Club Desktop anzeigen",
+            "CashPilot Club Desktop beenden",
         ),
         "it" => (
-            "Mostra CashPilotClub Desktop",
-            "Esci da CashPilotClub Desktop",
+            "Mostra CashPilot Club Desktop",
+            "Esci da CashPilot Club Desktop",
         ),
         "nl" => (
-            "CashPilotClub Desktop tonen",
-            "CashPilotClub Desktop afsluiten",
+            "CashPilot Club Desktop tonen",
+            "CashPilot Club Desktop afsluiten",
         ),
         "pl" => (
-            "Pokaż CashPilotClub Desktop",
-            "Zakończ CashPilotClub Desktop",
+            "Pokaż CashPilot Club Desktop",
+            "Zakończ CashPilot Club Desktop",
         ),
         "ru" => (
-            "Показать CashPilotClub Desktop",
-            "Выйти из CashPilotClub Desktop",
+            "Показать CashPilot Club Desktop",
+            "Выйти из CashPilot Club Desktop",
         ),
         "uk" => (
-            "Показати CashPilotClub Desktop",
-            "Вийти з CashPilotClub Desktop",
+            "Показати CashPilot Club Desktop",
+            "Вийти з CashPilot Club Desktop",
         ),
         "tr" => (
-            "CashPilotClub Desktop'u göster",
-            "CashPilotClub Desktop'tan çık",
+            "CashPilot Club Desktop'u göster",
+            "CashPilot Club Desktop'tan çık",
         ),
-        "ar" => ("إظهار CashPilotClub Desktop", "إنهاء CashPilotClub Desktop"),
-        "hi" => ("CashPilotClub Desktop दिखाएँ", "CashPilotClub Desktop बंद करें"),
+        "ar" => (
+            "إظهار CashPilot Club Desktop",
+            "إنهاء CashPilot Club Desktop",
+        ),
+        "hi" => (
+            "CashPilot Club Desktop दिखाएँ",
+            "CashPilot Club Desktop बंद करें",
+        ),
         "id" => (
-            "Tampilkan CashPilotClub Desktop",
-            "Keluar dari CashPilotClub Desktop",
+            "Tampilkan CashPilot Club Desktop",
+            "Keluar dari CashPilot Club Desktop",
         ),
-        "vi" => ("Hiện CashPilotClub Desktop", "Thoát CashPilotClub Desktop"),
-        "th" => ("แสดง CashPilotClub Desktop", "ออกจาก CashPilotClub Desktop"),
+        "vi" => (
+            "Hiện CashPilot Club Desktop",
+            "Thoát CashPilot Club Desktop",
+        ),
+        "th" => (
+            "แสดง CashPilot Club Desktop",
+            "ออกจาก CashPilot Club Desktop",
+        ),
         "fil" => (
-            "Ipakita ang CashPilotClub Desktop",
-            "Isara ang CashPilotClub Desktop",
+            "Ipakita ang CashPilot Club Desktop",
+            "Isara ang CashPilot Club Desktop",
         ),
-        "zh-Hans" => ("显示 CashPilotClub Desktop", "退出 CashPilotClub Desktop"),
+        "zh-Hans" => ("显示 CashPilot Club Desktop", "退出 CashPilot Club Desktop"),
         "ja" => (
-            "CashPilotClub Desktop を表示",
-            "CashPilotClub Desktop を終了",
+            "CashPilot Club Desktop を表示",
+            "CashPilot Club Desktop を終了",
         ),
-        "ko" => ("CashPilotClub Desktop 보기", "CashPilotClub Desktop 종료"),
+        "ko" => ("CashPilot Club Desktop 보기", "CashPilot Club Desktop 종료"),
         _ => return None,
     })
 }
@@ -89,11 +101,11 @@ mod tests {
         for (code, _) in cashpilot_i18n::LANGUAGES {
             let (show, quit) = labels(code).unwrap();
             assert_ne!(show, quit);
-            assert!(show.contains("CashPilotClub Desktop"));
-            assert!(quit.contains("CashPilotClub Desktop"));
+            assert!(show.contains("CashPilot Club Desktop"));
+            assert!(quit.contains("CashPilot Club Desktop"));
         }
         assert_eq!(labels("other"), None);
         let code = cashpilot_i18n::resolve_desktop("", &["es_MX.UTF-8"], &[]);
-        assert_eq!(labels(code).unwrap().0, "Mostrar CashPilotClub Desktop");
+        assert_eq!(labels(code).unwrap().0, "Mostrar CashPilot Club Desktop");
     }
 }

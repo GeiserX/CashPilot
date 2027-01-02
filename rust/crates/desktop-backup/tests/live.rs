@@ -457,7 +457,7 @@ fn an_open_dialog_does_not_hold_up_the_end_and_nothing_is_written_after_it() {
     let done = export_income_csv(&*case.desktop, &*case.live, &quits, "", "", "USD");
     let closed_in = quits.2.borrow().expect("the dialog was open");
     assert!(closed_in < cashpilot_desktop_app::SHUTDOWN_WAIT / 2);
-    let closing = "CashPilotClub Desktop is closing, so this was not done";
+    let closing = "CashPilot Club Desktop is closing, so this was not done";
     assert_eq!(done.unwrap_err().message, closing);
     assert!(!path.exists());
 

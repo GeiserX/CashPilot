@@ -234,7 +234,7 @@ for (const status of [{ kind: "busy", text: "Deploying through Gate..." }, { kin
   const chosen = (html) => (/<option value="([^"]*)" selected>/.exec(html) ?? /<option value="([^"]*)"/.exec(html))?.[1];
   const label = "Proxy 7 is not available on this computer";
   // It never offers the own IP by name, also when only a proxy may be used.
-  const refusal = "CashPilotClub can’t use proxy 7, so nothing was deployed. Check your proxies in Fleet or choose another route.";
+  const refusal = "CashPilot Club can’t use proxy 7, so nothing was deployed. Check your proxies in Fleet or choose another route.";
   const cases = [
     ["picked, another proxy is left", state(), 7],
     ["picked, the list is empty", state({ proxies: [] }), 7],

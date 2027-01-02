@@ -51,7 +51,7 @@ for ($try = 1; ; $try++) {
     try {
         $shown = Read-Page
         $text = $shown.text -replace '\s+', ' '
-        if ($shown.heading -cne 'Welcome to CashPilotClub') { throw "the page has the heading '$($shown.heading)', not 'Welcome to CashPilotClub'. It shows: $($text.Substring(0, [Math]::Min(600, $text.Length)))" }
+        if ($shown.heading -cne 'Welcome to CashPilot Club') { throw "the page has the heading '$($shown.heading)', not 'Welcome to CashPilot Club'. It shows: $($text.Substring(0, [Math]::Min(600, $text.Length)))" }
         if (-not $text.Contains($words)) { throw "the page does not show '$words'. It shows: $($text.Substring(0, [Math]::Min(600, $text.Length)))" }
         if ($shown.colour -cne $colour) { throw "the page has the colour $($shown.colour), not $colour" }
         break

@@ -6,7 +6,7 @@ use cashpilot_desktop_backup::importers::ImportFile;
 use std::time::Duration;
 
 const A_MOMENT: Duration = Duration::from_millis(200);
-const CLOSING: &str = "CashPilotClub Desktop is closing, so this was not done";
+const CLOSING: &str = "CashPilot Club Desktop is closing, so this was not done";
 
 fn import() -> ImportApplyRequest {
     let login = "HONEYGAIN_EMAIL=me@example.test\nHONEYGAIN_PASSWORD=invented\n";

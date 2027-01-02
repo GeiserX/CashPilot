@@ -5,7 +5,7 @@
 //   1. EVERY CONFIRM SCREEN says what changes, whether Windows shows a permission
 //      prompt (naming Windows PowerShell for every admin change), whether a
 //      restart or sign-out follows, and how to undo it, and has Cancel.
-//   2. THE DOCKER INSTALL says CashPilotClub never accepts Docker's terms, and no
+//   2. THE DOCKER INSTALL says CashPilot Club never accepts Docker's terms, and no
 //      screen offers to accept them. It says what to pick in Docker's own
 //      installer: the recommended per-user install with WSL 2, Windows
 //      containers off, as the checklist's later steps expect.
@@ -20,7 +20,7 @@
 //   7. SIGN-OUT NEEDED shows the sign-out screen, with Restart instead; only its
 //      buttons act.
 //   8. THE RESUME BANNER after a docker-users change asks to sign out while the
-//      sign-in has not happened, and welcomes back once RunOnce brought CashPilotClub
+//      sign-in has not happened, and welcomes back once RunOnce brought CashPilot Club
 //      back.
 //   9. A FALLBACK opens the page Go names.
 //
@@ -76,9 +76,9 @@ for (const op of OPS) {
 }
 check("RULE 1: WSL installs no distribution", item(stepConfirm("wsl-install", false), "changes").includes("--no-distribution"));
 check("RULE 1: docker-users adds only this account, by its SID", /only yours/.test(item(stepConfirm("docker-users", false), "changes")) && /SID/.test(item(stepConfirm("docker-users", false), "changes")));
-check("RULE 1: the hypervisor change asks for a restart only when it changed the boot option", /only if CashPilotClub changed the boot option/.test(item(stepConfirm("hypervisor-launch", false), "after")) && /already auto, no restart follows/.test(item(stepConfirm("hypervisor-launch", false), "after")), item(stepConfirm("hypervisor-launch", false), "after"));
+check("RULE 1: the hypervisor change asks for a restart only when it changed the boot option", /only if CashPilot Club changed the boot option/.test(item(stepConfirm("hypervisor-launch", false), "after")) && /already auto, no restart follows/.test(item(stepConfirm("hypervisor-launch", false), "after")), item(stepConfirm("hypervisor-launch", false), "after"));
 check("RULE 1: the Linux switch says it affects the user's other Docker work", /all your Docker work/.test(item(stepConfirm("linux-engine", false), "changes")));
-check("RULE 2: the Docker install says CashPilotClub never accepts Docker's terms", item(stepConfirm("docker-install", false), "changes").includes("CashPilotClub never accepts Docker's terms for you"));
+check("RULE 2: the Docker install says CashPilot Club never accepts Docker's terms", item(stepConfirm("docker-install", false), "changes").includes("CashPilot Club never accepts Docker's terms for you"));
 {
   const choices = item(stepConfirm("docker-install", false), "choices");
   check("RULE 2: the Docker install says to keep the recommended per-user install", /keep the recommended Per-user installation/.test(choices), choices);
@@ -100,11 +100,11 @@ check("RULE 4: the progress line counts and names the limit", line.includes("42 
 const restartHtml = stepRestart({ step: "a3", op: "wsl-install", state: "restart", text: "Done. Windows needs a restart to finish this change.", reopens: true });
 check("RULE 6: the restart screen says unsaved work can be lost", text(restartHtml).includes("Save your work first: work you have not saved can be lost."), text(restartHtml));
 check("RULE 6: the restart screen has Restart now and Later", /data-guide-action="restart-go"/.test(restartHtml) && /data-guide-action="back"[^>]*>Later</.test(restartHtml));
-check("RULE 6: the restart screen says CashPilotClub reopens", text(restartHtml).includes("opens this checklist by itself"));
+check("RULE 6: the restart screen says CashPilot Club reopens", text(restartHtml).includes("opens this checklist by itself"));
 const signHtml = stepSignOut({ step: "a8", op: "docker-users", state: "signout", text: "Your account is now in the docker-users group.", reopens: false });
 check("RULE 7: the sign-out screen says unsaved work can be lost", text(signHtml).includes("work you have not saved can be lost"), text(signHtml));
 check("RULE 7: the sign-out screen offers Sign out now, Restart instead and Later", /signout-go/.test(signHtml) && /restart-go[^>]*>Restart instead</.test(signHtml) && /back[^>]*>Later</.test(signHtml), signHtml);
-check("RULE 7: without RunOnce it says to open CashPilotClub by hand", text(signHtml).includes("open CashPilotClub"));
+check("RULE 7: without RunOnce it says to open CashPilot Club by hand", text(signHtml).includes("open CashPilot Club"));
 
 // The wiring.
 const none = { kind: "", label: "" };

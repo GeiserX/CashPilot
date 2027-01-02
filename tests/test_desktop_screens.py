@@ -371,12 +371,12 @@ def test_the_look_at_the_first_page_allows_a_blank_in_a_word_and_nothing_else(tm
         assert (run.returncode == 0) == (not run.stderr), run.stderr
         return run.stderr
 
-    assert look("Welcome to CashPilotClub\nLet it earn\nGet started\n") == ""
+    assert look("Welcome to CashPilot Club\nLet it earn\nGet started\n") == ""
     assert look("Welcome to Cash PilotClub\nLet it earn\nGet\nstart ed\n") == ""
-    assert 'does not show "Welcome to CashPilotClub"' in look("Welcome to Cash Pilot\nGet started\n")
+    assert 'does not show "Welcome to CashPilot Club"' in look("Welcome to Cash Pilot\nGet started\n")
     assert 'does not show "Get started"' in look("Welcome to Cash PilotClub\nLet it earn\n")
-    assert 'does not show "Welcome to CashPilotClub"' in look("")
-    assert "has the colour ffffff" in look("Welcome to CashPilotClub\nGet started\n", "ff ff ff")
+    assert 'does not show "Welcome to CashPilot Club"' in look("")
+    assert "has the colour ffffff" in look("Welcome to CashPilot Club\nGet started\n", "ff ff ff")
 
 
 def test_the_link_table_covers_every_fixed_link_of_rust():

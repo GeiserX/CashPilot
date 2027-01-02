@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Browser-free checks on a wallet seed kept in a file (Sia's hostd).
 //
-// THE RULE: the seed phrase is the wallet, and CashPilotClub keeps no copy. The form
+// THE RULE: the seed phrase is the wallet, and CashPilot Club keeps no copy. The form
 // never asks for it as a field, a new wallet's phrase is shown once and checked
 // back, and a reveal shows it only when the backend handed it over.
 //
@@ -84,7 +84,7 @@ const items = shown.match(/<li[\s>]/g) || [];
 check("the panel lists 12 words", items.length === 12, String(items.length));
 for (let n = 1; n <= 12; n++) check(`word ${n} is numbered`, shown.includes(`data-seed-n="${n}"`));
 check("the panel says to write the words down", shown.includes("Write these 12 words down"));
-check("the panel says CashPilotClub keeps no copy", shown.includes("CashPilotClub keeps no copy"));
+check("the panel says CashPilot Club keeps no copy", shown.includes("CashPilot Club keeps no copy"));
 check("the panel shows the address", shown.includes(ADDRESS));
 const hostile = renderPhrasePanel({ slug: "sia-hostd", words: ["<img src=x onerror=alert(1)>", ...WORDS.slice(1)], address: "", step: "show", positions: [], error: "" });
 check("a word is escaped", !hostile.includes("<img") && hostile.includes("&lt;img"));

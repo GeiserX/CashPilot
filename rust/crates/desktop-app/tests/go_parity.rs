@@ -245,8 +245,8 @@ fn l02_dom_ready_fits_window_and_uses_real_go_tray_labels() {
     assert!(plan.show);
     assert!(plan.position_primary);
     // Exact Go & tray.rs Spanish labels:
-    assert_eq!(plan.tray_show_label, "Mostrar CashPilotClub Desktop");
-    assert_eq!(plan.tray_quit_label, "Salir de CashPilotClub Desktop");
+    assert_eq!(plan.tray_show_label, "Mostrar CashPilot Club Desktop");
+    assert_eq!(plan.tray_quit_label, "Salir de CashPilot Club Desktop");
 }
 
 /// The log names the Secure VM of an earlier version once per start, and only if it is there.
@@ -341,7 +341,7 @@ fn l08_get_language_state_loads_real_translations_and_enforces_os_over_webview()
     assert!(!de_msgs.is_empty());
     assert_eq!(
         de_msgs.get("tray.show").map(String::as_str),
-        Some("CashPilotClub Desktop anzeigen")
+        Some("CashPilot Club Desktop anzeigen")
     );
 
     // Case 2: OS locale unsupported ("xx-YY") -> falls back to webview ("fr-FR") with real fr map.
@@ -363,7 +363,7 @@ fn l08_get_language_state_loads_real_translations_and_enforces_os_over_webview()
     );
     assert_eq!(
         json["messages"]["tray.show"],
-        "Afficher CashPilotClub Desktop"
+        "Afficher CashPilot Club Desktop"
     );
 
     // Case 3: active == "en" -> messages is null (matching Go LanguageState JSON).
@@ -381,7 +381,7 @@ fn l09_set_language_persists_and_uses_exact_go_unsupported_error() {
     let err = app.set_language("zz-INVALID", &[]).unwrap_err();
     assert_eq!(
         err,
-        "CashPilotClub Desktop has no language with the code zz-INVALID."
+        "CashPilot Club Desktop has no language with the code zz-INVALID."
     );
 
     let updated = app.set_language("de", &[]).unwrap();
