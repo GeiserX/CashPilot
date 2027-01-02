@@ -31,7 +31,7 @@ Unicode true
 !define INFO_PRODUCTNAME "CashPilot Desktop"
 ## The name people read. INFO_PRODUCTNAME stays "CashPilot Desktop" on purpose: it
 ## names the install folder, and changing it would leave the old folder behind.
-!define DISPLAY_NAME "CashPilotClub Desktop"
+!define DISPLAY_NAME "CashPilot Club Desktop"
 !define PRODUCT_EXECUTABLE "CashPilot Desktop.exe"
 !define UNINST_KEY_NAME "CashPilotDesktop"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINST_KEY_NAME}"
@@ -646,10 +646,12 @@ Section
     # The shortcuts start the app in this folder.
     SetOutPath $INSTDIR
 
-    # The shortcuts carry the name people read. Installs before the rename made them
-    # under INFO_PRODUCTNAME, so an upgrade removes those first.
+    # The shortcuts carry the name people read. Earlier installs made them under
+    # INFO_PRODUCTNAME (2.x) or CashPilotClub Desktop (4.0.x), so an upgrade removes both first.
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
+    Delete "$SMPROGRAMS\CashPilotClub Desktop.lnk"
+    Delete "$DESKTOP\CashPilotClub Desktop.lnk"
     CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortcut "$DESKTOP\${DISPLAY_NAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
@@ -766,7 +768,7 @@ Section "uninstall"
     ${If} $0 == ${CLEANUP_IN_USE}
         !insertmacro ReadAnswer
         ${If} $1 == ""
-            StrCpy $1 "CashPilotClub is still open, or another copy of it uses the same data, so the data were kept. Close it, also its icon beside the clock, and uninstall any other copy. Then uninstall again. Or uninstall without deleting the data."
+            StrCpy $1 "CashPilot Club is still open, or another copy of it uses the same data, so the data were kept. Close it, also its icon beside the clock, and uninstall any other copy. Then uninstall again. Or uninstall without deleting the data."
         ${EndIf}
         StrCpy $6 $1
         !insertmacro HelperAsBefore
@@ -802,6 +804,8 @@ Section "uninstall"
 
     Delete "$SMPROGRAMS\${DISPLAY_NAME}.lnk"
     Delete "$DESKTOP\${DISPLAY_NAME}.lnk"
+    Delete "$SMPROGRAMS\CashPilotClub Desktop.lnk"
+    Delete "$DESKTOP\CashPilotClub Desktop.lnk"
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
 

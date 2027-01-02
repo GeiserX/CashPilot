@@ -19,7 +19,7 @@ if (-not $IsWindows -or $env:CI -cne 'true' -or $env:GITHUB_ACTIONS -cne 'true' 
 }
 
 $asset = "CashPilot-Desktop-windows-$Arch.exe"
-$product = 'CashPilotClub Desktop'
+$product = 'CashPilot Club Desktop'
 $identifier = 'com.wails.cashpilot-desktop'
 $config = Get-Content -Raw -LiteralPath "$PSScriptRoot/../../../apps/desktop/tauri.conf.json" | ConvertFrom-Json
 if ($config.productName -cne $product -or $config.mainBinaryName -cne 'CashPilot Desktop' -or

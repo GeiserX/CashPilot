@@ -117,7 +117,7 @@ fn default_build_explains_the_missing_gui() {
 fn package_holds_the_screens_their_policy_and_one_local_capability() {
     let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
     let mac: Value = serde_json::from_str(include_str!("../tauri.macos.conf.json")).unwrap();
-    assert_eq!(config["productName"], "CashPilotClub Desktop");
+    assert_eq!(config["productName"], "CashPilot Club Desktop");
     assert_eq!(config["mainBinaryName"], "CashPilot Desktop");
     assert_eq!(config["identifier"], "com.wails.cashpilot-desktop");
     assert_eq!(mac["productName"], "cashpilot-desktop");

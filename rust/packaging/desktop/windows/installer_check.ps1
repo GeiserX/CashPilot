@@ -93,11 +93,13 @@ $exe = Join-Path $installDir 'CashPilot Desktop.exe'
 $uninstaller = Join-Path $installDir 'uninstall.exe'
 $kept = 'cashpilot-setup-old'
 $new = 'cashpilot-setup-new'
-$startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilotClub Desktop.lnk'
-$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilotClub Desktop.lnk'
-# Installs before the rename named the shortcuts CashPilot Desktop.
+$startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilot Club Desktop.lnk'
+$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilot Club Desktop.lnk'
+# Installs before the renames named the shortcuts CashPilot Desktop or CashPilotClub Desktop.
 $oldStartMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilot Desktop.lnk'
 $oldDesktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilot Desktop.lnk'
+$prevStartMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilotClub Desktop.lnk'
+$prevDesktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilotClub Desktop.lnk'
 $uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
 $machineKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
 $dataDir = Join-Path $env:APPDATA 'CashPilot Desktop'
@@ -175,7 +177,7 @@ function Get-UninstallerCopy { @(Get-CimInstance Win32_Process | Where-Object { 
 function Reset-Machine {
     Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
     $folders = $installDir, $otherDir, $portableDir
-    $paths = @($folders) + $dataDir, $uninstKey, $startMenuLink, $desktopLink, $oldStartMenuLink, $oldDesktopLink
+    $paths = @($folders) + $dataDir, $uninstKey, $startMenuLink, $desktopLink, $oldStartMenuLink, $oldDesktopLink, $prevStartMenuLink, $prevDesktopLink
     $deadline = (Get-Date).AddSeconds(30)
     do {
         $ours = @(Get-CimInstance Win32_Process | Where-Object {
@@ -329,12 +331,12 @@ function Check-StaysWhileOpen {
 # them first, so the check that they are gone after the install can fail.
 function Seed-OldShortcuts {
     $shell = New-Object -ComObject WScript.Shell
-    foreach ($link in @($oldStartMenuLink, $oldDesktopLink)) {
+    foreach ($link in @($oldStartMenuLink, $oldDesktopLink, $prevStartMenuLink, $prevDesktopLink)) {
         $s = $shell.CreateShortcut($link)
         $s.TargetPath = $exe
         $s.Save()
     }
-    Check ((Test-Path $oldStartMenuLink) -and (Test-Path $oldDesktopLink)) 'the two shortcuts with the old name exist before the install'
+    Check ((Test-Path $oldStartMenuLink) -and (Test-Path $oldDesktopLink) -and (Test-Path $prevStartMenuLink) -and (Test-Path $prevDesktopLink)) 'the shortcuts with the old names exist before the install'
 }
 
 function Check-Installed {
@@ -349,6 +351,8 @@ function Check-Installed {
     Check (Test-Path $desktopLink) 'the desktop shortcut exists'
     Check (-not (Test-Path $oldStartMenuLink)) 'no Start menu shortcut with the old name'
     Check (-not (Test-Path $oldDesktopLink)) 'no desktop shortcut with the old name'
+    Check (-not (Test-Path $prevStartMenuLink)) 'no Start menu shortcut with the previous unspaced name'
+    Check (-not (Test-Path $prevDesktopLink)) 'no desktop shortcut with the previous unspaced name'
     if (Test-Path $startMenuLink) {
         $target = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenuLink).TargetPath
         Check ($target -ieq $exe) "the Start menu shortcut opens the installed app (got $target)"
@@ -356,7 +360,7 @@ function Check-Installed {
     Check (Test-Path $uninstKey) 'the Apps & Features entry exists, for this user'
     if (Test-Path $uninstKey) {
         $entry = Get-ItemProperty $uninstKey
-        Check ($entry.DisplayName -eq 'CashPilotClub Desktop') "the entry is named CashPilotClub Desktop (got $($entry.DisplayName))"
+        Check ($entry.DisplayName -eq 'CashPilot Club Desktop') "the entry is named CashPilot Club Desktop (got $($entry.DisplayName))"
         Check ($entry.UninstallString -eq "`"$uninstaller`"") "the entry runs uninstall.exe (got $($entry.UninstallString))"
         Check ($entry.QuietUninstallString -eq "`"$uninstaller`" /S") 'the entry has a silent uninstall command'
         Check ($entry.DisplayVersion -match '^\d+\.\d+\.\d+$') "the entry has a version (got $($entry.DisplayVersion))"
