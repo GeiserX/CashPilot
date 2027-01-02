@@ -221,7 +221,8 @@ fn service_{id}_is_admitted() {{
     let service = catalog.get("{slug}").unwrap();
     assert_eq!(service.category(), "{category}");
     assert!(!String::from_utf8_lossy(service.source()).contains("TODO(scaffold)"));
-    let baseline = std::fs::read_to_string(root.join("scripts/catalog_intake_baseline.txt")).unwrap();
+    let baseline =
+        std::fs::read_to_string(root.join("scripts/catalog_intake_baseline.txt")).unwrap();
     assert!(!baseline.lines().any(|line| line.trim() == service.slug()));
 }}
 "#
@@ -610,10 +611,9 @@ mod tests {
         assert!(!d.join("services").exists());
         assert!(new_service(&root, args("new-earner", &image), &mut code)?);
         assert!(new_service(&root, args("new-earner", ""), &mut code).is_err());
-        assert!(
-            d.join("rust/tools-catalog/tests/service_new_earner.rs")
-                .is_file()
-        );
+        let test = read(d.join("rust/tools-catalog/tests/service_new_earner.rs"))?;
+        assert!(test.contains("fn service_new_earner_is_admitted()"));
+        assert!(test.lines().all(|line| line.len() <= 100));
         assert!(!intake::run(d, vec![], &mut code)?);
         let p = d.join("services/bandwidth/new-earner.yml");
         let filled = Regex::new(r#"platforms: \["TODO\(scaffold\)[^"]*"\]"#)?
