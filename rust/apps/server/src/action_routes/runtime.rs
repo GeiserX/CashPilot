@@ -134,6 +134,10 @@ pub(super) fn remember(store: &ServerStore, w: &WorkerRecord, slug: &str, choice
         return;
     }
     let key = key(w);
+    // The card's route reads and saves the whole record under this lock.
+    let _guard = crate::activity_layers_routes::CHOICE_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let result = store.with_connection_mut(|c| -> rusqlite::Result<()> {
         use rusqlite::OptionalExtension;
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -207,6 +211,25 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn remember_preserves_a_choice_and_an_explicit_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        store.with_connection(|c| c.execute(
+            "INSERT INTO workers(id,name,url,client_id,status,system_info) VALUES(7,'box','','c7','online','{}')",[]
+        )).unwrap();
+        let worker = load_worker(&store, 7).unwrap();
+        remember(&store, &worker, "honeygain", Some("runc"));
+        remember(&store, &worker, "earnapp", None);
+        for slug in ["honeygain", "earnapp"] {
+            remember(&store, &worker, slug, Some("gvisor"));
+        }
+        let saved: Value =
+            serde_json::from_str(&store.get_config(&key(&worker)).unwrap().unwrap()).unwrap();
+        assert_eq!(saved["earners"], json!({"honeygain":"runc","earnapp":null}));
+    }
+
+    #[test]
     fn matches_3x_runtime_choice_fixture() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/deploy_parity/runtime_choice.json");
@@ -272,5 +295,52 @@ mod tests {
                 assert_eq!(err.detail, case["expected"]["detail"], "case {name} detail");
             }
         }
+    }
+
+    #[test]
+    fn a_choice_made_on_the_card_meanwhile_keeps_the_one_a_deploy_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path().join("test.db"),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers(id,name,url,client_id,status,system_info) VALUES(1,'box','http://127.0.0.1:1','c1','online','{}')",
+                [],
+            )
+            .unwrap();
+        });
+        let w = load_worker(&store, 1).unwrap();
+        let (done, deployed) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            // The card has read the record and not saved it yet.
+            let card = crate::activity_layers_routes::CHOICE_LOCK.lock().unwrap();
+            s.spawn(|| {
+                remember(&store, &w, "honeygain", Some("gvisor"));
+                done.send(()).unwrap();
+            });
+            let wait = std::time::Duration::from_millis(300);
+            assert!(deployed.recv_timeout(wait).is_err(), "the deploy must wait");
+            let saved = json!({"default": null, "earners": {"earnapp": "runc"}});
+            store.set_config(&key(&w), &saved.to_string()).unwrap();
+            drop(card);
+        });
+        let kept: Value =
+            serde_json::from_str(&store.get_config(&key(&w)).unwrap().unwrap()).unwrap();
+        assert_eq!(
+            kept["earners"],
+            json!({"earnapp": "runc", "honeygain": "gvisor"})
+        );
+
+        // A later deploy never replaces a choice.
+        remember(&store, &w, "honeygain", Some("runc"));
+        let after: Value =
+            serde_json::from_str(&store.get_config(&key(&w)).unwrap().unwrap()).unwrap();
+        assert_eq!(after, kept);
     }
 }

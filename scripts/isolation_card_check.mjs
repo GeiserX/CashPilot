@@ -60,4 +60,42 @@ assert.equal(old['[fd77::2]:22'][0], 'reachable');
 assert.equal(old['100.64.0.0/10'][0], 'not caught');
 assert.deepEqual(old['this host over IPv6'].slice(0, 2), ['unknown', 'iso-skip']);
 
+// Isolated with DNS let through: the headline names that line, and never says "none".
+const dns = reachable => ({
+  status: 'isolated',
+  checked_at: '2026-10-28T10:15:00Z',
+  groups: [{label: 'Overlay network', targets: [
+    {address: '100.100.100.100:53', label: 'Tailscale DNS', reachable, expected: reachable},
+    {address: '100.100.100.100:80', label: 'Tailscale status page', reachable: false},
+  ]}],
+  leftover_probes: reachable ? ['cashpilot-isolation-probe-earner'] : [],
+});
+const headline = html => html.match(/<div class="iso-head [\w-]+">(.*?)<\/div>/)[1];
+const [through, closed] = [renderIsolation(dns(true)), renderIsolation(dns(false))];
+assert.match(headline(through), /100\.100\.100\.100:53/);
+assert.doesNotMatch(headline(through), /100\.100\.100\.100:80|reached none/);
+assert.match(headline(closed), /reached none of the addresses below/);
+assert.match(closed, /Checked/);
+assert.match(through, /docker rm -fv/);
+assert.match(through, /cashpilot-isolation-probe-earner/);
+assert.doesNotMatch(closed, /docker rm/);
+
+// The proxy waits 120 s for the worker. The page stops waiting a little after that.
+const checkFrom = source.indexOf('  async function checkIsolation(workerId) {');
+const checkTo = source.indexOf('\n  }\n', checkFrom) + 4;
+assert(checkFrom >= 0 && checkTo > checkFrom);
+const shown = {};
+const delays = [];
+const checkIsolation = new Function('_isolation', 'loadFleet', 't', 'CP', 'setTimeout', 'clearTimeout',
+  `${source.slice(checkFrom, checkTo)}; return checkIsolation;`)(
+  shown, () => {}, globalThis.t,
+  {api: (url, {signal}) => new Promise((_ok, fail) => {
+    signal.addEventListener('abort', () => fail(Object.assign(new Error('aborted'), {name: 'AbortError'})));
+  })},
+  (stop, ms) => { delays.push(ms); Promise.resolve().then(stop); }, () => {});
+await checkIsolation(7);
+assert(delays[0] > 120_000 && delays[0] <= 150_000, `the page waits ${delays[0]} ms`);
+assert(shown[7].error && !shown[7].error.includes('aborted'), shown[7].error);
+assert(shown[7].checked_at);
+
 console.log('The isolation card says "not tested" for what the earner could not send, and "unknown" for an old worker\'s IPv6 rows.');

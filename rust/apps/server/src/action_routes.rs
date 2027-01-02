@@ -49,9 +49,10 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     live_routes::{catalog_overlay, load_catalog, loaded_catalog, resolve_locale},
+    net_earnings_routes::audit_done,
     worker_proxy::{
         ACTION_CUSTOM_IMAGE, ACTION_DELETE_CRITICAL, ACTION_LEAVE_ROUTE, APPROVAL_HEADER, ApiError,
-        WorkerRecord, audit, command_timeout, delete_target, deploy_target, deploy_target_id_re,
+        WorkerRecord, command_timeout, delete_target, deploy_target, deploy_target_id_re,
         deploy_timeout, list_workers, load_worker, proxy_to_worker, resolve_worker_id_for,
         sign_for_worker_for, tr, verify_owner_step_up_password,
     },
@@ -168,18 +169,25 @@ impl ActionState {
     /// Never acquire an earlier lock while holding a later one. Every other lock definition
     /// points here as the single source of truth.
     async fn claim(&self, slug: &str) -> tokio::sync::OwnedMutexGuard<()> {
-        let lock = {
-            let mut locks = self.deployments.lock().unwrap_or_else(|e| e.into_inner());
-            locks.retain(|_, lock| lock.strong_count() > 0);
-            if let Some(lock) = locks.get(slug).and_then(std::sync::Weak::upgrade) {
-                lock
-            } else {
-                let lock = Arc::new(tokio::sync::Mutex::new(()));
-                locks.insert(slug.to_owned(), Arc::downgrade(&lock));
-                lock
-            }
-        };
-        lock.lock_owned().await
+        self.service_lock(slug).lock_owned().await
+    }
+
+    /// The same claim without waiting: `None` while a deploy or another action holds it.
+    /// An image pull can hold it for minutes.
+    pub(crate) fn try_claim(&self, slug: &str) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        self.service_lock(slug).try_lock_owned().ok()
+    }
+
+    fn service_lock(&self, slug: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.deployments.lock().unwrap_or_else(|e| e.into_inner());
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = locks.get(slug).and_then(std::sync::Weak::upgrade) {
+            lock
+        } else {
+            let lock = Arc::new(tokio::sync::Mutex::new(()));
+            locks.insert(slug.to_owned(), Arc::downgrade(&lock));
+            lock
+        }
     }
 }
 
@@ -1817,7 +1825,7 @@ async fn svc_remove_validated(
         } else {
             "none_deleted"
         };
-        let _ = audit(
+        audit_done(
             &state.store,
             principal,
             "delete_critical_volumes",
@@ -1855,6 +1863,11 @@ async fn svc_remove_validated(
             if result.get("proxied_error").is_none() {
                 tx.execute(
                     "DELETE FROM proxied_copies WHERE slug=? AND worker_id=?",
+                    args,
+                )?;
+                tx.execute(
+                    "UPDATE device_identities SET status='retired',retired_at=datetime('now') \
+                     WHERE slug=? AND worker_id=? AND instance LIKE 'p%' AND kind!='backup' AND status='active'",
                     args,
                 )?;
                 if let Some(info_raw) = tx
@@ -2231,14 +2244,12 @@ async fn probe_target(
                 } else {
                     "err.orchestrator.container_not_found"
                 };
-                if e.status != StatusCode::NOT_FOUND
-                    || e.detail
-                        != tr(
-                            locale,
-                            key,
-                            json!({"slug":slug,"instance":instance,"proxy_id":proxy}),
-                        )
-                {
+                // A worker older than its translations answers in English.
+                let args = json!({"slug":slug,"instance":instance,"proxy_id":proxy});
+                let gone = [locale, "en"]
+                    .iter()
+                    .any(|lang| e.detail == tr(lang, key, args.clone()));
+                if e.status != StatusCode::NOT_FOUND || !gone {
                     return Err(ApiError::new(
                         StatusCode::CONFLICT,
                         tr(locale, "api.worker_could_not_check_deploy", Value::Null),
@@ -2351,6 +2362,15 @@ fn say_route_left(
     }
 }
 
+/// An image update also waits out the worker's trial, its grace and the clean stop of a new build
+/// it undoes.
+fn direct_deploy_timeout(slug: &str, settle: Option<u64>) -> Duration {
+    let trial = settle.map_or(0, |s| {
+        s + 30 + crate::worker_proxy::catalog_stop_timeout(slug)
+    });
+    deploy_timeout(slug) + Duration::from_secs(trial)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn send_worker_deploy_locked(
     state: &ActionState,
@@ -2456,11 +2476,8 @@ async fn send_worker_deploy_locked(
     let route = if checked { endpoint } else { "deploy" };
     let timeout = if proxy.is_some() {
         Duration::from_secs(180)
-    } else if let Some(settle) = spec["settle_seconds"].as_u64() {
-        deploy_timeout(slug)
-            + Duration::from_secs(settle + 30 + crate::worker_proxy::catalog_stop_timeout(slug))
     } else {
-        deploy_timeout(slug)
+        direct_deploy_timeout(slug, spec["settle_seconds"].as_u64())
     };
     let response = proxy_to_worker(
         &state.store,
@@ -3366,7 +3383,7 @@ async fn deploy_locked(
         let held = match Hold::reserve(&state.store, &slug, worker_id, n, &copy_spec["env"], locale)
         {
             Ok(h) => h,
-            Err(e) => return e.into_response(),
+            Err(_) => return deployment::ids_not_recorded(locale, &n.to_string()).into_response(),
         };
         record_health_event_best_effort(
             &state.store,
@@ -3700,7 +3717,27 @@ async fn api_worker_command_inner(
             )
             .into_response();
         }
+        // This route also takes slugs that nothing defines. Only a custom service that was
+        // deleted while this command waited for its turn is refused.
+        let defined = || deployment::try_custom(&state.store, &body.slug, false, true);
+        let before = match defined() {
+            Ok(v) => v.is_some(),
+            Err(e) => return e.into_response(),
+        };
         let _claim = state.claim(&body.slug).await;
+        if before {
+            match defined() {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    return ApiError::new(
+                        StatusCode::NOT_FOUND,
+                        tr(locale, "api.service_not_found", json!({"slug":body.slug})),
+                    )
+                    .into_response();
+                }
+                Err(e) => return e.into_response(),
+            }
+        }
         let mut clean_spec = body.spec.clone();
         let expected = clean_spec
             .get("expected_container")

@@ -5,10 +5,10 @@
 
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 use cashpilot_worker_runtime::owner_migrate::copy::{self, Stat};
+use sha2::{Digest, Sha256};
 
 /// The tree the fixed vector was taken on: a nested file, an empty folder, a link, a name that
 /// sorts after ASCII and one that sorts before lower case.
@@ -32,10 +32,6 @@ fn pinned(_: &Path, meta: &fs::Metadata) -> Stat {
         _ => 0o644,
     };
     (kind | perm, 1000, 0)
-}
-
-fn owner_migrate_py() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/owner_migrate.py")
 }
 
 #[test]
@@ -78,35 +74,105 @@ fn the_digest_changes_with_a_mode_an_owner_a_link_or_a_byte() {
     assert_ne!(copy::digest_with(r, pinned).unwrap()["digest"], base);
 }
 
-#[test]
-fn the_digest_equals_what_the_3x_code_computes_on_the_live_tree() {
-    // The 3.x function itself, taken from `app/owner_migrate.py` and run on the same tree with
-    // the real modes and owners, so the Rust `lstat` path is compared too.
-    let source = fs::read_to_string(owner_migrate_py()).expect("app/owner_migrate.py");
-    let start = source.find("def digest(root):").expect("3.x digest");
-    let end = start + source[start..].find("\n\n").expect("end of digest");
-    let script = format!(
-        "import hashlib, json, os, sys\n{}\nprint(json.dumps(digest(sys.argv[1])))\n",
-        &source[start..end]
-    );
+/// The digest of `tree` as the format describes it, from the modes and owners on disk: for each
+/// path in order `"{path}\0{mode}\0{uid}\0{gid}\0"`, the target or contents, and a line end.
+fn expected_live_digest(root: &Path) -> serde_json::Value {
+    let bytes: Vec<u8> = (0u8..=255).collect();
+    let mut hash = Sha256::new();
+    for (name, contents) in [
+        (".", &b""[..]),
+        ("Z", b"upper"),
+        ("a.txt", b"alpha\n"),
+        ("empty", b""),
+        ("link", b"a.txt"),
+        ("sub", b""),
+        ("sub/b.bin", &bytes),
+        ("\u{e9}.txt", b"x"),
+    ] {
+        let meta = fs::symlink_metadata(root.join(name)).unwrap();
+        let (mode, uid, gid) = (meta.mode(), meta.uid(), meta.gid());
+        hash.update(format!("{name}\0{mode}\0{uid}\0{gid}\0"));
+        hash.update(contents);
+        hash.update(b"\n");
+    }
+    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    serde_json::json!({"digest": hex, "files": 4, "bytes": 268})
+}
+
+/// Compare a candidate digest against the real `symlink_metadata` `(mode, uid, gid)` of `root`.
+fn check_live_lstat_digest(root: &Path, actual: &serde_json::Value) -> Result<(), String> {
+    let expected = expected_live_digest(root);
+    if actual == &expected {
+        Ok(())
+    } else {
+        Err(format!(
+            "digest mismatch: got {actual}, expected {expected}"
+        ))
+    }
+}
+
+fn live_tree() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("from");
     tree(&root);
     fs::set_permissions(root.join("sub"), fs::Permissions::from_mode(0o750)).unwrap();
-    let out = Command::new("python3")
-        .arg("-I")
-        .arg("-c")
-        .arg(&script)
-        .arg(&root)
-        .output()
-        .expect("python3");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let python: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(copy::digest(root.to_str().unwrap()).unwrap(), python);
+    (dir, root)
+}
+
+#[test]
+fn the_live_lstat_digest_includes_real_uid_gid_and_mode() {
+    // Compare `copy::digest` directly against real `symlink_metadata` uid, gid and mode so the
+    // live `lstat` path is checked without reading `app/owner_migrate.py`.
+    let (_dir, root) = live_tree();
+    let r = root.to_str().unwrap();
+    let live = copy::digest(r).unwrap();
+    check_live_lstat_digest(&root, &live).unwrap();
+
+    // A real chmod on disk must change `copy::digest`.
+    fs::set_permissions(root.join("sub"), fs::Permissions::from_mode(0o755)).unwrap();
+    let after_chmod = copy::digest(r).unwrap();
+    assert_ne!(after_chmod["digest"], live["digest"]);
+    check_live_lstat_digest(&root, &after_chmod).unwrap();
+}
+
+#[test]
+fn live_lstat_digest_check_rejects_omitted_mode() {
+    let (_dir, root) = live_tree();
+    let r = root.to_str().unwrap();
+    let without_mode = copy::digest_with(r, |_, meta| (0, meta.uid(), meta.gid())).unwrap();
+    assert!(check_live_lstat_digest(&root, &without_mode).is_err());
+}
+
+#[test]
+fn live_lstat_digest_check_rejects_omitted_uid() {
+    let (_dir, root) = live_tree();
+    let r = root.to_str().unwrap();
+    let root_meta = fs::symlink_metadata(&root).unwrap();
+    if root_meta.uid() != 0 {
+        let without_uid = copy::digest_with(r, |_, meta| (meta.mode(), 0, meta.gid())).unwrap();
+        assert!(check_live_lstat_digest(&root, &without_uid).is_err());
+    }
+    let shifted_uid = copy::digest_with(r, |_, meta| {
+        (meta.mode(), meta.uid().wrapping_add(1), meta.gid())
+    })
+    .unwrap();
+    assert!(check_live_lstat_digest(&root, &shifted_uid).is_err());
+}
+
+#[test]
+fn live_lstat_digest_check_rejects_omitted_gid() {
+    let (_dir, root) = live_tree();
+    let r = root.to_str().unwrap();
+    let root_meta = fs::symlink_metadata(&root).unwrap();
+    if root_meta.gid() != 0 {
+        let without_gid = copy::digest_with(r, |_, meta| (meta.mode(), meta.uid(), 0)).unwrap();
+        assert!(check_live_lstat_digest(&root, &without_gid).is_err());
+    }
+    let shifted_gid = copy::digest_with(r, |_, meta| {
+        (meta.mode(), meta.uid(), meta.gid().wrapping_add(1))
+    })
+    .unwrap();
+    assert!(check_live_lstat_digest(&root, &shifted_gid).is_err());
 }
 
 #[test]

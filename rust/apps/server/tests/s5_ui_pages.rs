@@ -431,6 +431,65 @@ async fn fleet_listener_states_match_3x() {
 }
 
 #[tokio::test]
+async fn the_fleet_page_says_why_its_port_is_closed() {
+    use cashpilot_fleet_tls::{Status, StatusState};
+    let env = setup(true);
+    for (state, port, expected) in [
+        (
+            StatusState::BrokenKey,
+            Some(8443),
+            "<code>/data/.key</code> is not a valid key. Restore it from your backup",
+        ),
+        (
+            StatusState::Unreadable,
+            Some(8443),
+            "cannot read its key file /data/.key (why). Fix the file",
+        ),
+        (
+            StatusState::LooseKey,
+            Some(8443),
+            "other users can read its key file /data/.key (why)",
+        ),
+        (
+            StatusState::Unwritable,
+            Some(8443),
+            "could not write its key in /data/.key (why).",
+        ),
+        (
+            StatusState::ListenerFailed,
+            Some(8443),
+            "The fleet port 8443 is closed: why.",
+        ),
+        // A setting that is no port has no number to show.
+        (
+            StatusState::ListenerFailed,
+            None,
+            "The fleet port is closed: why.",
+        ),
+    ] {
+        let status = Status {
+            state,
+            port,
+            endpoint_id: None,
+            path: Some("/data/.key".into()),
+            error: Some("why".into()),
+        };
+        let app = env.app.clone().layer(axum::Extension(status));
+        let owner = Some(env.owner_cookie.as_str());
+        let (code, _, body) = send(&app, Method::GET, "/fleet", owner, None, &[]).await;
+        assert_eq!(code, StatusCode::OK);
+        let html = String::from_utf8(body).unwrap();
+        let problem = html
+            .split_once("id=\"fleet-port-problem\">")
+            .and_then(|(_, rest)| rest.split_once("</p>"))
+            .unwrap_or_else(|| panic!("{state:?}: no reason on the page"))
+            .0;
+        assert!(problem.contains(expected), "{state:?}: {problem}");
+        assert!(!html.contains("<span id=\"env-fleet-url\">"), "{state:?}");
+    }
+}
+
+#[tokio::test]
 async fn complete_page_responses_match_3x() {
     let env = setup(true);
     let mut failures = vec![];

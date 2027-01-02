@@ -495,8 +495,8 @@ async fn rename_inner(
         wid_opt.expect("validated worker_id"),
         lang,
     )?;
-    let svc = service(&state.store, &slug, lang)?;
     let _claim = state.claim(&slug).await;
+    let svc = service(&state.store, &slug, lang)?;
     let t = Target {
         state: &state,
         slug: &slug,

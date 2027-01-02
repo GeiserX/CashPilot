@@ -1046,6 +1046,34 @@ async fn backup_pauses_reads_and_seals_the_critical_mount_and_verify_checks_it()
     assert!(e.writes().is_empty(), "{:?}", e.writes());
 }
 
+/// A deploy may be replacing the container the backup would read.
+#[tokio::test]
+async fn backup_is_refused_while_a_deploy_runs() {
+    let w = worker(
+        mysterium_box(mysterium_state(b"{}"), managed("mysterium", 1)),
+        vec![],
+        None,
+    )
+    .await;
+    let deploy = cashpilot_worker::guards::route_lock(&w.state, "mysterium")
+        .lock_owned()
+        .await;
+    let uri = "/api/containers/mysterium/backup";
+    let body = || Some(json!({"passphrase": passphrase()}));
+    let (st, answer, _) = w.call(Method::POST, uri, body(), &[]).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{answer}");
+    assert!(
+        answer
+            .to_string()
+            .contains("A deploy of mysterium is running")
+    );
+    assert!(w.engine().paused.is_empty());
+
+    drop(deploy);
+    let (st, answer, _) = w.call(Method::POST, uri, body(), &[]).await;
+    assert_eq!(st, StatusCode::OK, "{answer}");
+}
+
 #[tokio::test]
 async fn backup_refuses_an_entry_the_restore_would_refuse_and_still_unpauses() {
     let unsafe_state = ustar(&[

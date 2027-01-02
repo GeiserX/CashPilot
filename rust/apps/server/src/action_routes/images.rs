@@ -461,3 +461,5 @@ async fn check(state: &ActionState, wid: i64, slug: &str) -> Result<&'static str
 pub(crate) fn push_http_client() -> Result<reqwest::Client, ()> {
     push::build_client()
 }
+#[cfg(test)]
+mod tests;
