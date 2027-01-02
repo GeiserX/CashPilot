@@ -280,7 +280,9 @@ pub fn parse(slug: &str, input: Input) -> Result<Output, String> {
     if let Some(error) = input.mismatch.into_inner() {
         return Err(error);
     }
-    if input.cursor.get() != input.responses.len() {
+    // A parser that reports an error stops there, while a live reader goes on with the next
+    // node or device. The answers that are left do not replace that error.
+    if output.state == State::Reading && input.cursor.get() != input.responses.len() {
         return Err(format!(
             "{} unused responses",
             input.responses.len() - input.cursor.get()

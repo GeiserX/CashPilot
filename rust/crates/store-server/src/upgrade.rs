@@ -112,6 +112,28 @@ pub struct UpgradeReport {
     pub current_version: i32,
     pub applied: Vec<String>,
     pub removed_inert_keys: Vec<String>,
+    /// The database was empty, so `applied` lists its creation and not a migration.
+    pub created: bool,
+}
+
+/// The line 3.x logged at every start (app/database.py:init_db). The names in `applied`
+/// include the config keys that were removed, never their values.
+impl std::fmt::Display for UpgradeReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let version = self.current_version;
+        if self.created || self.applied.is_empty() {
+            return write!(
+                f,
+                "Schema at version {version}; no migration needed this boot."
+            );
+        }
+        write!(
+            f,
+            "Schema now at version {version} (was {}). Migrations applied this boot: {}",
+            self.previous_version,
+            self.applied.join(", ")
+        )
+    }
 }
 
 /// Fault-injection points for interrupted-upgrade testing (matrix row 18).
@@ -685,6 +707,7 @@ pub(crate) fn upgrade_in_tx(
         current_version: SCHEMA_VERSION,
         applied,
         removed_inert_keys,
+        created: tables.is_empty(),
     })
 }
 
