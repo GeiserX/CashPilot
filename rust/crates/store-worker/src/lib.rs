@@ -41,6 +41,10 @@ pub const PROXIED_MARKER_PREFIX: &str = ".proxied_";
 pub const LIVE_SEAL_FILENAME: &str = ".live_seal";
 /// The same digest as a 4.1 worker last left the files. It guards the `pre-4.1.0` snapshot.
 pub const LIVE_SEAL_4_1_FILENAME: &str = ".live_seal-pre-4.1.0";
+/// In `backups/` while `pre-4.0.0` is renewed. The old snapshot moves to its archive name before
+/// the new folder is there, and without this file a start cut off in between would read that as
+/// a snapshot which the user deleted.
+pub const RENEWING_4_0_FILENAME: &str = ".renewing-pre-4.0.0";
 /// The files an older worker run on the same `/data` can change and a restore would roll back: the
 /// worker key and ID, and the account IDs with their rollback sidecars.
 const SEALED_FILES: [&str; 5] = [
@@ -500,6 +504,7 @@ fn take_snapshots(data_dir: &Path, lock: &MigrateLock) -> Result<BackupOutcome, 
         mark_snapshot_stale(data_dir, PRE_4_1_BACKUP_NAME, lock)?;
     }
 
+    let renewing = backups.join(RENEWING_4_0_FILENAME);
     // `pre-4.0.0` is the way back to 3.x. A folder a 4.0 worker sealed keeps the one it has, also
     // when the user deleted it: a new one would hold 4.0 data under the wrong name. While 4.1 is
     // the last worker that ran here, a difference from the 4.0 seal is this version's own write.
@@ -514,11 +519,19 @@ fn take_snapshots(data_dir: &Path, lock: &MigrateLock) -> Result<BackupOutcome, 
         // A folder without its manifest, with the stamp still there, is a renewal that was cut off.
         (restored && path_exists(&backups.join(PRE_4_0_BACKUP_NAME))?)
             || !path_exists(&backups.join(LIVE_SEAL_FILENAME))?
+            || path_exists(&renewing)?
     };
     if owed_4_0 {
+        if path_exists(&backups.join(PRE_4_0_BACKUP_NAME))? {
+            atomic_write_synced(&renewing, b"", 0o600)?;
+        }
         mark_snapshot_stale(data_dir, PRE_4_0_BACKUP_NAME, lock)?;
         create_pre_upgrade_backup(&BackupSpec::worker(data_dir, PRE_4_0_BACKUP_NAME), lock)?;
         write_seal(data_dir, LIVE_SEAL_FILENAME)?;
+    }
+    // Also left over when the last start was cut off right after the new snapshot was complete.
+    if path_exists(&renewing)? {
+        fs::remove_file(&renewing)?;
     }
 
     let backup =
