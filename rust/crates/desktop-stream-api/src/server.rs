@@ -195,14 +195,20 @@ async fn stream(
         Err(err) => return err.into_response(),
     };
     let now = std::time::Instant::now();
-    let viewer = match server.viewers.redeem(&query.ticket, &grant, now) {
+    let mut viewer = match server.viewers.redeem(&query.ticket, &grant, now) {
         Ok(viewer) => viewer,
         Err(Refused::Ticket) => return refuse(StatusCode::FORBIDDEN, "Open the browser again"),
         Err(Refused::Full(full)) => {
             return StreamError::TooMany(server.workers.full(full)).into_response();
         }
     };
-    let worker = match server.workers.connect(worker_id, &grant.id).await {
+    // The viewer already has its place, so a logout must not wait for a slow worker.
+    let opened = tokio::select! {
+        biased;
+        () = viewer.closed() => return refuse(StatusCode::FORBIDDEN, "Open the browser again"),
+        opened = server.workers.connect(worker_id, &grant.id) => opened,
+    };
+    let worker = match opened {
         Ok(worker) => worker,
         Err(err) => return err.into_response(),
     };
