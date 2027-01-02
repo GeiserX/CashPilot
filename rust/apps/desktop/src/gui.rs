@@ -352,11 +352,7 @@ async fn state_of(desktop: &Desktop, locale: String) -> Result<AppState, String>
     desktop.app.ready()?;
     // First: the bell, the outdated services and the scaling of this answer come from them.
     let desktop_own = desktop.clone();
-    let own = tauri::async_runtime::spawn_blocking(move || {
-        let own = desktop_own.services.own_services();
-        desktop_own.sync_earnings_custom_services();
-        own
-    });
+    let own = tauri::async_runtime::spawn_blocking(move || desktop_own.own_services());
     let own = own.await.map_err(|e| e.to_string())?;
     let mut state = desktop.earnings.get_app_state().await?;
     desktop.fill_dashboard(&mut state).await?;

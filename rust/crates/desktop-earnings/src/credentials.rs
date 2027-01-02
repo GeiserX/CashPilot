@@ -200,6 +200,9 @@ impl EarningsApp {
         slug: &str,
         values: &BTreeMap<String, String>,
     ) -> Result<(), String> {
+        if is_custom_slug(slug) {
+            return Err(self.t("go.services.unknownService", &[("slug", slug)]));
+        }
         let Some(service) = self.catalog.get(slug) else {
             return Err(self.t("go.services.unknownService", &[("slug", slug)]));
         };

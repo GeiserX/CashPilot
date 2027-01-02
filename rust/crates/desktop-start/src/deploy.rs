@@ -5,7 +5,7 @@
 use crate::ip_checks::line_to_judge;
 use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{DeploymentRecord, DesktopApp, RuntimeStatus, WalletReport};
-use cashpilot_desktop_earnings::{EarningsApp, LiveEarningsCatalog, scrub_credentials};
+use cashpilot_desktop_earnings::{EarningsApp, scrub_credentials};
 use cashpilot_desktop_fleet::hub::FleetRateLimiter;
 use cashpilot_desktop_native::native::NATIVE_RUNTIME_KIND;
 use cashpilot_desktop_services::preflight::PreflightReport;
@@ -73,7 +73,7 @@ pub struct Deploys {
     app: Arc<DesktopApp>,
     services: Arc<ServiceManager>,
     earnings: Arc<EarningsApp>,
-    earnings_catalog: Arc<LiveEarningsCatalog>,
+    own_sync: Arc<crate::OwnSync>,
     fleet: Arc<Fleet>,
     native: Arc<Native>,
     /// One deploy of a service at a time, from its logins to its first balance.
@@ -89,7 +89,7 @@ impl Deploys {
         app: Arc<DesktopApp>,
         services: Arc<ServiceManager>,
         earnings: Arc<EarningsApp>,
-        earnings_catalog: Arc<LiveEarningsCatalog>,
+        own_sync: Arc<crate::OwnSync>,
         fleet: Arc<Fleet>,
         native: Arc<Native>,
     ) -> Self {
@@ -97,7 +97,7 @@ impl Deploys {
             app,
             services,
             earnings,
-            earnings_catalog,
+            own_sync,
             fleet,
             native,
             turns: Mutex::default(),

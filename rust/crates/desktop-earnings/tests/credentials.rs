@@ -359,6 +359,31 @@ fn a_service_the_catalog_does_not_know_is_never_saved() {
     assert!(stored(&h, "sia-hostd").is_empty());
 }
 
+/// Custom services keep their secrets in `custom_services`, never in `credentials`,
+/// even when the live earnings catalog holds their display metadata.
+#[test]
+fn a_custom_service_in_the_catalog_is_never_saved_in_credentials() {
+    let dir = TempDir::new().unwrap();
+    let (h, _) = app(&dir);
+    h.catalog.insert(ServiceMeta {
+        slug: "custom-box".into(),
+        name: "Box".into(),
+        status: "active".into(),
+        custom: true,
+        ..Default::default()
+    });
+    let secret = invented("custom-token");
+    let err = h
+        .earnings
+        .save_credentials("custom-box", &map(&[("TOKEN", &secret)]))
+        .unwrap_err();
+    assert!(
+        err.contains("custom-box") && !err.contains(&secret),
+        "{err}"
+    );
+    assert!(stored(&h, "custom-box").is_empty());
+}
+
 fn shipped_catalog() -> LiveEarningsCatalog {
     let services = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
     let catalog = cashpilot_catalog::Catalog::load(services).unwrap();

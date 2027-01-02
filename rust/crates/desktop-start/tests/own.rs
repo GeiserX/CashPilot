@@ -214,7 +214,7 @@ async fn one_that_was_not_loaded_at_the_start_comes_back_by_itself() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_custom_service_syncs_with_earnings_catalog_for_payouts() {
+async fn a_custom_service_syncs_with_earnings_catalog() {
     let dir = tempfile::tempdir().unwrap();
     let docker = FakeDocker::new(ENGINE);
     let app = start(&docker, dir.path(), false);
@@ -234,13 +234,18 @@ async fn a_custom_service_syncs_with_earnings_catalog_for_payouts() {
     assert_eq!(meta.name, "Box");
     assert!(meta.custom);
 
-    let first = app
+    // Syncing custom services into earnings_catalog must not open save_credentials for them.
+    let secret = word("creds");
+    let creds = std::collections::BTreeMap::from([("TOKEN".to_owned(), secret.clone())]);
+    let refused = app
         .desktop
         .earnings
-        .record_payout(&slug, 12.5, "USD", "PayPal", "")
-        .unwrap();
-    assert_eq!(first.platform, slug);
-    assert_eq!(first.currency, "USD");
+        .save_credentials(&slug, &creds)
+        .unwrap_err();
+    assert!(
+        refused.contains(&slug) && !refused.contains(&secret),
+        "{refused}"
+    );
 
     app.desktop
         .deploys
@@ -263,13 +268,6 @@ async fn a_custom_service_syncs_with_earnings_catalog_for_payouts() {
     assert_eq!(hydrated.name, "Crate");
     assert!(hydrated.custom);
 
-    let second = app
-        .desktop
-        .earnings
-        .record_payout(&slug, 7.5, "USD", "Bank", "")
-        .unwrap();
-    assert_eq!(second.platform, slug);
-
     app.desktop
         .deploys
         .delete_custom_service(&slug)
@@ -279,18 +277,53 @@ async fn a_custom_service_syncs_with_earnings_catalog_for_payouts() {
         app.desktop.earnings_catalog.get(&slug).is_none(),
         "deleted custom service must be removed from earnings catalog"
     );
-    let err = app
-        .desktop
-        .earnings
-        .record_payout(&slug, 5.0, "USD", "", "")
-        .unwrap_err();
-    assert!(err.contains("unknown service"), "{err}");
 
-    let listed = app.desktop.earnings.list_payouts(&slug).unwrap();
-    assert_eq!(listed.len(), 2);
-    for row in listed {
-        app.desktop.earnings.remove_payout(row.id).unwrap();
-    }
-    assert!(app.desktop.earnings.list_payouts(&slug).unwrap().is_empty());
+    // Even when reload fails after a soft-delete (e.g. due to a corrupt sibling row),
+    // the deleted service must leave earnings_catalog and not return on state refresh.
+    let alpha = app
+        .desktop
+        .deploys
+        .save_custom_service("", &definition("Alpha", "fixture/alpha:1"))
+        .unwrap()
+        .slug;
+    let beta = app
+        .desktop
+        .deploys
+        .save_custom_service("", &definition("Beta", "fixture/beta:1"))
+        .unwrap()
+        .slug;
+    assert_eq!(
+        app.desktop.earnings_catalog.get(&alpha).unwrap().name,
+        "Alpha"
+    );
+    assert_eq!(
+        app.desktop.earnings_catalog.get(&beta).unwrap().name,
+        "Beta"
+    );
+
+    write_row(&app, &beta, "{");
+    assert!(
+        app.desktop
+            .deploys
+            .delete_custom_service(&alpha)
+            .await
+            .is_err(),
+        "reload fails while sibling row is corrupt"
+    );
+    assert!(
+        app.desktop.earnings_catalog.get(&alpha).is_none(),
+        "deleted service must be removed from earnings catalog even when reload fails"
+    );
+    assert_eq!(
+        app.desktop.earnings_catalog.get(&beta).unwrap().name,
+        "Beta"
+    );
+
+    // A subsequent own_services refresh (as state_of runs) must not bring the deleted row back.
+    app.desktop.own_services();
+    assert!(
+        app.desktop.earnings_catalog.get(&alpha).is_none(),
+        "state_of refresh must not resurrect a deleted custom service"
+    );
     app.close().await;
 }

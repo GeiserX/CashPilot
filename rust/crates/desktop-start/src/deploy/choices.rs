@@ -65,17 +65,18 @@ impl Deploys {
         slug: &str,
         definition: &CustomDefinition,
     ) -> Result<CustomServiceView, String> {
-        let saved = self.services.save_custom_service(slug, definition)?;
-        self.earnings_catalog
-            .upsert_custom(crate::custom_service_meta(&saved.slug, &saved.name));
+        let saved = self.services.save_custom_service(slug, definition);
+        self.own_sync.sync();
+        let saved = saved?;
         self.app.emit_changed();
         Ok(saved)
     }
 
     /// Go `DeleteCustomService`.
     pub async fn delete_custom_service(&self, slug: &str) -> Result<(), String> {
-        self.services.delete_custom_service(slug).await?;
-        self.earnings_catalog.remove_custom(slug);
+        let deleted = self.services.delete_custom_service(slug).await;
+        self.own_sync.sync();
+        deleted?;
         self.app.emit_changed();
         Ok(())
     }

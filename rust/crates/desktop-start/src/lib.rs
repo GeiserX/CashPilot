@@ -49,8 +49,9 @@ use fleet::{Fleet, FleetParts};
 use ip_checks::IpChecks;
 use jobs::LiveJobs;
 use native::{Native, NativeParts};
+use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -70,6 +71,65 @@ pub(crate) fn custom_service_meta(slug: &str, name: &str) -> ServiceMeta {
         status: "active".to_owned(),
         custom: true,
         ..Default::default()
+    }
+}
+
+/// Serializes reading the user's custom services and updating `earnings_catalog` so a concurrent
+/// save, delete or `state_of` refresh cannot write a stale list over a newer change.
+pub(crate) struct OwnSync {
+    app: Arc<DesktopApp>,
+    services: Arc<ServiceManager>,
+    earnings_catalog: Arc<LiveEarningsCatalog>,
+    lock: Mutex<()>,
+}
+
+impl OwnSync {
+    fn new(
+        app: Arc<DesktopApp>,
+        services: Arc<ServiceManager>,
+        earnings_catalog: Arc<LiveEarningsCatalog>,
+    ) -> Self {
+        Self {
+            app,
+            services,
+            earnings_catalog,
+            lock: Mutex::new(()),
+        }
+    }
+
+    fn reload_and_sync(&self) -> Vec<serde_json::Value> {
+        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let own = self.services.own_services();
+        self.sync_locked();
+        own
+    }
+
+    pub(crate) fn sync(&self) {
+        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        self.sync_locked();
+    }
+
+    fn sync_locked(&self) {
+        let loaded = self.services.catalog_provider().own();
+        let active = self.app.with_store(|s| {
+            let mut stmt = s
+                .connection()
+                .prepare("SELECT slug FROM custom_services WHERE deleted = 0")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            rows.collect::<rusqlite::Result<BTreeSet<String>>>()
+        });
+        let custom = match active {
+            Ok(Ok(slugs)) => loaded
+                .into_iter()
+                .filter(|svc| slugs.contains(&svc.slug))
+                .map(|svc| custom_service_meta(&svc.slug, &svc.name))
+                .collect(),
+            _ => loaded
+                .into_iter()
+                .map(|svc| custom_service_meta(&svc.slug, &svc.name))
+                .collect(),
+        };
+        self.earnings_catalog.set_custom(custom);
     }
 }
 
@@ -130,6 +190,7 @@ pub struct Desktop {
     pub fleet: Arc<Fleet>,
     pub deploys: Arc<Deploys>,
     pub native: Arc<Native>,
+    own_sync: Arc<OwnSync>,
     parts: Arc<Loops>,
 }
 
@@ -238,11 +299,16 @@ impl Desktop {
             retrier: FailedStartRetrier::new(slugs),
         });
         let services = Arc::new(services);
+        let own_sync = Arc::new(OwnSync::new(
+            Arc::clone(&app),
+            Arc::clone(&services),
+            Arc::clone(&earnings_catalog),
+        ));
         let deploys = Deploys::new(
             Arc::clone(&app),
             Arc::clone(&services),
             Arc::clone(&earnings),
-            Arc::clone(&earnings_catalog),
+            Arc::clone(&own_sync),
             Arc::clone(&fleet),
             Arc::clone(&native),
         );
@@ -254,6 +320,7 @@ impl Desktop {
             fleet,
             deploys: Arc::new(deploys),
             native,
+            own_sync,
             parts: Arc::new(Loops {
                 docker,
                 fence,
@@ -291,8 +358,7 @@ impl Desktop {
         self.app.startup(opts)?;
         self.open_activity(&app_dir);
         // The services of the user are in the store, which is open only now.
-        self.services.own_services();
-        self.sync_earnings_custom_services();
+        self.own_services();
 
         let (first, done) = watch::channel(false);
         // It outlives a round that fails, so that the two loops below still wait for it.
@@ -326,16 +392,9 @@ impl Desktop {
         Ok(())
     }
 
-    /// Keep `earnings_catalog` in step with the user's active custom services.
-    pub fn sync_earnings_custom_services(&self) {
-        let custom = self
-            .services
-            .catalog_provider()
-            .own()
-            .into_iter()
-            .map(|svc| custom_service_meta(&svc.slug, &svc.name))
-            .collect();
-        self.earnings_catalog.set_custom(custom);
+    /// Reload the user's custom services for the window and sync `earnings_catalog` under one lock.
+    pub fn own_services(&self) -> Vec<serde_json::Value> {
+        self.own_sync.reload_and_sync()
     }
 
     /// What a start does only where the user is. The window calls it after [`Self::start`]. The
