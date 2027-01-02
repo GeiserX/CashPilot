@@ -688,8 +688,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_worker_with_only_the_fleet_address_keeps_the_fence_until_the_server_answers() {
+    /// Not complete: the helper then keeps every address that it drops already.
+    #[tokio::test]
+    async fn a_worker_with_only_the_fleet_address_keeps_the_fence_until_the_server_answers() {
         let dir = tempfile::tempdir().unwrap();
         let env = Env::from_pairs([
             (
@@ -718,6 +719,11 @@ mod tests {
         state.data_dir = dir.path().to_owned();
         configure(&mut state, &settings);
         assert_eq!(state.ui_url, "https://192.168.1.10:8443");
-        assert_eq!(*state.fence.fleet_exits.lock().unwrap(), None);
+        assert!(!crate::lan_fence::exit_env(&state).await.complete);
+        let answer = json!({"fleet_exits": ["62.4.5.6"]});
+        assert!(crate::lan_fence::apply_fleet_exits_reply(&state, &answer));
+        let exits = crate::lan_fence::exit_env(&state).await;
+        assert!(exits.complete);
+        assert_eq!(exits.others, ["62.4.5.6"]);
     }
 }
