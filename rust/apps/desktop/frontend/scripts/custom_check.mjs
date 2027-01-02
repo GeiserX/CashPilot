@@ -17,6 +17,7 @@
 
 import { customDefinitionFrom, localDeployText, renderCustomEditor, renderCustomServiceCard, renderCustomServicesSection, untrustedText } from "../.harness-build/render/custom.js";
 const UNTRUSTED_TEXT = untrustedText();
+import { payoutLedger } from "../.harness-build/render/details.js";
 import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
 import { renderCatalogTable } from "../.harness-build/render/catalog.js";
 import { renderServicesTable } from "../.harness-build/render/services.js";
@@ -90,6 +91,25 @@ check("RULE 3: the card has no Image box", !card.includes("data-wizard-image"), 
 check("RULE 3: the card has no save or collect button", !card.includes('data-wizard-action="save"') && !card.includes('data-wizard-action="collect"'), card);
 check("a custom Docker card has the preflight slot before Deploy", /<div[^>]*data-preflight-slug="custom-mine"[^>]*><\/div>[\s\S]*data-wizard-action="deploy"/.test(card), card);
 check("RULE 3: the card can deploy", card.includes('data-wizard-action="deploy" data-slug="custom-mine"'), card);
+check("custom card has the payout ledger slot in loading state", card.includes('data-payouts-slug="custom-mine"') && card.includes("Loading cash-outs"), card);
+const customLedger = payoutLedger(service, []);
+check("custom payout ledger offers the record form", customLedger.includes('data-record-payout="custom-mine"'), customLedger);
+const customCurrencyInput = (customLedger.match(/<input[^>]*data-payout-field="currency"[^>]*>/) || [])[0] || "";
+check(
+  "custom payout currency defaults to editable USD, never same as the balance",
+  /type="text"/.test(customCurrencyInput)
+    && /value="USD"/.test(customCurrencyInput)
+    && !/readonly|disabled/.test(customCurrencyInput)
+    && !customCurrencyInput.includes("same as the balance"),
+  customCurrencyInput || customLedger,
+);
+const catalogEmptyLedger = payoutLedger(catalogService, []);
+const catalogCurrencyInput = (catalogEmptyLedger.match(/<input[^>]*data-payout-field="currency"[^>]*>/) || [])[0] || "";
+check(
+  "CONTROL: non-custom service without cashout currency keeps same as the balance placeholder",
+  catalogCurrencyInput.includes("same as the balance") && !catalogCurrencyInput.includes('value="USD"'),
+  catalogCurrencyInput || catalogEmptyLedger,
+);
 const control = renderWizardServiceSetup(catalogService, {}, "box", null, "", null, 1);
 check("CONTROL: a catalog card does have credential inputs and an Image box", control.includes("data-wizard-env") && control.includes("data-wizard-image"), control);
 

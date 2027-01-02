@@ -401,6 +401,9 @@ export function payoutLedger(service: Service, payouts: Payout[] | null | undefi
       .join("")}</dl>`;
   }
   const unit = service.cashout?.preferPayoutCurrency ? service.cashout.currency : minimumUnit(service);
+  const currencyInput = service.custom
+    ? `value="USD" placeholder="USD"`
+    : `placeholder="${escapeHtml(unit || t("details.sameAsBalance"))}"`;
   return `
     <strong class="detail-title">${ht("details.cashedOut")}</strong>
     ${list}
@@ -408,7 +411,7 @@ export function payoutLedger(service: Service, payouts: Payout[] | null | undefi
       <summary>${ht("details.recordPayout")}</summary>
       <div class="credential-grid">
         <label><span>${ht("details.amount")}</span><input data-payout-field="amount" type="number" step="any" min="0" placeholder="${ht("details.example", { example: "37.54" })}" /></label>
-        <label><span>${ht("details.currency")}</span><input data-payout-field="currency" type="text" maxlength="12" placeholder="${escapeHtml(unit || t("details.sameAsBalance"))}" /></label>
+        <label><span>${ht("details.currency")}</span><input data-payout-field="currency" type="text" maxlength="12" ${currencyInput} /></label>
         <label><span>${ht("details.date")}</span><input data-payout-field="date" type="date" /></label>
         <label><span>${ht("details.method")}</span><input data-payout-field="method" type="text" maxlength="40" placeholder="${ht("details.example", { example: "PayPal" })}" /></label>
       </div>

@@ -19,6 +19,7 @@ import { renderDeployPanel, type DeployFeedback } from "./deploy_consent.js";
 import { ht, t } from "./i18n.js";
 import { lacksLine } from "./not_ready.js";
 import { instancesSection } from "./instances.js";
+import { payoutLedger } from "./details.js";
 
 // CustomAsService gives a custom data path exactly one named volume. A successful
 // deploy attaches it, whether it was newly created or kept after an earlier removal.
@@ -187,6 +188,9 @@ export function renderCustomServiceCard(
       </div>
       ${renderDeployPanel(service.slug, deployFeedback)}
       <pre class="output wizard-output" data-output-slug="${escapeHtml(service.slug)}"></pre>
+      <div class="service-details">
+        <div class="detail-block payout-ledger" data-payouts-slug="${escapeHtml(service.slug)}">${payoutLedger(service, undefined)}</div>
+      </div>
     </article>
   `;
 }
