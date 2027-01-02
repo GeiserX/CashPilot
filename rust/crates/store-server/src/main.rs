@@ -1,10 +1,10 @@
 use std::{env, path::Path, process::ExitCode};
 
 use cashpilot_store_server::{
-    BackupOutcome, BackupSpec, CredentialMigration, MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME,
-    SERVER_DB_FILENAME, ServerStore, check_database_recoverable, check_no_restore_in_progress,
+    BackupOutcome, BackupSpec, CredentialMigration, MigrateLock, OpenOptions, SERVER_DB_FILENAME,
+    ServerStore, check_database_recoverable, check_no_restore_in_progress,
     create_pre_upgrade_backup, db_has_legacy_plaintext_credentials_readonly, migrate,
-    resolve_fernet_key_for_db, same_file_identity, sync_recorded_key_policy,
+    resolve_fernet_key_for_db, rollback_spec, same_file_identity, sync_recorded_key_policy,
     upgrade_existing_to_v4, validate_existing_db_readonly, verify_encryption_key_matches,
 };
 use rusqlite::{Connection, OpenFlags};
@@ -60,7 +60,7 @@ fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
 
     // Validate existing regular DB + CashPilot schema layout read-only BEFORE resolving or
     // minting any key, so foreign or missing DBs never cause `.fernet_key` to be created.
-    validate_existing_db_readonly(db_path).map_err(|e| e.to_string())?;
+    let version = validate_existing_db_readonly(db_path).map_err(|e| e.to_string())?;
     let has_plaintext =
         db_has_legacy_plaintext_credentials_readonly(db_path).map_err(|e| e.to_string())?;
 
@@ -68,18 +68,17 @@ fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
     // `upgrade --database` scopes its backup strictly to the selected database (and its SQLite
     // sidecars via SQLite backup), never copying unrelated sibling files. Identify the canonical
     // `cashpilot.db` by filesystem identity so aliases on case-insensitive volumes use the
-    // standard `pre-4.0.0` label while distinct files (including case variants on case-sensitive
-    // volumes) get their own `pre-4.0.0-db-*` label.
+    // standard label while distinct files (including case variants on case-sensitive volumes)
+    // get their own `<label>-db-*` label.
     let canonical_db_path = data_dir.join(SERVER_DB_FILENAME);
     let is_canonical = same_file_identity(db_path, &canonical_db_path);
-    let mut spec = if is_canonical {
-        BackupSpec::database_only(data_dir, SERVER_DB_FILENAME, PRE_4_0_BACKUP_NAME)
-    } else {
-        BackupSpec::custom_database(data_dir, db_name)
-    };
-    if has_plaintext {
-        spec.allow_target_version_backup = true;
-    }
+    let spec = rollback_spec(Some(version), has_plaintext, |label| {
+        if is_canonical {
+            BackupSpec::database_only(data_dir, SERVER_DB_FILENAME, label)
+        } else {
+            BackupSpec::custom_database(data_dir, label, db_name)
+        }
+    });
     let backup_outcome = create_pre_upgrade_backup(&spec, &lock).map_err(|e| e.to_string())?;
     if !is_canonical && matches!(backup_outcome, BackupOutcome::Created { .. }) {
         println!(

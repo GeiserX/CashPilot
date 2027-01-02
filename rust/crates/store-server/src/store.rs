@@ -20,8 +20,9 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 
 use cashpilot_backup::{
     BackupOutcome, BackupSpec, ExistingBackupState, MigrateLock, PRE_4_0_BACKUP_NAME,
-    PreUpgradeError as BackupError, check_no_restore_in_progress, create_pre_upgrade_backup,
-    inspect_existing_backup_readonly,
+    PRE_4_1_BACKUP_NAME, PreUpgradeError as BackupError, SCHEMA_4_0, SCHEMA_4_1,
+    check_no_restore_in_progress, create_pre_upgrade_backup, inspect_existing_backup_readonly,
+    read_manifest,
 };
 
 pub use crate::SqliteErrorKind;
@@ -253,6 +254,40 @@ impl fmt::Debug for ServerStore {
     }
 }
 
+/// The snapshot this start owes before it upgrades a database at `version` (`None` when there is
+/// no database yet). `spec_for` builds the spec for a label.
+///
+/// `pre-4.0.0` is the way back to 3.x and `pre-4.1.0` the way back to 4.0.x, so the version that
+/// wrote the database picks the label. With credentials still in plaintext, a database already at
+/// the target version still gets a snapshot, unless one from before the upgrade exists.
+pub fn rollback_spec(
+    version: Option<i32>,
+    has_plaintext: bool,
+    spec_for: impl Fn(&str) -> BackupSpec,
+) -> BackupSpec {
+    let mut spec = match version {
+        Some(v) if v >= SCHEMA_4_0 => spec_for(PRE_4_1_BACKUP_NAME),
+        _ => spec_for(PRE_4_0_BACKUP_NAME),
+    };
+    let source_version = |spec: &BackupSpec| {
+        read_manifest(&spec.root.join("backups").join(&spec.label), &spec.label)
+            .ok()
+            .and_then(|manifest| manifest.source_user_version)
+    };
+    if has_plaintext && version.is_some_and(|v| v >= SCHEMA_4_1) && source_version(&spec).is_none()
+    {
+        // 3.x -> 4.1 whose conversion failed after the schema committed: the snapshot of that
+        // upgrade is `pre-4.0.0`. Keep it instead of taking one of the half-upgraded database.
+        let from_3x = spec_for(PRE_4_0_BACKUP_NAME);
+        if source_version(&from_3x).is_some_and(|v| v < SCHEMA_4_0) {
+            spec = from_3x;
+            spec.skip_if_user_version_at_least = Some(SCHEMA_4_1);
+        }
+    }
+    spec.allow_target_version_backup = has_plaintext;
+    spec
+}
+
 impl ServerStore {
     /// Step 1: resolve the credential-encryption key (with M7 pre-mint ciphertext protection).
     pub fn resolve_key(
@@ -404,11 +439,11 @@ impl ServerStore {
     /// 2. Refuse if `.restore-in-progress` exists (incomplete prior restore).
     /// 3. Validate source DB path (refuse symlinks/non-regular), recover any real hot rollback
     ///    journal under lock, and validate schema version + CashPilot layout.
-    /// 4. If the live DB is missing or below v23, run read-only preflight of any existing
-    ///    `pre-4.0.0` backup (hashes + layout). Already-upgraded (v23+) installs skip this so
-    ///    a pruned or damaged old snapshot never blocks startup (F1).
+    /// 4. If the live DB is missing or below [`SCHEMA_VERSION`], run read-only preflight of any
+    ///    existing backup under the label this upgrade uses ([`rollback_spec`]). Already-upgraded
+    ///    installs skip this so a pruned or damaged old snapshot never blocks startup (F1).
     /// 5. Separate read-only key verification from key publication so blank installs never back
-    ///    up a freshly minted `.fernet_key`; take one-time `pre-4.0.0` backup via [`BackupSpec::server`].
+    ///    up a freshly minted `.fernet_key`; take the one-time backup via [`BackupSpec::server`].
     /// 6. `upgrade_schema` -> `finish_open` (retaining `.migrate.lock` inside `ServerStore`).
     pub fn open(
         data_dir: impl AsRef<Path>,
@@ -487,18 +522,23 @@ impl ServerStore {
             }
         };
 
-        // F1 + A2 + B: Only verify/reuse an existing `pre-4.0.0` snapshot when the live DB is
-        // missing, still below v23, or still has legacy plaintext credentials waiting to be
-        // encrypted. An already-upgraded (v23+, no pending plaintext) install must never be
-        // bricked by a pruned or damaged old snapshot.
+        let spec = rollback_spec(live_user_version, live_has_plaintext_credentials, |label| {
+            BackupSpec::server(data_dir, label)
+        });
+        let label = spec.label.as_str();
+
+        // F1 + A2 + B: Only verify/reuse an existing snapshot when the live DB is missing, still
+        // below the current schema, or still has legacy plaintext credentials waiting to be
+        // encrypted. An already-upgraded install with no pending plaintext must never be bricked
+        // by a pruned or damaged old snapshot.
         if (live_user_version.is_none_or(|v| v < SCHEMA_VERSION) || live_has_plaintext_credentials)
             && let ExistingBackupState::Valid(existing_manifest) =
-                inspect_existing_backup_readonly(data_dir, PRE_4_0_BACKUP_NAME)?
+                inspect_existing_backup_readonly(data_dir, label)?
             && existing_manifest.files.contains_key(SERVER_DB_FILENAME)
         {
             let backup_db = data_dir
                 .join("backups")
-                .join(PRE_4_0_BACKUP_NAME)
+                .join(label)
                 .join(SERVER_DB_FILENAME);
             // F2: Open immutable read-only so even a legacy WAL-flagged snapshot never creates
             // `-wal`/`-shm` sidecars in the backup folder during preflight.
@@ -508,15 +548,14 @@ impl ServerStore {
                 OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
             )
             .map_err(|_| {
-                BackupError::CorruptBackup(
-                    "existing pre-4.0.0 backup database cannot be opened".to_owned(),
-                )
+                BackupError::CorruptBackup(format!(
+                    "existing {label} backup database cannot be opened"
+                ))
             })?;
             let bro_ver = check_v4_version(&bro).map_err(|_| {
-                BackupError::CorruptBackup(
-                    "existing pre-4.0.0 backup database has an unsupported schema version"
-                        .to_owned(),
-                )
+                BackupError::CorruptBackup(format!(
+                    "existing {label} backup database has an unsupported schema version"
+                ))
             })?;
             // A verified table-free snapshot (v0, 0 tables) is allowed when the live DB is
             // table-free OR now holds a valid CashPilot layout (3.x initialized it after a cut-off
@@ -526,20 +565,12 @@ impl ServerStore {
             let allow_table_free_snapshot =
                 live_table_free || (live_user_version.is_some() && bro_ver == 0);
             validate_cashpilot_layout(&bro, allow_table_free_snapshot).map_err(|_| {
-                BackupError::CorruptBackup(
-                    "existing pre-4.0.0 backup database does not have the CashPilot server layout"
-                        .to_owned(),
-                )
+                BackupError::CorruptBackup(format!(
+                    "existing {label} backup database does not have the CashPilot server layout"
+                ))
             })?;
         }
 
-        let mut spec = BackupSpec::server(data_dir, PRE_4_0_BACKUP_NAME);
-        if live_has_plaintext_credentials {
-            // Even when `user_version` is already 23 (e.g. from an older schema-only upgrade),
-            // pending plaintext credential conversion must still take a pre-conversion snapshot
-            // when no verified pre-upgrade (< 23) snapshot already exists.
-            spec.allow_target_version_backup = true;
-        }
         let key_file_path = options
             .key_file_env
             .map(str::trim)
@@ -616,7 +647,7 @@ impl ServerStore {
     }
 
     /// Offline/test constructor: wrap an already-open SQLite connection (verifying it is at
-    /// schema 21, 22, or 23).
+    /// a schema [`is_supported_reader_version`] accepts).
     ///
     /// A schema-21 connection reads, but cannot move a worker: that needs `source_accounts`
     /// (schema 22 or later), so [`Self::move_worker_client_id`] refuses it with
