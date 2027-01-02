@@ -1,7 +1,9 @@
 //! What the policy lets a worker do, against the services the catalogue ships. The digest test
 //! in `policy.rs` only says that the text changed, not that the change is safe.
 
-use cashpilot_socket_policy::{ALLOWED_RUNTIMES, Profile, catalog_commands, policy};
+use cashpilot_socket_policy::{
+    ALLOWED_RUNTIMES, BROWSER_SECCOMP_PROFILE, Profile, catalog_commands, policy,
+};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -87,9 +89,14 @@ fn problems(policy: &Value, catalogue: &[Value]) -> Vec<String> {
             "/request_body/container_create/require_no_new_privileges",
             json!(true),
         ),
+        // The proxy reads the list only with `false` here. Unconfined is not on the list.
         (
             "/request_body/container_create/deny_unconfined_seccomp",
-            json!(true),
+            json!(false),
+        ),
+        (
+            "/request_body/container_create/allowed_seccomp_profiles",
+            json!(["default", "builtin", BROWSER_SECCOMP_PROFILE]),
         ),
         (
             "/request_body/container_create/deny_unconfined_apparmor",
@@ -277,6 +284,8 @@ fn every_wider_or_narrower_policy_is_noticed() {
         (create, "allowed_device_requests", json!([])),
         (create, "allowed_runtimes", json!(["runc", "crun"])),
         (create, "allowed_bind_mounts", json!(["/"])),
+        (create, "allowed_seccomp_profiles", json!(null)),
+        (create, "allowed_seccomp_profiles", json!([])),
         (
             "/request_body/container_archive",
             "allowed_paths",
@@ -331,6 +340,10 @@ fn every_wider_or_narrower_policy_is_noticed() {
         (
             "/request_body/container_create/allowed_device_requests",
             json!({"driver": "amd", "allowed_capabilities": [["gpu"]]}),
+        ),
+        (
+            "/request_body/container_create/allowed_seccomp_profiles",
+            json!("unconfined"),
         ),
         ("/request_body/exec/allowed_commands", json!(["sh"])),
         (
