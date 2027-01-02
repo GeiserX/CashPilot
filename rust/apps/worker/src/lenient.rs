@@ -228,6 +228,7 @@ const DEPLOY_SPEC_FIELDS: &[FieldSpec] = &[
     opt_null("wallet_seed", JsonShape::Object(WALLET_SEED_FIELDS)),
     opt("settle_seconds", JsonShape::IntRange(0, 600)),
     opt("expect_image", JsonShape::ExpectImage),
+    opt("only_if_running", JsonShape::Bool),
 ];
 
 pub const DEPLOY_SHAPE: JsonShape = JsonShape::Object(DEPLOY_SPEC_FIELDS);
@@ -254,6 +255,7 @@ pub const CHECKED_DEPLOY_SHAPE: JsonShape = JsonShape::Object(&[
     opt_null("wallet_seed", JsonShape::Object(WALLET_SEED_FIELDS)),
     opt("settle_seconds", JsonShape::IntRange(0, 600)),
     opt("expect_image", JsonShape::ExpectImage),
+    opt("only_if_running", JsonShape::Bool),
     opt("expected_container", JsonShape::String),
     opt("replace_existing", JsonShape::StrictBool),
 ]);

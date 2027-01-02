@@ -116,8 +116,8 @@ pub fn docs() -> String {
     out.push_str("## Which value wins\n\n");
     out.push_str("| Kind | Order, first wins |\n| --- | --- |\n");
     out.push_str("| Deploy setting: addresses, ports, paths, proxy trust, endpoints | environment, then the built-in default |\n");
-    out.push_str("| A setting the dashboard also edits: `CASHPILOT_IP_CHECKS`; on the worker `CASHPILOT_UPGRADE_MODE`, `CASHPILOT_CONTAINER_RUNTIME`, `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` and `CASHPILOT_ISOLATION` | environment, then the dashboard, then the built-in default. A value set in the environment shows in the dashboard as read-only |\n");
-    out.push_str("| Box-owner locks: `CASHPILOT_PROXIED_ONLY`, `CASHPILOT_PROXY_BIND_MOUNTS`, `CASHPILOT_EARNER_SECRETS` and the worker's `CASHPILOT_DRIFT_WARNINGS` | environment, then the built-in default. The dashboard cannot change them |\n");
+    out.push_str("| A setting the dashboard also edits: `CASHPILOT_IP_CHECKS`; on the worker `CASHPILOT_UPGRADE_MODE`, `CASHPILOT_CONTAINER_RUNTIME`, `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES`, `CASHPILOT_ISOLATION` and `CASHPILOT_EARNER_SECRETS` | environment, then the dashboard, then the built-in default. A value set in the environment shows in the dashboard as read-only |\n");
+    out.push_str("| Box-owner locks: `CASHPILOT_PROXIED_ONLY`, `CASHPILOT_PROXY_BIND_MOUNTS` and the worker's `CASHPILOT_DRIFT_WARNINGS` | environment, then the built-in default. The dashboard cannot change them |\n");
     out.push_str("| `TZ` | the owner's time zone, then `TZ`, then UTC |\n");
     out.push_str("| `CASHPILOT_ENCRYPTION_KEY` | `CASHPILOT_ENCRYPTION_KEY_FILE`, then `<data>/.fernet_key`, then the variable, then a new key. The stored key wins over the variable, with a warning |\n");
     out.push_str("| `CASHPILOT_SECRET_KEY` | `CASHPILOT_SECRET_KEY_FILE`, then the variable, then `<data>/.secret_key`, then a new key |\n");

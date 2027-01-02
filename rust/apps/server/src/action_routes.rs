@@ -1999,6 +1999,8 @@ struct DeployRequest {
     #[serde(default)]
     allow_shared_identity: bool,
     wallet_seed: Option<wallet::WalletSeedChoice>,
+    #[serde(default)]
+    only_if_running: bool,
 }
 
 fn image_ref_re() -> &'static Regex {
@@ -2315,6 +2317,16 @@ pub(super) fn deploy_in_use(state: &ActionState, slug: &str) -> Value {
     }
 }
 
+fn only_if_running_unsupported() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        json!({
+            "error": "only_if_running_unsupported",
+            "message": "This deploy target cannot check whether the earner is still running before replacing it. Update the worker or deploy directly."
+        }),
+    )
+}
+
 /// Port of `app/main.py:_say_route_left` (`main.py:6861-6895`).
 fn say_route_left(
     store: &ServerStore,
@@ -2447,6 +2459,14 @@ async fn send_worker_deploy_locked(
             StatusCode::CONFLICT,
             json!({"error":"image_update_unsupported","message":"This box's worker is too old for an image update with a check. Update the worker."}),
         ));
+    }
+    if proxy.is_none()
+        && spec.get("only_if_running") == Some(&Value::Bool(true))
+        && (!checked
+            || !load_worker(&state.store, worker_id)
+                .is_some_and(|w| w.features().iter().any(|f| f == "earner_secrets_switch")))
+    {
+        return Err(only_if_running_unsupported());
     }
     let mut body = spec.clone();
     if let Some(obj) = body.as_object_mut() {
@@ -2836,6 +2856,9 @@ async fn deploy_locked(
         Ok(r) => r,
         Err(e) => return e.into_response(),
     };
+    if body.only_if_running && (is_desktop || route.is_some()) {
+        return only_if_running_unsupported().into_response();
+    }
     let device_renames = deployment::device_renames(
         &slug,
         rows(&docker_conf["env"]),
@@ -3240,6 +3263,9 @@ async fn deploy_locked(
         spec["settle_seconds"] = json!(120);
         spec["expect_image"] = json!(update.image);
     }
+    if body.only_if_running {
+        spec["only_if_running"] = json!(true);
+    }
     if let Some(choice) = &runtime_choice {
         spec["runtime_choice"] = json!(choice)
     }
@@ -3353,6 +3379,7 @@ async fn deploy_locked(
         obj.remove("approval");
         obj.remove("route_approval");
         obj.remove("moved_mounts");
+        obj.remove("only_if_running");
         if custom_image.is_empty() {
             obj.insert("image".into(), json!(default_image));
         }
@@ -3791,6 +3818,13 @@ async fn api_worker_command_inner(
                 return ApiError::new(
                     StatusCode::BAD_REQUEST,
                     "settle_seconds and expect_image are set by the image updater only.",
+                )
+                .into_response();
+            }
+            if obj.contains_key("only_if_running") {
+                return ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "only_if_running is set by the deploy route only.",
                 )
                 .into_response();
             }
