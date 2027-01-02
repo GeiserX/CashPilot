@@ -24,7 +24,7 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ## From 4.0.7 to 4.1.0: Desktop stops earners when it cannot apply the LAN fence
 
-**Affects you if** you use CashPilotClub Desktop with Docker and the LAN fence
+**Affects you if** you use CashPilot Club Desktop with Docker and the LAN fence
 is on. New installs have it on.
 
 **What changes.** The fence keeps earners away from your home network. Desktop
