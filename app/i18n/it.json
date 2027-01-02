@@ -13443,6 +13443,118 @@
     "text": "File WireGuard",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "Il container del browser è cambiato dopo la creazione ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Questo worker non è riuscito a leggere il container del browser ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS su questo worker non è un elenco di indirizzi.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker su questo worker non è riuscito a farlo ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker non risponde su questo worker ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Il browser \"{browser}\" esiste già.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Il browser si è chiuso subito dopo l'avvio.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Questo worker non è riuscito a mettere in atto la sua barriera ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "La barriera di questo worker non è completa, quindi il browser resta fermo finché il worker non l'ha ripristinata.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "L'isolamento di rete non è attivo su questo worker (la sua modalità è {mode}), e un browser gira solo dietro di esso.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Questo worker non è riuscito a leggere la sua barriera ({error}), quindi il browser resta fermo.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Questo worker non è riuscito a leggere il suo elenco di browser, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Questo worker non è riuscito a salvare il suo elenco di browser ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Un nome ha da 1 a {max} caratteri.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Esiste un container di nome {name} che questo worker non ha creato.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Il browser si è avviato senza un indirizzo di rete.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Questo worker è una build di sviluppo, quindi non esiste un'immagine del browser per questa versione.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "In questa versione un browser non può funzionare dietro un proxy. Aggiungi il browser senza proxy.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Questo worker non ha traccia di questo browser.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} non è un'estensione del browser nel catalogo di questo worker.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Questo worker non ha nessun browser \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Il browser non può essere in esecuzione ora, e questo worker non è riuscito a fermarlo ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "CASHPILOT_PROXIED_ONLY è impostato su questo worker, quindi nessun browser viene eseguito qui. In questa versione un browser non può usare un proxy.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Il proxy del socket Docker di questa macchina ha rifiutato questa operazione, molto probabilmente perché è più vecchio di questo worker. Scarica la nuova immagine cashpilot-socket-proxy e ricrea il suo container, poi riprova. La sua risposta: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Non è stato possibile scaricare {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Questo worker non sa come questo browser deve raggiungere internet, quindi il browser resta fermo. Scegli di nuovo la sua connessione o aggiorna il worker.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Un worker esegue al massimo {max} browser.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Esiste un volume di nome {name} che questo worker non ha creato. Prima rinominalo o rimuovilo.",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "la barriera LAN non è completa su questo host, quindi il nodo resta arrestato finché il worker non la ripristina",
     "source": "c1feb875836a"

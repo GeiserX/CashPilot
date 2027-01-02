@@ -13443,6 +13443,118 @@
     "text": "ไฟล์ WireGuard",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "คอนเทนเนอร์ของเบราว์เซอร์เปลี่ยนไปหลังจากสร้างแล้ว ({fields})",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านคอนเทนเนอร์ของเบราว์เซอร์ไม่ได้ ({error})",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS บนเวิร์กเกอร์นี้ไม่ใช่รายการที่อยู่",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker บนเวิร์กเกอร์นี้ทำสิ่งนี้ไม่ได้ ({error})",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker ไม่ตอบสนองบนเวิร์กเกอร์นี้ ({error})",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "มีเบราว์เซอร์ “{browser}” อยู่แล้ว",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "เบราว์เซอร์ปิดตัวลงทันทีหลังจากเริ่มทำงาน",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "เวิร์กเกอร์นี้ติดตั้งรั้วกั้นของตัวเองไม่ได้ ({error})",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "รั้วกั้นของเวิร์กเกอร์นี้ไม่ครบถ้วน เบราว์เซอร์จึงหยุดอยู่จนกว่าเวิร์กเกอร์จะกู้คืนรั้วกั้น",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "ไม่ได้เปิดการแยกเครือข่ายบนเวิร์กเกอร์นี้ (โหมดคือ {mode}) และเบราว์เซอร์ทำงานได้เฉพาะหลังการแยกเครือข่ายเท่านั้น",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านรั้วกั้นของตัวเองไม่ได้ ({error}) เบราว์เซอร์จึงหยุดอยู่",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "เวิร์กเกอร์นี้อ่านรายการเบราว์เซอร์ของตัวเอง {file} ไม่ได้ ({error})",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "เวิร์กเกอร์นี้บันทึกรายการเบราว์เซอร์ของตัวเองไม่ได้ ({error})",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "ชื่อต้องมี 1 ถึง {max} อักขระ",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "มีคอนเทนเนอร์ชื่อ {name} อยู่ และเวิร์กเกอร์นี้ไม่ได้เป็นผู้สร้าง",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "เบราว์เซอร์เริ่มทำงานโดยไม่มีที่อยู่เครือข่าย",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "เวิร์กเกอร์นี้เป็นบิลด์สำหรับการพัฒนา จึงไม่มีอิมเมจเบราว์เซอร์สำหรับเวิร์กเกอร์นี้",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "ในเวอร์ชันนี้ เบราว์เซอร์ทำงานหลังพร็อกซีไม่ได้ โปรดเพิ่มเบราว์เซอร์โดยไม่ใช้พร็อกซี",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "เวิร์กเกอร์นี้ไม่มีข้อมูลของเบราว์เซอร์นี้",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} ไม่ใช่ส่วนขยายเบราว์เซอร์ในแคตตาล็อกของเวิร์กเกอร์นี้",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "เวิร์กเกอร์นี้ไม่มีเบราว์เซอร์ “{browser}”",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "ขณะนี้เบราว์เซอร์ต้องไม่ทำงาน แต่เวิร์กเกอร์นี้หยุดเบราว์เซอร์ไม่ได้ ({error})",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "มีการตั้งค่า CASHPILOT_PROXIED_ONLY บนเวิร์กเกอร์นี้ จึงไม่มีเบราว์เซอร์ทำงานบนเวิร์กเกอร์นี้ ในเวอร์ชันนี้ เบราว์เซอร์ใช้พร็อกซีไม่ได้",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "พร็อกซีซ็อกเก็ต Docker บนเครื่องนี้ปฏิเสธคำขอนี้ ซึ่งน่าจะเป็นเพราะเก่ากว่าเวิร์กเกอร์นี้ ให้ดึงอิมเมจ cashpilot-socket-proxy ใหม่และสร้างคอนเทนเนอร์ของอิมเมจนั้นใหม่ แล้วลองอีกครั้ง คำตอบของพร็อกซี: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "ดาวน์โหลด {image} ไม่ได้ ({error})",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "เวิร์กเกอร์นี้ไม่ทราบว่าเบราว์เซอร์นี้ต้องออกสู่อินเทอร์เน็ตอย่างไร เบราว์เซอร์จึงหยุดอยู่ โปรดเลือกการเชื่อมต่อของเบราว์เซอร์อีกครั้ง หรืออัปเดตเวิร์กเกอร์",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "เวิร์กเกอร์หนึ่งตัวเรียกใช้เบราว์เซอร์ได้สูงสุด {max} ตัว",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "มีวอลุ่มชื่อ {name} อยู่ และเวิร์กเกอร์นี้ไม่ได้เป็นผู้สร้าง โปรดเปลี่ยนชื่อหรือลบออกก่อน",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "รั้วกั้น LAN บนโฮสต์นี้ไม่สมบูรณ์ โหนดจึงหยุดอยู่จนกว่าเวิร์กเกอร์จะสร้างรั้วกั้นกลับคืนมา",
     "source": "c1feb875836a"

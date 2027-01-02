@@ -13443,6 +13443,118 @@
     "text": "WireGuard dosyası",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "Tarayıcının konteyneri oluşturulduktan sonra değişti ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Bu worker, tarayıcının konteynerini okuyamadı ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "Bu worker'daki CASHPILOT_CONTAINER_DNS bir adres listesi değil.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Bu worker'daki Docker bunu yapamadı ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker bu worker'da yanıt vermiyor ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "\"{browser}\" tarayıcısı zaten var.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Tarayıcı başlatıldıktan hemen sonra kapandı.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Bu worker bariyerini kuramadı ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Bu worker'ın bariyeri tam değil, bu yüzden worker onu geri yükleyene kadar tarayıcı durdurulmuş kalır.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Bu worker'da ağ yalıtımı açık değil (modu: {mode}) ve bir tarayıcı yalnızca onun arkasında çalışır.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Bu worker bariyerini okuyamadı ({error}), bu yüzden tarayıcı durdurulmuş kalır.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Bu worker, tarayıcı listesini ({file}) okuyamadı ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Bu worker, tarayıcı listesini kaydedemedi ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Bir ad 1 ila {max} karakterden oluşur.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "{name} adlı bir konteyner var ve onu bu worker oluşturmadı.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Tarayıcı bir ağ adresi olmadan başladı.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Bu worker bir geliştirme derlemesi, bu yüzden onun için bir tarayıcı imajı yok.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Bu sürümde bir tarayıcı proxy arkasında çalışamaz. Tarayıcıyı proxy olmadan ekleyin.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Bu worker'da bu tarayıcıya ait bir kayıt yok.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service}, bu worker'ın kataloğunda bir tarayıcı uzantısı değil.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Bu worker'ın \"{browser}\" adlı bir tarayıcısı yok.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Tarayıcı şu anda çalışmamalı, ancak bu worker onu durduramadı ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "Bu worker'da CASHPILOT_PROXIED_ONLY ayarlı, bu yüzden üzerinde hiçbir tarayıcı çalışmaz. Bu sürümde bir tarayıcı proxy kullanamaz.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Bu makinedeki Docker soket proxy'si bunu reddetti; büyük olasılıkla bu worker'dan daha eski. Yeni cashpilot-socket-proxy imajını çekin ve konteynerini yeniden oluşturun, sonra tekrar deneyin. Yanıtı: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} indirilemedi ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Bu worker, bu tarayıcının internete nasıl çıkması gerektiğini bilmiyor, bu yüzden tarayıcı durdurulmuş kalır. Bağlantısını yeniden seçin veya worker'ı güncelleyin.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Bir worker en fazla {max} tarayıcı çalıştırır.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "{name} adlı bir birim var ve onu bu worker oluşturmadı. Önce adını değiştirin veya onu kaldırın.",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "LAN bariyeri bu ana makinede tamamlanmamış, bu yüzden düğüm, worker bariyeri onarana kadar durdurulmuş kalır",
     "source": "c1feb875836a"

@@ -1,3 +1,4 @@
+use crate::{MAX_OPEN_PER_BROWSER, MAX_OPEN_PER_USER};
 use cashpilot_desktop_instances::InstanceId;
 use ring::{
     digest::{SHA256, digest},
@@ -50,6 +51,37 @@ struct Inner {
     next: u64,
 }
 
+/// Why nobody can open one more viewer now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Full {
+    /// The browser has [`MAX_OPEN_PER_BROWSER`].
+    Browser,
+    /// The person has [`MAX_OPEN_PER_USER`].
+    User,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refused {
+    Ticket,
+    Full(Full),
+}
+
+impl Inner {
+    fn full(&self, grant: &Grant) -> Option<Full> {
+        let count = |same: fn(&Grant, &Grant) -> bool| {
+            let open = self.open.values();
+            open.filter(|(held, _)| same(held, grant)).count()
+        };
+        if count(|a, b| a.worker_id == b.worker_id && a.id == b.id) >= MAX_OPEN_PER_BROWSER {
+            Some(Full::Browser)
+        } else if count(|a, b| a.uid == b.uid) >= MAX_OPEN_PER_USER {
+            Some(Full::User)
+        } else {
+            None
+        }
+    }
+}
+
 /// Every ticket and every open viewer of this server.
 #[derive(Clone, Default)]
 pub struct Viewers(Arc<Mutex<Inner>>);
@@ -91,6 +123,11 @@ impl Viewers {
         }
     }
 
+    /// For the page, which can read why it gets no ticket, but not why a WebSocket was refused.
+    pub(crate) fn full(&self, grant: &Grant) -> Option<Full> {
+        self.lock().full(grant)
+    }
+
     pub(crate) fn mint(&self, grant: Grant, now: Instant) -> Option<String> {
         let mut raw = [0; 32];
         SystemRandom::new().fill(&mut raw).ok()?;
@@ -114,18 +151,27 @@ impl Viewers {
     }
 
     /// Uses the ticket up, also when it does not fit. The viewer is open from the same moment,
-    /// so a logout finds either the ticket or the viewer.
-    pub(crate) fn redeem(&self, ticket: &str, grant: &Grant, now: Instant) -> Option<Viewer> {
+    /// so a logout finds either the ticket or the viewer. The places are counted here again: many
+    /// tickets can be given before the first one is used.
+    pub(crate) fn redeem(
+        &self,
+        ticket: &str,
+        grant: &Grant,
+        now: Instant,
+    ) -> Result<Viewer, Refused> {
         let mut inner = self.lock();
-        let (held, until) = inner.tickets.remove(&hash(ticket))?;
+        let (held, until) = inner.tickets.remove(&hash(ticket)).ok_or(Refused::Ticket)?;
         if held != *grant || until <= now {
-            return None;
+            return Err(Refused::Ticket);
+        }
+        if let Some(full) = inner.full(&held) {
+            return Err(Refused::Full(full));
         }
         let (sender, closed) = watch::channel(false);
         let key = inner.next;
         inner.next += 1;
         inner.open.insert(key, (held, sender));
-        Some(Viewer {
+        Ok(Viewer {
             viewers: self.clone(),
             key,
             closed,
@@ -169,8 +215,8 @@ mod tests {
         let mint = || viewers.mint(mine.clone(), now).unwrap();
 
         let ticket = mint();
-        assert!(viewers.redeem(&ticket, &mine, now).is_some());
-        assert!(viewers.redeem(&ticket, &mine, now).is_none(), "used twice");
+        assert!(viewers.redeem(&ticket, &mine, now).is_ok());
+        assert!(viewers.redeem(&ticket, &mine, now).is_err(), "used twice");
 
         for other in [
             grant(2, "cookie", 7, "default"),
@@ -179,17 +225,17 @@ mod tests {
             grant(1, "cookie", 7, "second"),
         ] {
             let ticket = mint();
-            assert!(viewers.redeem(&ticket, &other, now).is_none(), "{other:?}");
+            assert!(viewers.redeem(&ticket, &other, now).is_err(), "{other:?}");
             assert!(
-                viewers.redeem(&ticket, &mine, now).is_none(),
+                viewers.redeem(&ticket, &mine, now).is_err(),
                 "a wrong try burns it"
             );
         }
         assert!(
-            viewers.redeem(&mint(), &mine, now + TICKET_LIFE).is_none(),
+            viewers.redeem(&mint(), &mine, now + TICKET_LIFE).is_err(),
             "too old"
         );
-        assert!(viewers.redeem("", &mine, now).is_none());
+        assert!(viewers.redeem("", &mine, now).is_err());
     }
 
     #[tokio::test]
@@ -218,11 +264,45 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(1), watching.closed())
                 .await
                 .unwrap_or_else(|_| panic!("{name} left the viewer open"));
-            assert!(viewers.redeem(&ticket, &mine, now).is_none(), "{name}");
+            assert!(viewers.redeem(&ticket, &mine, now).is_err(), "{name}");
             assert!(!*stays.closed.borrow(), "{name} closed somebody else");
             drop((watching, stays));
             assert!(viewers.lock().open.is_empty());
         }
+    }
+
+    #[test]
+    fn a_browser_has_three_viewers_and_a_person_eight() {
+        let now = Instant::now();
+        let viewers = Viewers::default();
+        let open = |grant: &Grant| {
+            let ticket = viewers.mint(grant.clone(), now).unwrap();
+            viewers.redeem(&ticket, grant, now)
+        };
+        // Three people and sessions, one browser.
+        let mut watching: Vec<_> = (1..=3)
+            .map(|uid| open(&grant(uid, "cookie", 7, "default")).unwrap())
+            .collect();
+        let fourth = grant(4, "cookie", 7, "default");
+        assert_eq!(viewers.full(&fourth), Some(Full::Browser));
+        assert_eq!(open(&fourth).err(), Some(Refused::Full(Full::Browser)));
+        // The same name on another worker, and another browser on this one.
+        for other in [grant(4, "c", 8, "default"), grant(4, "c", 7, "second")] {
+            assert_eq!(viewers.full(&other), None);
+            assert!(open(&other).is_ok());
+        }
+        watching.pop();
+        assert_eq!(viewers.full(&fourth), None);
+        assert!(open(&fourth).is_ok());
+
+        let _mine: Vec<_> = (20..28)
+            .map(|worker| open(&grant(9, "cookie", worker, "default")).unwrap())
+            .collect();
+        // Another login of the same person is the same person.
+        let ninth = grant(9, "another", 30, "default");
+        assert_eq!(viewers.full(&ninth), Some(Full::User));
+        assert_eq!(open(&ninth).err(), Some(Refused::Full(Full::User)));
+        assert!(open(&grant(10, "cookie", 30, "default")).is_ok());
     }
 
     #[test]

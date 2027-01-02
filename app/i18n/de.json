@@ -13443,6 +13443,118 @@
     "text": "WireGuard-Datei",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "Der Container des Browsers wurde nach dem Erstellen geändert ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Dieser Worker konnte den Container des Browsers nicht lesen ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS auf diesem Worker ist keine Liste von Adressen.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker auf diesem Worker konnte das nicht ausführen ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker antwortet auf diesem Worker nicht ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Den Browser „{browser}“ gibt es schon.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Der Browser hat sich gleich nach dem Start beendet.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Dieser Worker konnte seine Sperre nicht einrichten ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Die Sperre dieses Workers ist nicht vollständig. Der Browser bleibt gestoppt, bis der Worker sie wiederhergestellt hat.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Die Netzwerkisolierung ist auf diesem Worker nicht eingeschaltet (Modus: {mode}), und ein Browser läuft nur dahinter.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Dieser Worker konnte seine Sperre nicht lesen ({error}), deshalb bleibt der Browser gestoppt.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Dieser Worker konnte seine Liste der Browser, {file}, nicht lesen ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Dieser Worker konnte seine Liste der Browser nicht speichern ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Ein Name hat 1 bis {max} Zeichen.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Es gibt einen Container namens {name}, den dieser Worker nicht erstellt hat.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Der Browser ist ohne Netzwerkadresse gestartet.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Dieser Worker ist ein Entwicklungs-Build, deshalb gibt es kein Browser-Image für ihn.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "In dieser Version kann ein Browser nicht hinter einem Proxy laufen. Füge den Browser ohne Proxy hinzu.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Dieser Worker hat keinen Eintrag zu diesem Browser.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} ist im Katalog dieses Workers keine Browser-Erweiterung.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Dieser Worker hat keinen Browser „{browser}“.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Der Browser darf jetzt nicht laufen, und dieser Worker konnte ihn nicht stoppen ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "Auf diesem Worker ist CASHPILOT_PROXIED_ONLY gesetzt, deshalb läuft dort kein Browser. In dieser Version kann ein Browser keinen Proxy verwenden.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Der Docker-Socket-Proxy auf diesem Rechner hat das abgelehnt, höchstwahrscheinlich, weil er älter ist als dieser Worker. Lade das neue Image cashpilot-socket-proxy und erstelle seinen Container neu. Versuche es dann noch einmal. Seine Antwort: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} konnte nicht heruntergeladen werden ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Dieser Worker weiß nicht, wie dieser Browser ins Internet gehen soll, deshalb bleibt der Browser gestoppt. Wähle seine Verbindung noch einmal aus oder aktualisiere den Worker.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Auf einem Worker laufen höchstens {max} Browser.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Es gibt ein Volume namens {name}, das dieser Worker nicht erstellt hat. Benenne es zuerst um oder entferne es.",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "die LAN-Sperre ist auf diesem Host nicht vollständig, daher bleibt der Node gestoppt, bis der Worker sie wieder einrichtet",
     "source": "c1feb875836a"

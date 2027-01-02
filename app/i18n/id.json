@@ -13443,6 +13443,118 @@
     "text": "File WireGuard",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "Kontainer browser berubah setelah dibuat ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Worker ini tidak dapat membaca kontainer browser ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS di worker ini bukan daftar alamat.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker di worker ini tidak dapat melakukannya ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker tidak menjawab di worker ini ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Browser \"{browser}\" sudah ada.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Browser berakhir tepat setelah dimulai.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Worker ini tidak dapat memasang pagarnya ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Pagar worker ini tidak lengkap, jadi browser tetap berhenti sampai worker memulihkannya.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Isolasi jaringan tidak aktif di worker ini (modenya {mode}), dan browser hanya berjalan di baliknya.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Worker ini tidak dapat membaca pagarnya ({error}), jadi browser tetap berhenti.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Worker ini tidak dapat membaca daftar browsernya, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Worker ini tidak dapat menyimpan daftar browsernya ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Nama terdiri dari 1 sampai {max} karakter.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Ada kontainer bernama {name} yang tidak dibuat oleh worker ini.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Browser dimulai tanpa alamat jaringan.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Worker ini adalah build pengembangan, jadi tidak ada image browser untuknya.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Dalam versi ini, browser tidak dapat berjalan di belakang proxy. Tambahkan browser tanpa proxy.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Worker ini tidak memiliki catatan tentang browser ini.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} bukan ekstensi browser dalam katalog worker ini.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Worker ini tidak memiliki browser \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Browser tidak boleh berjalan sekarang, dan worker ini tidak dapat menghentikannya ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "CASHPILOT_PROXIED_ONLY diatur di worker ini, jadi tidak ada browser yang berjalan di sini. Dalam versi ini, browser tidak dapat memakai proxy.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Proxy soket Docker di mesin ini menolak ini, kemungkinan besar karena versinya lebih lama daripada worker ini. Tarik image cashpilot-socket-proxy yang baru dan buat ulang kontainernya, lalu coba lagi. Jawabannya: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} tidak dapat diunduh ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Worker ini tidak tahu bagaimana browser ini harus terhubung ke internet, jadi browser tetap berhenti. Pilih lagi koneksinya, atau perbarui worker.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Satu worker menjalankan paling banyak {max} browser.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Ada volume bernama {name} yang tidak dibuat oleh worker ini. Ganti namanya atau hapus dulu.",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "pagar LAN di host ini belum lengkap, jadi node tetap berhenti sampai worker memulihkannya",
     "source": "c1feb875836a"

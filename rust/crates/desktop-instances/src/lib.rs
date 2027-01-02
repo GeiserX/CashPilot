@@ -67,6 +67,10 @@ pub struct DesktopInstance {
     /// Why it is held or failed, in words for the owner. Never a secret.
     #[serde(default)]
     pub status_detail: Option<String>,
+    /// The `{"code", "params"}` of `status_detail`, from a worker to its server. The server puts
+    /// it into the language of the page and does not pass it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_reason: Option<serde_json::Value>,
     /// What the owner should look at while it keeps running, in words. Never a secret.
     #[serde(default)]
     pub warnings: Vec<String>,
