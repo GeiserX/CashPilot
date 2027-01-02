@@ -164,6 +164,18 @@ broken! {
         r#"    guest_cut_now "$why"
     [ "$(hold_read)""# =>
         r#"    [ "$(hold_read)""#;
+    sleep_unrecorded_stays_on: "sleep::a_sleep_that_cannot_be_recorded_stops_the_guest::goes_away",
+        r#"stopped until you start it again" off"# =>
+        r#"stopped until you start it again""#;
+    wake_keeps_public_ip: "sleep::the_guest_is_cut_before_sleep_and_checked_again_after_it",
+        r#"if rm -f "$STATE/egress" && [ ! -e "$STATE/egress" ] && gen_bump"# =>
+        r#"if gen_bump"#;
+    wake_keeps_generation: "sleep::the_end_of_a_sleep_leaves_the_hold_of_a_new_one",
+        r#"[ ! -e "$STATE/egress" ] && gen_bump; then"# =>
+        r#"[ ! -e "$STATE/egress" ]; then"#;
+    wake_ends_newer_sleep: "sleep::the_end_of_a_sleep_leaves_the_hold_of_a_new_one",
+        r#"[ "$(hold_read)" != "$hold" ] || rm -f "$RUN_DIR/asleep""# =>
+        r#"rm -f "$RUN_DIR/asleep""#;
     rollback_golden_lost: "fence::fence_rewrite_keeps_rules_and_golden_on_same_revision_after_rules_commit_failure::restore_fails",
         r#"      if state_commit --locked "$_FR_GOLDEN_PREV" "$STATE/fence.golden"; then"# =>
         r#"      if true; then"#;
@@ -173,4 +185,39 @@ broken! {
     :"# =>
         r#"  if [ "$_FR_INHERITED_DIRTY" = 1 ]; then
     rm -f "$STATE/fence.publishing""#;
+    undo_while_guard_runs: "undo::an_earlier_removes_result_is_gone_before_this_run_can_stop",
+        r#"  flock -w 60 9 || die "a guard pass"# =>
+        r#"  flock -w 60 9 || say "a guard pass"#;
+    undo_without_install_lock: "undo::r10_2_undo_refuses_while_start_holds_install_lock",
+        r#"install_lock || die "an install, another remove"# =>
+        r#"install_lock || say "an install, another remove"#;
+    undo_fence_with_guest_alive: "undo::undo_counts_a_qemu_that_wrote_its_pid_file_while_undo_waited_for_the_fence_lock",
+        r#"{ { [ -n "$gpids" ] || pidfile_guest_left; } && ! link_cut; }"# =>
+        r#"false"#;
+    undo_one_backend: "undo::remove_takes_every_host_chain_out_of_both_backends::desktop_0",
+        r#"  for b in iptables iptables-legacy iptables-nft; do"# =>
+        r#"  for b in iptables; do"#;
+    undo_mangle_left: "undo::remove_takes_every_host_chain_out_of_both_backends::desktop_0",
+        r#"printf '%s\n' "${HOST_CHAINS[@]}" "mangle CPVM-FWD FORWARD""# =>
+        r#"printf '%s\n' "${HOST_CHAINS[@]}""#;
+    undo_rules_unread_is_clean: "undo::remove_never_calls_firewall_rules_gone_that_it_did_not_read::fails",
+        r#"    left+=("host firewall rules (they could not be read)")
+  elif grep"# =>
+        r#"    :
+  elif grep"#;
+    undo_deletes_users_user: "undo::remove_keeps_the_user_and_firewalld_entry_that_were_there_before",
+        r#"  if ! is_desktop || [ "$(json_bool "$L_USER_CREATED")" = true ]; then
+    if id "$SVC_USER" >/dev/null 2>&1; then
+      userdel"# =>
+        r#"  if true; then
+    if id "$SVC_USER" >/dev/null 2>&1; then
+      userdel"#;
+    undo_deletes_users_trusted_zone: "undo::remove_keeps_the_user_and_firewalld_entry_that_were_there_before",
+        r#"    host_rules_remove keep-firewalld
+"# =>
+        r#"    host_rules_remove
+"#;
+    undo_entry_points_too_early: "undo::a_remove_that_leaves_something_keeps_the_way_back_and_a_second_run_finishes",
+        r#"    if [ -z "$left" ] && ! desktop_entry_points_remove; then"# =>
+        r#"    if ! desktop_entry_points_remove; then"#;
 }

@@ -8,8 +8,12 @@
 
 mod fence;
 mod guard;
+mod install;
 mod kill_guard;
 mod lab;
 mod mutants;
 mod network;
+mod sleep;
+mod start_stop;
 mod stubs;
+mod undo;
