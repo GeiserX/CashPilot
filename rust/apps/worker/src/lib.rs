@@ -37,6 +37,7 @@ pub mod state;
 pub mod state_backup;
 pub mod status;
 pub mod step_up;
+pub mod stun_ports;
 pub mod tar;
 pub mod wallet_seed;
 
