@@ -420,3 +420,11 @@ def test_a_reset_that_fails_after_the_list_is_lost_still_says_why(browser, demo_
     held.pop().fulfill(status=409, json={"detail": "The reset was refused"})
     _says(page, "The reset was refused")
     page.context.close()
+
+
+def test_the_list_loads_when_nothing_has_the_focus(browser, demo_url):  # noqa: F811
+    page = _sign_in(browser, demo_url)
+    page.add_init_script("Object.defineProperty(document, 'activeElement', { get: () => null })")
+    _settings(page, demo_url)
+    assert page.locator("#users-list .text-fail").count() == 0
+    page.context.close()

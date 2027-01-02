@@ -1477,6 +1477,10 @@ async fn a_tunnel_gets_time_to_log_out_before_it_is_removed() {
     assert_eq!(status, StatusCode::OK, "{body}");
     gone("the trial of changed settings", "cashpilot-tunnel-test-");
 
+    // The fake keeps the wait of an earlier stop, so only the DELETE may set it now.
+    for left in docker.lock().unwrap().containers.values_mut() {
+        left.stop_seconds = None;
+    }
     let (status, body) = send_json(
         &router,
         Method::DELETE,
