@@ -346,6 +346,20 @@ impl FleetLink {
         }
     }
 
+    /// Whether the server may use pinned TLS now.
+    fn takes_pinned(&self) -> bool {
+        self.is_paired() || self.wanted
+    }
+
+    /// Whether a stream that began before the last pairing or unpairing must end.
+    fn outlived(&self, stream: &str) -> bool {
+        if stream == PLAIN_STREAM {
+            self.is_paired()
+        } else {
+            !self.takes_pinned()
+        }
+    }
+
     /// The answer to a request this port must not serve, or `None` to let it through.
     fn refusal(
         &self,
@@ -358,7 +372,8 @@ impl FleetLink {
         }
         let paired = self.is_paired();
         match peer {
-            LinkPeer::PinnedUi if paired || self.wanted => None,
+            // `paired` and `broken` together: the pin file is damaged, and nobody is the server.
+            LinkPeer::PinnedUi if self.takes_pinned() && self.broken.is_none() => None,
             LinkPeer::PinnedUi | LinkPeer::TlsNoCert => Some((
                 StatusCode::UNAUTHORIZED,
                 "This worker answers only the server it is paired with",
@@ -440,6 +455,13 @@ pub fn configure(state: &mut WorkerState, settings: &WorkerSettings) {
         && (link.is_paired() || !cashpilot_enrollment_api::cleartext::bearer_allowed(&state.ui_url))
     {
         state.ui_url.clone_from(url);
+        // Not known until the server answers. An empty list would open the fence to the owner's
+        // other lines until then.
+        *state
+            .fence
+            .fleet_exits
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
     }
     set(state, link);
 }
@@ -622,8 +644,8 @@ impl Connection {
         }
         // The connection is over, or an upgrade moved it into the task that uses it now.
         let registered = link.streams.register(stream);
-        // Paired, or stopping, between the answer to the upgrade and the line above.
-        let late = *stopping.borrow() || (stream == PLAIN_STREAM && link.is_paired());
+        // Paired, unpaired or stopping between the answer to the upgrade and the line above.
+        let late = *stopping.borrow() || link.outlived(stream);
         tokio::select! {
             biased;
             () = std::future::ready(()), if late => {}
@@ -637,4 +659,65 @@ impl Connection {
 /// The `fleet_link` word of an answer.
 pub fn word(reply: &Value) -> Option<&str> {
     reply.get("fleet_link").and_then(Value::as_str)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::WorkerAuthConfig;
+    use cashpilot_config::Env;
+    use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
+
+    /// A stream is known only after its request was answered. What changed in between counts.
+    #[test]
+    fn a_stream_that_registers_late_ends_when_its_way_was_closed() {
+        for (paired, wanted, plain_ends, tls_ends) in [
+            (true, false, true, false),
+            (true, true, true, false),
+            // Before the server confirms the pairing, both ways are open.
+            (false, true, false, false),
+            (false, false, false, true),
+        ] {
+            let link = FleetLink {
+                paired: paired.into(),
+                wanted,
+                ..FleetLink::default()
+            };
+            let ends = (link.outlived(PLAIN_STREAM), link.outlived(TLS_STREAM));
+            assert_eq!(ends, (plain_ends, tls_ends), "{paired} {wanted}");
+        }
+    }
+
+    #[test]
+    fn a_worker_with_only_the_fleet_address_keeps_the_fence_until_the_server_answers() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::from_pairs([
+            (
+                "CASHPILOT_UI_KEY",
+                load_identity(dir.path()).unwrap().endpoint_id(),
+            ),
+            (
+                "CASHPILOT_UI_FLEET_URL",
+                "https://192.168.1.10:8443".to_owned(),
+            ),
+        ]);
+        let settings = WorkerSettings::read(&env, "box").settings.unwrap();
+        let mut state = WorkerState::new(
+            WorkerAuthConfig {
+                worker_key: None,
+                fleet_key: None,
+                key_pending: false,
+                worker_name: "box".to_owned(),
+                worker_url: "http://127.0.0.1:1".to_owned(),
+            },
+            DockerClient::new(DockerEndpoint::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: 1,
+            }),
+        );
+        state.data_dir = dir.path().to_owned();
+        configure(&mut state, &settings);
+        assert_eq!(state.ui_url, "https://192.168.1.10:8443");
+        assert_eq!(*state.fence.fleet_exits.lock().unwrap(), None);
+    }
 }

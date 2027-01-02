@@ -661,8 +661,8 @@ async fn a_paired_worker_obeys_only_its_server_s_key_pair() {
         let answer = anonymous.get(&url).send().await.unwrap();
         assert_eq!(answer.status(), 200);
         let text = answer.text().await.unwrap();
-        let (key, server_id, url) = (worker.bearer(), server.key(), server.fleet_url());
-        for secret in [&key, &own_id, &server_id, &url] {
+        let (key, server_id, fleet_url) = (worker.bearer(), server.key(), server.fleet_url());
+        for secret in [&key, &own_id, &server_id, &fleet_url] {
             assert!(!text.contains(secret.as_str()), "{text}");
         }
         let post = anonymous.post(&url).send().await.unwrap();
@@ -902,6 +902,11 @@ async fn a_new_server_key_unpairs_and_a_damaged_pin_stops_everything() {
         assert_eq!(status, Some(426), "{damage:?}");
         let status = worker.ask(&plain_client(), "http", "/api/health").await;
         assert_eq!(status, Some(200), "{damage:?}");
+        // Also not from the server that the setting still names.
+        for (path, answer) in [("/api/status", 401), ("/api/health", 200)] {
+            let status = worker.ask(&as_server, "https", path).await;
+            assert_eq!(status, Some(answer), "{damage:?} {path}");
+        }
         worker.stop().await;
     }
 
@@ -1201,21 +1206,28 @@ async fn a_paired_worker_retires_over_the_fleet_port_only() {
     let worker = paired(&server, dir.path(), docker).await;
     worker.stop().await;
     fs::write(dir.path().join(".worker_id"), "cid-box-1").unwrap();
-    let retire = |without_fleet_url: bool| {
+    let retire = |without_fleet_url: bool, bad_port: bool| {
         let mut command = command(dir.path(), &server, docker, 8081);
         if without_fleet_url {
             command.env_remove("CASHPILOT_UI_FLEET_URL");
         }
+        if bad_port {
+            command.env("CASHPILOT_PORT", "bad");
+        }
         let out = command.arg("retire").output().unwrap();
         String::from_utf8(out.stdout).unwrap()
     };
-    let said = retire(true);
+    let said = retire(true, false);
     assert!(said.contains("CASHPILOT_UI_FLEET_URL is not set"), "{said}");
     // Only a Secure VM worker may retire itself: this refusal came from the server, through
     // the pinned link.
-    let said = retire(false);
-    assert!(!said.contains("did not answer"), "{said}");
-    assert!(!said.contains("pinned"), "{said}");
+    for bad_port in [false, true] {
+        let said = retire(false, bad_port);
+        assert!(
+            said.contains("Only a Secure VM's worker can retire itself"),
+            "{said}"
+        );
+    }
     server.worker().await;
 }
 

@@ -31,7 +31,12 @@ pub async fn retire_with_timeout(env: &Env, hostname: &str, timeout: Duration) -
     let fleet_url = loaded
         .settings
         .as_ref()
-        .and_then(|settings| settings.ui_fleet_url.clone());
+        .and_then(|settings| settings.ui_fleet_url.clone())
+        // Another setting that cannot be read must not keep this box on the server's list.
+        .or_else(|| {
+            let url = env.raw("CASHPILOT_UI_FLEET_URL")?.trim();
+            url.starts_with("https://").then(|| url.to_owned())
+        });
     let (data_dir, worker_name) = match loaded.settings {
         Some(s) => (s.common.data_dir, s.name),
         None => (
