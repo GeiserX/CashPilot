@@ -115,7 +115,9 @@ your 3.x data. Use that name in steps 4 and 5, on the server and on the workers.
    docker cp cashpilot-worker:/data cashpilot-worker-data-4.1
    ```
 
-   On a host that has only a worker, run only the second command. With these copies you can
+   On a host that has only a worker, run only the second command. If a folder with one of these
+   names is there from an earlier time, rename it first. Otherwise `docker cp` puts the new copy
+   inside it, and the old files stay where the restore looks for them. With these copies you can
    return to this point. They hold your keys, so keep them private.
 4. On the server, run
 
@@ -162,7 +164,9 @@ Only two cases need you:
 
 **If the copy does not exist,** the restore changes nothing and says `backup 'pre-4.1.0'
 does not exist or is incomplete`. Leave everything stopped. Use the backup that you made
-yourself before the upgrade, or start 4.1 again with `docker compose up -d` and stay on it.
+yourself before the upgrade. Or stay on 4.1: if no restore was successful yet, start it again
+with `docker compose up -d`. If one was, for example on the server and then not on a worker,
+first put back all the copies from step 3.
 If another error stops a restore, fix its cause and run the same command again. To give up
 instead, [put back the copy](https://geiserx.github.io/CashPilot/backup-restore/#restore)
 from step 3 before you start 4.1.
