@@ -20,6 +20,7 @@ on:
       - "scripts/cashpilot-vm"
       - "tests/e2e/fleet_*.py"
       - "tests/e2e/browser_view.py"
+      - "tests/e2e/browser_beside.py"
       - ".github/workflows/rust.yml"
       - ".github/workflows/**"
   push:
