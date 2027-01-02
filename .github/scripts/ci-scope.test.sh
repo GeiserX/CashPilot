@@ -53,6 +53,7 @@ pull_request rust/crates/worker-runtime/src/lib.rs; both "the worker" less less
 
 pull_request rust/apps/desktop/src/main.rs; both "the Desktop" all less
 pull_request rust/crates/pricing/src/lib.rs; both "a crate that the Desktop shares" all less
+pull_request rust/crates/desktop-proxies/src/lib.rs; both "a Desktop crate that the Desktop does not use yet" all less
 pull_request docs/faq.md rust/crates/i18n/src/lib.rs rust/apps/server/src/main.rs; both "a shared crate among others" all less
 pull_request -rust/crates/pricing/src/lib.rs; both "a deleted file of a shared crate" all less
 pull_request rust/Cargo.lock; both "the lockfile" all less

@@ -492,7 +492,7 @@ jobs:
 
   desktop:
     needs: dedup
-    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && needs.dedup.outputs.desktop != 'false' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
     runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"

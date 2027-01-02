@@ -18,6 +18,7 @@ set -uo pipefail
 
 # The crates that the Desktop is built from, and after them the others, as "in <folder>" and
 # "out <folder>". Crates that only a test needs count for the packages the Desktop jobs test.
+# A crate that is named after the Desktop counts before the Desktop uses it.
 # shellcheck disable=SC2016 # the names with $ belong to jq
 CRATES='
   .workspace_root as $root
@@ -28,7 +29,8 @@ CRATES='
   | def closure: . as $now | (. + [.[] | $all[.].build[]] | unique) as $next
       | if $next == $now then $now else $next | closure end;
   ["cashpilot-desktop", "cashpilot-desktop-runtime", "cashpilot-desktop-shell"] as $tested
-  | ($tested + [$tested[] | $all[.].test[]] | unique | closure) as $in
+  | [$all | keys[] | select(startswith("cashpilot-desktop-") and (endswith("-replay") | not))] as $named
+  | ($tested + $named + [$tested[] | $all[.].test[]] | unique | closure) as $in
   | ($in[] | "in \($all[.].dir)"), (($all | keys) - $in | .[] | "out \($all[.].dir)")'
 
 everything() {
@@ -76,7 +78,7 @@ narrow_tests() {
   while IFS= read -r -d '' file; do
     case "$file" in
     *.py) everything "$file is Python" || return ;;
-    rust/*) words+='|rust' ;;
+    rust/*) words+='|(^|[^t])rust' ;; # not "trust"
     docs/*) words+='|docs|\.md' ;;
     */*) everything "a Python test may use $file" || return ;;
     *.md) words+='|docs|\.md' ;;
