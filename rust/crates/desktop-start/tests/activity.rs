@@ -2,7 +2,7 @@
 
 mod support;
 
-use cashpilot_desktop_app::DesktopApp;
+use cashpilot_desktop_app::{DesktopApp, SHUTDOWN_WAIT};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -401,7 +401,9 @@ async fn a_docker_that_hangs_does_not_keep_the_app_open() {
     closed.await.unwrap().unwrap();
     let took = began.elapsed();
     println!("closed after {took:?}");
-    assert!(took < Duration::from_secs(4), "{took:?}");
+    // The cut is at 2 seconds. Without it the app waits for the whole SHUTDOWN_WAIT. A busy
+    // computer needs the time between.
+    assert!(took < SHUTDOWN_WAIT * 4 / 5, "{took:?}");
     let left = probes(&docker);
     let left: Vec<_> = left.iter().filter(|name| **name != other).collect();
     assert_eq!(left.len(), 1, "it hangs");
