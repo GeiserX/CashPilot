@@ -2357,6 +2357,15 @@ fn say_route_left(
     }
 }
 
+/// An image update also waits out the worker's trial, its grace and the clean stop of a new build
+/// it undoes.
+fn direct_deploy_timeout(slug: &str, settle: Option<u64>) -> Duration {
+    let trial = settle.map_or(0, |s| {
+        s + 30 + crate::worker_proxy::catalog_stop_timeout(slug)
+    });
+    deploy_timeout(slug) + Duration::from_secs(trial)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn send_worker_deploy_locked(
     state: &ActionState,
@@ -2462,11 +2471,8 @@ async fn send_worker_deploy_locked(
     let route = if checked { endpoint } else { "deploy" };
     let timeout = if proxy.is_some() {
         Duration::from_secs(180)
-    } else if let Some(settle) = spec["settle_seconds"].as_u64() {
-        deploy_timeout(slug)
-            + Duration::from_secs(settle + 30 + crate::worker_proxy::catalog_stop_timeout(slug))
     } else {
-        deploy_timeout(slug)
+        direct_deploy_timeout(slug, spec["settle_seconds"].as_u64())
     };
     let response = proxy_to_worker(
         &state.store,
