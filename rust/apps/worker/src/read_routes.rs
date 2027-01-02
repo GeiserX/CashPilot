@@ -295,6 +295,24 @@ fn escape_html(s: &str) -> String {
         .replace('\'', "&#x27;")
 }
 
+/// What the status page says about the way to Docker: a raw socket beside the proxy, one this
+/// worker cannot open, and a proxy whose policy is not this release's.
+async fn docker_access_text(state: &WorkerState) -> String {
+    let policy_current = proxy_policy_current(state);
+    // Only the steps against an old policy depend on how this worker was installed.
+    let compose_managed =
+        policy_current != Some(false) || compose_managed(self_container(state).await.as_ref());
+    cashpilot_worker_api::docker_access_text(&json!({
+        "proxied": state.docker_proxied,
+        "raw_socket": state.raw_socket.to_string_lossy(),
+        "raw_socket_mounted": raw_socket_mounted(&state.raw_socket),
+        "raw_socket_usable": raw_socket_usable(&state.raw_socket),
+        "proxy_policy_current": policy_current,
+        "compose_managed": compose_managed,
+        "version": state.version,
+    }))
+}
+
 async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<String> {
     let containers = crate::status::get_status_cached(&state).await;
     let available = docker_available(&state).await;
@@ -306,11 +324,7 @@ async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<Strin
             h.last_error_text.clone(),
         )
     };
-    let docker_access = if state.docker_proxied {
-        "socket proxy"
-    } else {
-        "direct socket (root on this host)"
-    };
+    let docker_access = docker_access_text(&state).await;
     let mut rows_html = String::new();
     for c in &containers {
         let slug = c["slug"].as_str().unwrap_or("unknown");
@@ -360,7 +374,7 @@ async fn worker_status_page(State(state): State<Arc<WorkerState>>) -> Html<Strin
         escape_html(&worker_name),
         escape_html(&worker_name),
         escape_html(&state.client_id),
-        escape_html(docker_access),
+        escape_html(&docker_access),
         escape_html(&last_heartbeat),
         containers.len(),
     );
@@ -790,6 +804,11 @@ fn compose_label<'a>(c: &'a Value, key: &str) -> &'a str {
         .unwrap_or("")
 }
 
+/// `_worker_compose_managed`: from the project label; unknown counts as Compose.
+fn compose_managed(me: Option<&Value>) -> bool {
+    me.is_none_or(|c| !compose_label(c, "com.docker.compose.project").is_empty())
+}
+
 fn config_image(c: &Value) -> String {
     c.pointer("/Config/Image")
         .and_then(Value::as_str)
@@ -816,6 +835,20 @@ fn process_ids() -> Option<(u32, u32, Vec<u32>)> {
     let uid = *field("Uid:")?.get(1)?;
     let gid = *field("Gid:")?.get(1)?;
     Some((uid, gid, field("Groups:").unwrap_or_default()))
+}
+
+/// `orchestrator.raw_socket_mounted`: the host's raw Docker socket is in this container.
+fn raw_socket_mounted(path: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        std::fs::metadata(path).is_ok_and(|m| m.file_type().is_socket())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// `orchestrator.raw_socket_usable`: the raw socket is mounted here and this process may
@@ -944,10 +977,7 @@ async fn api_update_info(State(state): State<Arc<WorkerState>>) -> Response {
     } else {
         "proxy"
     };
-    // `_worker_compose_managed`: from the project label; unknown counts as Compose.
-    let fix_compose = me
-        .as_ref()
-        .is_none_or(|c| !compose_label(c, "com.docker.compose.project").is_empty());
+    let fix_compose = compose_managed(me.as_ref());
     let mut info = json!({
         "compose_managed": false,
         "working_dir": "",

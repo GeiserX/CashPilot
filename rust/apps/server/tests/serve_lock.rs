@@ -612,6 +612,30 @@ fn serve_ready_after_bind_single_setup_token_and_clean_sigterm() {
     );
 }
 
+/// The dashboard starts without its fleet port, and the log says why the port is closed.
+#[cfg(unix)]
+#[test]
+fn serve_logs_why_the_fleet_port_did_not_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("CASHPILOT_FLEET_PORT", "hunter2");
+    let mut server = Server::start(cmd);
+    wait_for_ready(&mut server, Duration::from_secs(30));
+    let said = server
+        .seen
+        .lines()
+        .find(|l| l.contains("The fleet port did not open"))
+        .unwrap_or_else(|| panic!("no reason in the log:\n{}", server.seen));
+    assert!(
+        said.contains("CASHPILOT_FLEET_PORT") && !said.contains("hunter2"),
+        "{said}"
+    );
+}
+
 /// Finding 6: a second SIGTERM during an active in-flight request drain forces immediate exit
 /// (well before the 10 s drain deadline) while still releasing the MigrateLock.
 #[cfg(unix)]

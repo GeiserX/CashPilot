@@ -75,7 +75,8 @@ fn policy_fix_text(input: &Value) -> String {
     }
 }
 
-fn docker_access_text(input: &Value) -> String {
+/// How the worker reaches Docker, with what the owner should change. Plain text: escape it.
+pub fn docker_access_text(input: &Value) -> String {
     if input["proxied"] != true {
         return "direct socket (root on this host)".to_owned();
     }

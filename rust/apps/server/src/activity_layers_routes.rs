@@ -40,7 +40,8 @@ const CHOICES: &[&str] = &["runc", "gvisor"];
 const VM_FENCE_STALE: f64 = 600.0;
 
 /// `layers_ui._lock()`: a choice change reads the worker's record and writes it back.
-static CHOICE_LOCK: Mutex<()> = Mutex::new(());
+/// Held across each read and write of a worker's runtime choices.
+pub(crate) static CHOICE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone)]
 struct ActivityLayersState {

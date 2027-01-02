@@ -1421,6 +1421,9 @@ async fn worker_proxy_does_not_follow_redirects() {
 #[path = "server_actions_live/deploy_parity.rs"]
 mod deploy_parity;
 
+#[path = "server_actions_live/custom_delete.rs"]
+mod custom_delete;
+
 #[path = "server_actions_live/disconnect_and_proxy_flows.rs"]
 mod disconnect_and_proxy_flows;
 
