@@ -1,4 +1,4 @@
-use crate::validate::{date, only, text};
+use crate::validate::{date, flags, only, text};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -111,6 +111,7 @@ impl Rules {
                 .as_object()
                 .is_none_or(|v| v.len() != self.criteria.len())
             || (!req.is_null() && !req.is_object())
+            || !flags(req, &["container_prohibited"])
             || (req["container_prohibited"] == true && verdicts["terms_fit"] != "poor")
         {
             return false;

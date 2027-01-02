@@ -191,7 +191,12 @@ fn problems(s: &Service, today: NaiveDate) -> Vec<String> {
     if r["rated"] != true {
         let raw: Value = serde_norway::from_slice(s.source()).unwrap_or_default();
         errors.push(
-            if raw.get("rating").is_none() {
+            if raw["requirements"]
+                .get("container_prohibited")
+                .is_some_and(|v| !v.is_boolean())
+            {
+                "requirements.container_prohibited must be true or false"
+            } else if raw.get("rating").is_none() {
                 "not rated"
             } else {
                 "invalid rating: check verdicts, evidence and review date"
@@ -266,6 +271,33 @@ pub fn run(root: &Path, c: &Catalog, check: bool) -> Result<bool> {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn container_prohibition_must_be_a_boolean_before_grading() -> Result<()> {
+        let services = root().join("services");
+        let path = Path::new("bandwidth/earnapp.yml");
+        let source = read(services.join(path))?;
+        let rules = fs::read(services.join("_ratings.yml"))?;
+        let field = "container_prohibited: true";
+        assert!(source.contains(field));
+        for value in ["true", "false", "yes", "{source: docs}", "null", "1"] {
+            let raw = source.replacen(field, &format!("container_prohibited: {value}"), 1);
+            let catalog = Catalog::load_entries([(path.to_owned(), raw.as_bytes())], Some(&rules))?;
+            let service = catalog.get("earnapp").unwrap();
+            let valid = matches!(value, "true" | "false");
+            assert_eq!(service.rating()["rated"], valid, "{value}");
+            let errors = problems(service, Local::now().date_naive());
+            if valid {
+                assert!(errors.is_empty(), "{value}: {errors:?}");
+            } else {
+                assert_eq!(
+                    errors,
+                    ["requirements.container_prohibited must be true or false"]
+                );
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn full_page_is_current_and_hand_edits_are_detected() -> Result<()> {
         let root = root();
