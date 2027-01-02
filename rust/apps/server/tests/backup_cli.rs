@@ -544,13 +544,16 @@ mod terminal {
             .stdin(slave.try_clone().unwrap())
             .stdout(slave.try_clone().unwrap())
             .stderr(slave);
+        // macOS has a smaller type for this constant than `ioctl` takes, Linux has the same one.
+        #[allow(clippy::useless_conversion)]
+        let take_terminal: libc::c_ulong = libc::TIOCSCTTY.into();
         // SAFETY: perform only terminal and signal setup before exec. Command
         // has already duplicated the slave onto descriptors 0, 1 and 2.
         unsafe {
-            command.pre_exec(|| {
+            command.pre_exec(move || {
                 if libc::signal(libc::SIGINT, libc::SIG_DFL) == libc::SIG_ERR
                     || libc::setsid() < 0
-                    || libc::ioctl(0, libc::TIOCSCTTY, 0) < 0
+                    || libc::ioctl(0, take_terminal, 0) < 0
                     || libc::tcsetpgrp(0, libc::getpid()) < 0
                 {
                     return Err(io::Error::last_os_error());
