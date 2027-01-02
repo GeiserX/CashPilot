@@ -162,6 +162,8 @@ pub struct MountSpec {
 #[derive(Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DeploySpec {
+    /// Match the restored node volume again on the session that creates and starts it.
+    pub restored_volume: Option<String>,
     pub slug: String,
     pub image: String,
     pub env: BTreeMap<String, String>,

@@ -872,6 +872,29 @@ function Check-OtherHelperStays {
     }
 }
 
+# The copy ends after the uninstaller has looked for it. What stays in the way is the file.
+function Check-LateEnd($running) {
+    $env:CPD_SETUP_CHECK_STOP = '1'
+    try {
+        $p = Start-Process -FilePath $script:realUninstaller -ArgumentList '/S', "_?=$installDir" -PassThru
+        $null = $p.Handle
+        $log = Join-Path $env:TEMP "cashpilot-stop-$($p.Id).txt"
+        $deadline = (Get-Date).AddSeconds(30)
+        do {
+            Start-Sleep -Milliseconds 100
+            $first = Get-Content -Raw $log -ErrorAction SilentlyContinue
+        } while (-not $first -and (Get-Date) -lt $deadline)
+        Check ($first -eq '4') "the uninstaller cannot tell whose copy runs (got $first)"
+        # The handle from before the rule may still end it.
+        $running.Kill()
+        $running.WaitForExit()
+        if (-not $p.WaitForExit(60000)) { $p.Kill() }
+        Check ($p.ExitCode -eq 68) "uninstall while a copy ends late and another program holds the file: it exits 68 (got $($p.ExitCode))"
+        Remove-Item -Force $log -ErrorAction SilentlyContinue
+    }
+    finally { Remove-Item Env:CPD_SETUP_CHECK_STOP -ErrorAction SilentlyContinue }
+}
+
 function Check-CannotReplace {
     # The earlier version is a program that only sleeps, so the uninstaller of this setup stands
     # beside it, from the install before.
@@ -895,12 +918,9 @@ function Check-CannotReplace {
             Write-Host "the copy that cannot be ended: process $($running.Id) $end. It is $(Get-Date -Format 'HH:mm:ss.fff')"
             Show-State
         }
-        # The handle from before the rule may still end it.
-        $running.Kill()
-        $running.WaitForExit()
-
         # Others may read it, as this check does, and nobody may write or remove it.
         $held = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+        Check-LateEnd $running
         Check-Blocked 68 'another program holds the file'
         Check-RegisteredBlocked 'another program holds the file'
         $held.Dispose()

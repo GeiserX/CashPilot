@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "Kami tidak dapat mengetahui apakah layanan ini berjalan, jadi tidak ada yang dinilai di sini.",
   "go.health.notRunning": "Layanan ini tidak berjalan, jadi tidak ada yang perlu dinilai.",
   "go.health.restarting": "Layanan ini terus dimulai ulang, jadi tidak pernah berjalan cukup lama untuk menghasilkan.",
-  "go.health.exit.login": "Proses terakhirnya berhenti karena penyedia menolak login. Periksa email dan kata sandi yang tersimpan.",
+  "go.health.exit.login": "Log proses terakhir menunjukkan bahwa penyedia menolak login. Periksa email dan kata sandi yang tersimpan.",
   "go.health.exit.rateLimited": "Penyedia menolak loginnya untuk sementara karena terlalu banyak percobaan. Periksa login yang tersimpan sebelum mencoba lagi.",
-  "go.health.exit.network": "Proses terakhirnya berhenti karena tidak dapat menjangkau server penyedia.",
+  "go.health.exit.network": "Log proses terakhir menunjukkan bahwa server penyedia tidak dapat dijangkau.",
   "go.health.exit.other": "Proses terakhirnya berhenti dengan galat. Log-nya menunjukkan galat yang mana.",
   "go.health.running.login": "Saat berjalan, ia mencetak bahwa penyedia menolak login. Periksa email dan kata sandi yang tersimpan.",
   "go.health.running.rateLimited": "Saat berjalan, ia mencetak bahwa penyedia menolak loginnya untuk sementara karena terlalu banyak percobaan. Periksa login yang tersimpan sebelum mencoba lagi.",
@@ -2929,5 +2929,10 @@
   "app.row.discontinued": "Dihentikan",
   "app.row.discontinued_title": "Layanan ini telah dihentikan dan tidak lagi menghasilkan pendapatan. Hapus kapan saja; riwayat pendapatan tetap disimpan.",
   "services.lastKnown": "terakhir diketahui, {date}",
-  "services.noneKnown": "Tidak ada saldo yang diketahui."
+  "services.noneKnown": "Tidak ada saldo yang diketahui.",
+  "deploy_consent.mystnodes.title": "Gunakan identitas MystNodes yang dipulihkan di Docker?",
+  "deploy_consent.mystnodes.stop": "mysterium-data ditemukan. Hentikan node lama terlebih dahulu, meski ada di komputer lain. Dua node tidak boleh menggunakan identitas yang sama.",
+  "deploy_consent.mystnodes.go": "Node lama sudah berhenti. Gunakan Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club tidak dapat memeriksa apakah ada identitas MystNodes yang dipulihkan di Docker. Batalkan dan jalankan Docker untuk mencoba lagi. Node baru mendapat identitas baru. Lanjutkan hanya jika Anda tidak sedang memulihkan node lama.",
+  "deploy_consent.mystnodes.start": "Mulai node baru"
 }

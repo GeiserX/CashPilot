@@ -13,7 +13,9 @@ use cashpilot_desktop_services::{
     DeployFailure, DeployOptions, Deployed, Logins, Reached, ServiceManager, ServiceRecord,
     UsedLogins, deploy_rules, is_custom_slug, lifecycle,
 };
+use cashpilot_docker_engine::api::on_heap;
 use std::collections::{BTreeMap, BTreeSet};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 mod choices;
@@ -26,7 +28,7 @@ use wallet::GENERATE;
 pub use wallet::{NewWallet, WalletChoice, WalletDeploy, WalletOutcome};
 
 use crate::fleet::Fleet;
-use crate::native::{Asked, Native, Wanted};
+use crate::native::{Asked, Native, Target, Wanted};
 pub use cashpilot_desktop_native::firewall::AdminStep;
 
 type Values = BTreeMap<String, String>;
@@ -44,7 +46,7 @@ pub struct Choice {
     pub instances: Option<u32>,
     /// The proxy that the user agreed to leave.
     pub leave_route: Option<i64>,
-    /// The change of the firewall that the user agreed to. Only a program needs one.
+    /// The firewall change or restored volume the user agreed to.
     pub approval: Option<AdminStep>,
     /// Only a service that keeps its wallet in a file reads it.
     pub wallet: WalletChoice,
@@ -120,14 +122,16 @@ impl Deploys {
         report.await
     }
 
-    /// The change of the firewall that a deploy asks the user about before it begins.
+    /// The change that a deploy asks the user about before it begins.
     pub async fn admin_step(&self, slug: &str) -> Result<AdminStep, String> {
         self.services.reload_custom_overlay()?;
         let service = self.service(slug)?;
-        if !self.native.takes(&service, None).await? {
-            return Ok(AdminStep::default());
+        match self.native.target(&service, None).await? {
+            Target::Program => self.native.admin_step(&service),
+            Target::Offline => Ok(Native::offline_step(&self.native.admin_step(&service)?)),
+            Target::Docker => Ok(AdminStep::default()),
+            Target::Restored(step) => Ok(step),
         }
-        self.native.admin_step(&service)
     }
 
     /// Deploy `slug` with the logins that the user typed. None at all means the saved ones.
@@ -141,7 +145,21 @@ impl Deploys {
         done.map(|d| d.record).map_err(|failed| failed.why)
     }
 
-    async fn run(&self, slug: &str, typed: &Values, choice: Choice) -> Result<Deployed, Failed> {
+    fn run(
+        &self,
+        slug: &str,
+        typed: &Values,
+        choice: Choice,
+    ) -> Pin<Box<impl Future<Output = Result<Deployed, Failed>>>> {
+        on_heap(|| self.run_now(slug, typed, choice))
+    }
+
+    async fn run_now(
+        &self,
+        slug: &str,
+        typed: &Values,
+        mut choice: Choice,
+    ) -> Result<Deployed, Failed> {
         let _work = self.app.running().begin()?;
         self.services.reload_custom_overlay()?;
         let asked = self
@@ -166,13 +184,41 @@ impl Deploys {
         } else {
             self.earnings.with_saved_secrets(slug, typed, true)?
         };
-        let program = self.native.takes(&service, choice.image.as_deref()).await;
-        let checked = match &program {
-            Ok(program) => self.refuse(&service, &creds, &choice, *program).await,
-            Err(e) => Err(e.clone()),
+        let target = self
+            .native
+            .target(&service, choice.image.as_deref())
+            .await
+            .inspect_err(|e| self.app.emit_error("deploy", e))?;
+        let offline_approval = choice
+            .approval
+            .as_ref()
+            .is_some_and(|s| s.kind == "mystnodes-offline");
+        if matches!(target, Target::Offline) != offline_approval {
+            return Err(say("go.runtime.mystnodes.conflict", &[]).into());
+        }
+        let restored_volume = match &target {
+            Target::Restored(step) if step.approved_by(choice.approval.as_ref()) => {
+                // The exact catalog pin is a request for the ordinary fenced deploy.
+                // Every other override still goes through the existing refusal.
+                if choice.image.as_ref() == Some(&service.docker.image) {
+                    choice.image = None;
+                }
+                Some(step.volume_id.clone())
+            }
+            Target::Restored(_) => return Err(say("go.runtime.mystnodes.conflict", &[]).into()),
+            _ if choice
+                .approval
+                .as_ref()
+                .is_some_and(|s| s.kind == "mystnodes-volume") =>
+            {
+                return Err(say("go.runtime.mystnodes.conflict", &[]).into());
+            }
+            _ => None,
         };
+        let program = matches!(target, Target::Program | Target::Offline);
+        let checked = self.refuse(&service, &creds, &choice, program).await;
         let instances = checked.inspect_err(|e| self.app.emit_error("deploy", e))?;
-        if program == Ok(true) {
+        if program {
             let done = self.run_program(&service, creds, typed, choice.approval, saves, &asked);
             return self.after(slug, done.await?).await;
         }
@@ -184,6 +230,7 @@ impl Deploys {
             .map(|hint| hint.path);
         let opts = DeployOptions {
             image: choice.image,
+            restored_volume,
             instances,
             leave_route: choice.leave_route,
             saves_seen: Some(saves),
@@ -202,7 +249,7 @@ impl Deploys {
             })
         };
         // It tells the window its errors itself.
-        let done = match self.services.deploy(slug, values, opts).await {
+        let done = match on_heap(|| self.services.deploy(slug, values, opts)).await {
             Ok(done) => {
                 self.settle_words(slug, done.wallet.as_ref(), false);
                 done

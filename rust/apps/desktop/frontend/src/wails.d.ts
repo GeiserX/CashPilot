@@ -1219,11 +1219,12 @@ export interface SetupResumeView {
   signedIn?: boolean;
 }
 
-// What a deploy's Windows admin prompt is for.
+// A change the user needs to approve before deployment.
 export interface AdminStep {
   needed: boolean;
-  // "firewall-rule" when needed.
+  // "firewall-rule", "mystnodes-volume" or "mystnodes-offline" when needed.
   kind?: string;
+  volumeId?: string;
   ruleName?: string;
   replaceRule?: boolean;
   program?: string;

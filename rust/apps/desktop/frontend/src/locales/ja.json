@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "このサービスが動作しているかどうか判断できなかったため、ここでは何も評価していません。",
   "go.health.notRunning": "動作していないため、評価する対象がありません。",
   "go.health.restarting": "再起動を繰り返しているため、収益を得られるほど長く動作しません。",
-  "go.health.exit.login": "プロバイダーがサインインを拒否したため、前回の実行は停止しました。保存したメールアドレスとパスワードを確認してください。",
+  "go.health.exit.login": "前回の実行ログによると、プロバイダーがサインインを拒否しました。保存したメールアドレスとパスワードを確認してください。",
   "go.health.exit.rateLimited": "試行回数が多すぎたため、プロバイダーは現在サインインを拒否しています。再試行の前に保存したログイン情報を確認してください。",
-  "go.health.exit.network": "プロバイダーのサーバーに接続できなかったため、前回の実行は停止しました。",
+  "go.health.exit.network": "前回の実行ログによると、プロバイダーのサーバーに接続できませんでした。",
   "go.health.exit.other": "前回の実行はエラーで停止しました。どのエラーかはログで確認できます。",
   "go.health.running.login": "実行中に、プロバイダーがサインインを拒否したと出力しました。保存したメールアドレスとパスワードを確認してください。",
   "go.health.running.rateLimited": "実行中に、試行回数が多すぎたためプロバイダーが現在サインインを拒否していると出力しました。再試行の前に保存したログイン情報を確認してください。",
@@ -2929,5 +2929,10 @@
   "app.row.discontinued": "終了済み",
   "app.row.discontinued_title": "このサービスは終了しており、収益は発生しません。準備ができたら削除できます。過去の収益履歴は残ります。",
   "services.lastKnown": "最後に確認、{date}",
-  "services.noneKnown": "残高は不明です。"
+  "services.noneKnown": "残高は不明です。",
+  "deploy_consent.mystnodes.title": "復元した MystNodes の ID を Docker で使いますか？",
+  "deploy_consent.mystnodes.stop": "mysterium-data が見つかりました。別のパソコンにある場合も、先に古いノードを停止してください。2 つのノードで同じ ID を使うことはできません。",
+  "deploy_consent.mystnodes.go": "古いノードは停止済みです。Docker を使う",
+  "deploy_consent.mystnodes.offline": "CashPilot Club は Docker に復元済みの MystNodes ID があるか確認できませんでした。キャンセルして Docker を起動し、もう一度お試しください。新しいノードには新しい ID が割り当てられます。以前のノードを復元しない場合のみ続行してください。",
+  "deploy_consent.mystnodes.start": "新しいノードを起動"
 }

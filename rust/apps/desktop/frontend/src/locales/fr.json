@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "Nous n'avons pas pu savoir si ce service tourne, donc rien n'est évalué ici.",
   "go.health.notRunning": "Il ne tourne pas, il n'y a donc rien à évaluer.",
   "go.health.restarting": "Il redémarre sans cesse, il ne tourne donc jamais assez longtemps pour rapporter.",
-  "go.health.exit.login": "Sa dernière exécution s'est arrêtée car le fournisseur a refusé la connexion. Vérifiez l'e-mail et le mot de passe enregistrés.",
+  "go.health.exit.login": "Le journal de la dernière exécution indique que le fournisseur a refusé la connexion. Vérifiez l’e-mail et le mot de passe enregistrés.",
   "go.health.exit.rateLimited": "Le fournisseur refuse ses connexions pour l'instant car il y a eu trop de tentatives. Vérifiez les identifiants enregistrés avant un nouvel essai.",
-  "go.health.exit.network": "Sa dernière exécution s'est arrêtée car elle n'a pas pu joindre les serveurs du fournisseur.",
+  "go.health.exit.network": "Le journal de la dernière exécution indique que les serveurs du fournisseur étaient injoignables.",
   "go.health.exit.other": "Sa dernière exécution s'est arrêtée sur une erreur. Ses journaux indiquent laquelle.",
   "go.health.running.login": "Pendant son exécution, il a signalé que le fournisseur avait refusé la connexion. Vérifiez l'e-mail et le mot de passe enregistrés.",
   "go.health.running.rateLimited": "Pendant son exécution, il a signalé que le fournisseur refuse ses connexions pour l'instant car il y a eu trop de tentatives. Vérifiez les identifiants enregistrés avant un nouvel essai.",
@@ -2929,5 +2929,10 @@
   "app.row.discontinued": "Arrêté",
   "app.row.discontinued_title": "Ce service a été arrêté et ne rapporte plus rien. Supprimez-le quand vous le souhaitez ; l'historique des gains est conservé.",
   "services.lastKnown": "dernier connu, {date}",
-  "services.noneKnown": "Aucun solde n'est connu."
+  "services.noneKnown": "Aucun solde n'est connu.",
+  "deploy_consent.mystnodes.title": "Utiliser l’identité MystNodes restaurée dans Docker ?",
+  "deploy_consent.mystnodes.stop": "Le volume mysterium-data a été trouvé. Arrêtez d’abord l’ancien nœud, même sur un autre ordinateur. Deux nœuds ne doivent jamais utiliser la même identité.",
+  "deploy_consent.mystnodes.go": "L’ancien nœud est arrêté. Utiliser Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club n’a pas pu vérifier si Docker contient une identité MystNodes restaurée. Annulez et démarrez Docker pour réessayer. Un nouveau nœud reçoit une nouvelle identité. Continuez uniquement si vous ne restaurez pas un ancien nœud.",
+  "deploy_consent.mystnodes.start": "Démarrer un nouveau nœud"
 }
