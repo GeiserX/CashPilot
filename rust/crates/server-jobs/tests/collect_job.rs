@@ -4903,16 +4903,21 @@ async fn readings_without_a_rate_are_logged_once_per_change() {
         ));
     };
 
-    // Points are not money, an old reading is in no total, and one rate for a day is enough.
+    // Points are not money, and an old reading is in no total. Linked accounts share one reading
+    // a day, so the server's rate is enough for them.
     add("grass", "GRASS", 1, "server", "NULL");
     add("storj", "STORJ", 40, "server", "NULL");
     add("bitping", "SOL", 1, "server", "150.0");
     add("bitping", "SOL", 1, "client-1", "NULL");
+    run("INSERT INTO account_rules (stream, effective, canonical)
+         SELECT id, '2020-01-01', 'one-account' FROM source_accounts WHERE platform = 'bitping'");
     add("honeygain", "USD", 1, "server", "NULL");
     let steps: [(&str, &dyn Fn()); 5] = [
         ("nothing missing", &|| {}),
         ("one service", &|| {
-            add("mysterium", "MYST", 1, "server", "NULL");
+            // Not linked: the rate of the server's reading does not price the one of a Desktop.
+            add("mysterium", "MYST", 1, "server", "0.3");
+            add("mysterium", "MYST", 1, "client-1", "NULL");
         }),
         ("two services", &|| {
             add("anyone-protocol", "ANYONE", 1, "server", "NULL");

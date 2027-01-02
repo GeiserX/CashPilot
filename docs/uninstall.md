@@ -274,7 +274,7 @@ rm -f ~/Library/Preferences/com.wails.cashpilot-desktop.plist \
   "$HOME/Library/Application Support/com.cashpilot.desktop.keychain.lock"
 ```
 
-**If you installed the app with Homebrew,** do the two steps at the top first. Then run one of these commands instead of dragging the app to the Trash:
+**If you installed the app with Homebrew,** do the two steps at the top first. Before you use `--zap`, quit every other copy of CashPilotClub Desktop in your user account too, because `--zap` also removes the keychain lock that all copies share. Then run one of these commands instead of dragging the app to the Trash:
 
 ```bash
 brew uninstall --cask cashpilotclub        # for a while: your data and the keys stay

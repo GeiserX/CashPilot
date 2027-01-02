@@ -63,9 +63,25 @@ pub enum WorkerPrincipal {
     },
 }
 
+/// Whether the last heartbeat of this worker said that it is a Desktop.
+fn is_desktop(conn: &rusqlite::Connection, worker_row_id: i64) -> bool {
+    conn.query_row(
+        "SELECT system_info FROM workers WHERE id = ?1",
+        [worker_row_id],
+        |row| row.get::<_, String>(0),
+    )
+    .ok()
+    .and_then(|info| serde_json::from_str::<serde_json::Value>(&info).ok())
+    .is_some_and(|info| info["device_type"] == "desktop")
+}
+
 /// The log line for a worker whose stored key does not decrypt, or `None` when its key
 /// reads or the line was already written. A key that reads again arms the line again.
-fn unreadable_key_line(client_id: &str, readable: bool) -> Option<String> {
+fn unreadable_key_line(
+    client_id: &str,
+    readable: bool,
+    desktop: impl FnOnce() -> bool,
+) -> Option<String> {
     static REPORTED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let mut reported = REPORTED.lock().unwrap_or_else(PoisonError::into_inner);
     if readable {
@@ -73,15 +89,22 @@ fn unreadable_key_line(client_id: &str, readable: bool) -> Option<String> {
         return None;
     }
     reported.insert(client_id.to_owned()).then(|| {
+        // A Desktop pauses its pairing at the first 401, and only a new join ends the pause.
+        let advice = if desktop() {
+            "This one is a CashPilotClub Desktop: it stops reporting at its first 401 and does \
+             not start again on its own, not even with the original key. Remove it on the fleet \
+             page, choose Switch to Run everything here in its Settings, and join it again."
+        } else {
+            "Until then this worker gets 401 for about 10 heartbeats, then it discards its key \
+             and enrolls again on its own. To fix it now, delete /data/.worker_key on that host \
+             and restart its container. If a one-time token enrolled it, that does not work: \
+             remove it on the fleet page and add it again with a new token."
+        };
         format!(
             "ERROR: The stored key of worker {client_id:?} cannot be decrypted. The \
              credential-encryption key (CASHPILOT_ENCRYPTION_KEY / /data/.fernet_key) is not the \
              one it was encrypted with. This is NOT CASHPILOT_SECRET_KEY, which only signs \
-             sessions. Restore the original key to recover every stored credential. Until then \
-             this worker gets 401 for about 10 heartbeats, then it discards its key and enrolls \
-             again on its own. To fix it now, delete /data/.worker_key on that host and restart \
-             its container. If a one-time token enrolled it, that does not work: remove it on the \
-             fleet page and add it again with a new token."
+             sessions. Restore the original key to recover every stored credential. {advice}"
         )
     })
 }
@@ -134,7 +157,9 @@ pub fn authenticate_worker_headers(
                 }
             };
             let decrypted = fernet.decrypt_value(&enc).ok();
-            if let Some(line) = unreadable_key_line(&client_id, decrypted.is_some()) {
+            if let Some(line) =
+                unreadable_key_line(&client_id, decrypted.is_some(), || is_desktop(conn, id))
+            {
                 eprintln!("{line}");
             }
             if let Some(plain) = decrypted
@@ -203,7 +228,7 @@ mod tests {
 
     #[test]
     fn a_worker_key_that_does_not_decrypt_is_reported_once_with_the_fix() {
-        let line = unreadable_key_line("text", false).unwrap();
+        let line = unreadable_key_line("text", false, || false).unwrap();
         for part in [
             r#"worker "text""#,
             "CASHPILOT_ENCRYPTION_KEY",
@@ -235,10 +260,47 @@ mod tests {
         authenticate_worker_headers(&headers, &store, None)
             .unwrap()
             .unwrap();
-        assert_eq!(unreadable_key_line("bad-key", false), None);
-        assert!(unreadable_key_line("good-key", false).is_some());
+        assert_eq!(unreadable_key_line("bad-key", false, || false), None);
+        assert!(unreadable_key_line("good-key", false, || false).is_some());
         // Restored and lost again: reported again.
-        assert_eq!(unreadable_key_line("bad-key", true), None);
-        assert!(unreadable_key_line("bad-key", false).is_some());
+        assert_eq!(unreadable_key_line("bad-key", true, || false), None);
+        assert!(unreadable_key_line("bad-key", false, || false).is_some());
+    }
+
+    #[test]
+    fn a_desktop_with_an_unreadable_key_gets_its_own_advice() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        store.with_connection(|c| {
+            for (id, info) in [
+                (1, r#"{"device_type": "desktop"}"#),
+                (2, r#"{"os": "Linux"}"#),
+                (3, "not json"),
+            ] {
+                c.execute(
+                    "INSERT INTO workers (id, client_id, name, system_info)
+                     VALUES (?1, ?1, ?1, ?2)",
+                    rusqlite::params![id, info],
+                )
+                .unwrap();
+            }
+            assert_eq!(
+                [1, 2, 3, 4].map(|id| is_desktop(c, id)),
+                [true, false, false, false]
+            );
+        });
+        let desktop = unreadable_key_line("advice-desktop", false, || true).unwrap();
+        let worker = unreadable_key_line("advice-worker", false, || false).unwrap();
+        for line in [&desktop, &worker] {
+            assert!(line.contains("Restore the original key"), "{line}");
+        }
+        assert!(
+            desktop.contains("Switch to Run everything here"),
+            "{desktop}"
+        );
+        for only_worker in ["10 heartbeats", "on its own. To fix", "/data/.worker_key"] {
+            assert!(worker.contains(only_worker), "{worker}");
+            assert!(!desktop.contains(only_worker), "{desktop}");
+        }
     }
 }
