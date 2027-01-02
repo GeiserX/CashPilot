@@ -62,14 +62,10 @@ award parsing in `collectors/mysterium_claim.py`, and the corresponding
 `calendar`, `rewards` and `reminders` require no HTTP context. The scheduler
 supplies retry bounds, payouts supplies minima and i18n formats English text.
 
-The Tower suite checks all nine operations. For an optional full JSON
-comparison, run `python3 tests/oracle.py /path/to/pinned/server` in this
-crate on a test host and save stdout to a temporary file. Set
-`CASHPILOT_CLAIMS_ORACLE` to its path when running the Rust tests.
-The Python script loads the pinned pure engines and selected handler bodies
-with in-memory substitutes for dependencies. Role enforcement and validation
-are tested separately in Rust. The default trace checks statuses and selected
-fields. Common JSON syntax errors use Python decoder messages and character
+The Tower suite checks all nine operations. `pinned_handler_sequence` compares
+the status and complete JSON for 17 requests in `tests/scenario.json` with
+`tests/responses.json`, recorded from the handlers at 93dda27bb. Rust tests
+also check roles and validation. Common JSON syntax errors use Python decoder messages and character
 offsets. The mapping depends on serde_json diagnostic wording and does not
 cover every malformed token or encoding. No live concurrency timing, locale
 negotiation, scheduled execution or pushes are covered.
