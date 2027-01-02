@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Hãy thiết lập theo hướng dẫn của chính nhà cung cấp. CashPilot Club không thể đọc số dư của dịch vụ này, nên hãy kiểm tra thu nhập của bạn trên bảng điều khiển của nhà cung cấp.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Không thể tải dịch vụ. API có đang chạy không?",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Chỉ dành cho {platforms} — hãy kiểm tra thu nhập của bạn trên bảng điều khiển của nhà cung cấp",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool được theo dõi.</strong> CashPilot Club không chạy máy đào nào cho pool này. Hãy trỏ máy đào của bạn tới pool, rồi lưu địa chỉ nhận thanh toán, và CashPilot Club sẽ đọc số dư mà pool đang giữ cho bạn.",

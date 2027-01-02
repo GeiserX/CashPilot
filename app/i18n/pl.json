@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Skonfiguruj usługę według instrukcji dostawcy. CashPilot Club nie może odczytać jej salda, więc sprawdzaj swoje zarobki w panelu dostawcy.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Nie udało się wczytać usług. Czy API działa?",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Tylko {platforms} – sprawdzaj swoje zarobki w panelu dostawcy",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Śledzona pula.</strong> CashPilot Club nie uruchamia dla niej koparki. Skieruj na pulę własną koparkę, potem zapisz swój adres wypłat, a CashPilot Club odczyta saldo, które pula przechowuje dla ciebie.",

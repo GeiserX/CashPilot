@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "请按照提供商自己的说明进行设置。CashPilot Club 无法读取它的余额，因此请在提供商的仪表板上查看你的收益。",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "无法加载服务。API 是否在运行？",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "仅限 {platforms}——请在提供商的仪表板上查看你的收益",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>跟踪的矿池。</strong>CashPilot Club 不为它运行矿机程序。请将你自己的矿机程序指向该矿池，然后保存你的付款地址，CashPilot Club 就会读取矿池为你持有的余额。",

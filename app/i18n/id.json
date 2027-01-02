@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Siapkan dengan petunjuk dari penyedia itu sendiri. CashPilot Club tidak dapat membaca saldonya, jadi periksa penghasilan Anda di dasbor penyedia.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Tidak dapat memuat layanan. Apakah API berjalan?",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Hanya {platforms} — periksa penghasilan Anda di dasbor penyedia",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool yang dilacak.</strong> CashPilot Club tidak menjalankan penambang untuknya. Arahkan penambang Anda sendiri ke pool, lalu simpan alamat pembayaran Anda, dan CashPilot Club akan membaca saldo yang disimpan pool untuk Anda.",

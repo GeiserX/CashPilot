@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "أعدّه باتباع تعليمات المزوّد نفسه. لا يستطيع CashPilot Club قراءة رصيده، لذا تحقّق من أرباحك في لوحة التحكم لدى المزوّد.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "تعذّر تحميل الخدمات. هل واجهة API تعمل؟",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "{platforms} فقط؛ تحقّق من أرباحك في لوحة التحكم لدى المزوّد",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>مجمّع تعدين متتبَّع.</strong> لا يشغّل CashPilot Club أي مُعدِّن له. وجّه المُعدِّن الخاص بك إلى المجمّع، ثم احفظ عنوان الدفعة الخاص بك، فيقرأ CashPilot Club الرصيد الذي يحتفظ به المجمّع لك.",

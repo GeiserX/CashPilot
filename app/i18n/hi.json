@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "इसे प्रदाता के अपने निर्देशों के अनुसार सेट अप करें। CashPilot Club इसका बैलेंस नहीं पढ़ सकता, इसलिए अपनी कमाई प्रदाता के डैशबोर्ड पर देखें।",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "सेवाएँ लोड नहीं हो सकीं। क्या API चल रही है?",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "सिर्फ़ {platforms} — अपनी कमाई प्रदाता के डैशबोर्ड पर देखें",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>ट्रैक किया गया पूल।</strong> CashPilot Club इसके लिए कोई माइनर नहीं चलाता। अपने माइनर को पूल की ओर लगाएँ, फिर अपना भुगतान पता सहेजें, और CashPilot Club वह बैलेंस पढ़ता है जो पूल आपके लिए रखता है।",

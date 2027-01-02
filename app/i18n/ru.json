@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Настройте его по инструкциям самого провайдера. CashPilot Club не может считывать его баланс, поэтому проверяйте свой заработок на панели провайдера.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Не удалось загрузить сервисы. API запущен?",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Только {platforms} — проверяйте свой заработок на панели провайдера",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Отслеживаемый пул.</strong> CashPilot Club не запускает для него майнер. Направьте свой майнер на пул, затем сохраните адрес для выплат, и CashPilot Club будет считывать баланс, который пул держит для вас.",

@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "제공업체의 안내에 따라 설정하십시오. CashPilot Club은 이 서비스의 잔액을 읽을 수 없으므로 제공업체의 대시보드에서 수익을 확인하십시오.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "서비스를 불러올 수 없습니다. API가 실행 중입니까?",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "{platforms} 전용 — 제공업체의 대시보드에서 수익을 확인하십시오",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>추적 풀입니다.</strong> CashPilot Club은 이 풀용 채굴기를 실행하지 않습니다. 직접 운영하는 채굴기를 풀에 연결한 다음 지급 주소를 저장하면 CashPilot Club이 풀에 보관된 잔액을 읽습니다.",
