@@ -637,11 +637,15 @@ fn a_broken_file_list_is_refused() {
 
 #[test]
 fn the_mapping_names_only_services_fields_and_logins_that_exist() {
-    let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/migrate");
     let mut markers = BTreeMap::new();
     let mut apps = 0;
     for (tool, spec) in fields(&SOURCES["tools"]) {
-        let guide = std::fs::read_to_string(docs.join(format!("{tool}.md"))).unwrap();
+        let guide = match tool.as_str() {
+            "money4band" => include_str!("../../../../../docs/migrate/money4band.md"),
+            "cashfactory" => include_str!("../../../../../docs/migrate/cashfactory.md"),
+            "internetincome" => include_str!("../../../../../docs/migrate/internetincome.md"),
+            _ => panic!("no guide for {tool}"),
+        };
         for key in items(&spec["markers"]["keys"]) {
             let other = markers.insert(s(key), tool);
             assert_eq!(other, None, "{} marks {tool} too", s(key));
