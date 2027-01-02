@@ -16,8 +16,9 @@ The payload holds ``v`` (1), ``kid`` (which signing key), ``iat`` (the issue
 date, YYYY-MM-DD) and an optional ``name`` the supporter chose. Never an
 email.
 
-``scripts/issue_supporter_key.py`` issues keys. It reads the private key from
-outside this repository; only the public half lives here.
+``cashpilot-tools-release issue-supporter-key`` (``rust/tools-release``) issues
+keys. It reads the private key from outside this repository; only the public
+half lives here.
 """
 
 from __future__ import annotations
