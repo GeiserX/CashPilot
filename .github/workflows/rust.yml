@@ -58,6 +58,9 @@ jobs:
       actions: read
     outputs:
       skip: ${{ steps.find.outputs.skip }}
+      # "false" when the Desktop is not built from the changes. Only that leaves the macOS and
+      # Windows jobs out: without an answer they run.
+      desktop: ${{ steps.scope.outputs.desktop }}
     defaults:
       run:
         working-directory: .
@@ -84,6 +87,20 @@ jobs:
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
+      # The merge commit and its two parents: what the pull request changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.find.outputs.skip != 'true'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: scope
+        if: steps.find.outputs.skip != 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/ci-scope.sh desktop >> "$GITHUB_OUTPUT"
+
   check:
     needs: dedup
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
@@ -95,7 +112,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        exclude: ${{ fromJSON(startsWith(github.ref, 'refs/heads/rust/ci-') && !startsWith(github.ref, 'refs/heads/rust/ci-train-') && '[{"os":"macos-latest"},{"os":"windows-latest"}]' || '[]') }}
+        exclude: ${{ fromJSON(((startsWith(github.ref, 'refs/heads/rust/ci-') && !startsWith(github.ref, 'refs/heads/rust/ci-train-')) || needs.dedup.outputs.desktop == 'false') && '[{"os":"macos-latest"},{"os":"windows-latest"}]' || '[]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -477,7 +494,7 @@ jobs:
 
   desktop:
     needs: dedup
-    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && needs.dedup.outputs.desktop != 'false' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
     runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"

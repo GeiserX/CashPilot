@@ -1,0 +1,19 @@
+[package]
+name = "cashpilot-tools-release"
+description = "Offline release preparation and CI checks for CashPilot Club"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+chrono = "0.4"
+data-encoding = "2"
+pem = "3"
+regex = "1"
+ring = "0.17"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"
