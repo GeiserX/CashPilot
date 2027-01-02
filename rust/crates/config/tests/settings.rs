@@ -42,15 +42,13 @@ fn each_role_consults_only_its_own_schema_keys() {
             .filter(|key| role.reads(key) && !key.secret && !keys.contains(key.name))
             .map(|key| key.name)
             .collect();
-        // Ignored names are only listed by
-        // `check`. The worker's identity key has its own reader.
+        // Ignored names are only listed by `check`.
         let mut expected: BTreeSet<_> = schema::keys()
             .iter()
             .filter(|key| role.reads(key) && !key.secret && !key.current())
             .map(|key| key.name)
             .collect();
         if role == check::Role::Worker {
-            expected.insert("CASHPILOT_UI_KEY");
             // A legacy name still works, and the old port still feeds the address.
             expected.remove("CASHPILOT_ALLOWED_VOLUME_ROOTS");
             expected.remove("CASHPILOT_PORT");
@@ -752,5 +750,34 @@ fn the_environment_snapshot_never_prints_a_value() {
     for shown in [format!("{env:?}"), format!("{env:#?}")] {
         assert!(!shown.contains("hunter2"), "{shown}");
         assert!(shown.contains("CASHPILOT_API_KEY"), "{shown}");
+    }
+}
+
+// A typing error in the dashboard's key must not leave the box unpinned without a word.
+#[test]
+fn a_bad_dashboard_key_refuses_and_a_bad_fleet_address_warns() {
+    let id = "5A".repeat(32);
+    let good = worker(&[
+        ("CASHPILOT_UI_KEY", &format!(" {id}\n")),
+        ("CASHPILOT_UI_FLEET_URL", "https://192.168.1.10:8443"),
+    ]);
+    assert_eq!(good.ui_key, Some(id.to_lowercase()));
+    assert_eq!(
+        good.ui_fleet_url.as_deref(),
+        Some("https://192.168.1.10:8443")
+    );
+    assert_eq!(worker(&[("CASHPILOT_UI_KEY", "")]).ui_key, None);
+
+    for bad in [&id[..63], &format!("{id}0"), &format!("{}g", &id[..63])] {
+        let loaded = WorkerSettings::read(&Env::from_pairs([("CASHPILOT_UI_KEY", bad)]), "box");
+        assert!(!loaded.refusals.is_empty(), "{bad:?}");
+        assert!(loaded.into_result().is_err());
+    }
+    // The block of the Fleet page with its placeholder still in it, and a plain address.
+    for bad in ["https://<this host>:8443", "http://192.168.1.10:8443"] {
+        let env = Env::from_pairs([("CASHPILOT_UI_FLEET_URL", bad)]);
+        let loaded = WorkerSettings::read(&env, "box");
+        assert!(!loaded.findings.is_empty(), "{bad:?}");
+        assert_eq!(loaded.into_result().unwrap().ui_fleet_url, None);
     }
 }

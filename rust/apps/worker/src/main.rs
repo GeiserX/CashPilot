@@ -33,6 +33,9 @@ fn main() -> ExitCode {
         let mode = std::env::args().nth(2).unwrap_or_default();
         return cashpilot_worker::isolation_probe::run_cli(&mode);
     }
+    if let Some(code) = probe_health_command() {
+        return code;
+    }
     if std::env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "activity-probe")
@@ -72,13 +75,19 @@ fn main() -> ExitCode {
     {
         return cashpilot_worker::retire::run_cli(&env, &hostname);
     }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "unpair")
+    {
+        return unpair_command(&env, &hostname);
+    }
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let is_serve = raw_args.first().and_then(|a| a.to_str()) == Some("serve");
     let is_disposable = !is_serve && raw_args.iter().any(|a| a == "--disposable");
 
     if !is_disposable && !is_serve {
         eprintln!(
-            "usage: cashpilot <serve|check|restore-backup|migrate-owners|policy|backup|retire|--disposable>"
+            "usage: cashpilot <serve|check|restore-backup|migrate-owners|policy|backup|retire|unpair|probe-health|--disposable>"
         );
         return ExitCode::from(64);
     }
@@ -156,6 +165,70 @@ fn main() -> ExitCode {
         proxy_digest_override.as_deref(),
         cashpilot_worker::bind(&env, http_settings, bind_ip, port),
     ))
+}
+
+/// `probe-health --port PORT`: the container's health check. It asks this container's own worker
+/// for `GET /api/health`, which answers plain HTTP before and after pairing and holds no secret.
+fn probe_health_command() -> Option<ExitCode> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first()? != "probe-health" {
+        return None;
+    }
+    let port = match &args[1..] {
+        [] => Some(cashpilot_worker::DEFAULT_WORKER_PORT),
+        [flag, port] if flag == "--port" => port.to_str().and_then(|port| port.parse().ok()),
+        _ => None,
+    };
+    let Some(port) = port else {
+        eprintln!("usage: cashpilot probe-health [--port PORT]");
+        return Some(ExitCode::from(64));
+    };
+    Some(match probe_health(port) {
+        Ok(status) if status.contains(" 200 ") => ExitCode::SUCCESS,
+        Ok(status) => {
+            eprintln!("The worker is not healthy: {}", status.trim());
+            ExitCode::FAILURE
+        }
+        Err(err) => {
+            eprintln!("The worker does not answer on port {port}: {err}");
+            ExitCode::FAILURE
+        }
+    })
+}
+
+/// The status line of the health answer.
+fn probe_health(port: u16) -> io::Result<String> {
+    use std::{io::BufRead, net::TcpStream, time::Duration};
+    let limit = Duration::from_secs(3);
+    let mut tcp = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), limit)?;
+    tcp.set_read_timeout(Some(limit))?;
+    tcp.set_write_timeout(Some(limit))?;
+    tcp.write_all(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?;
+    let mut line = String::new();
+    io::BufReader::new(tcp).take(256).read_line(&mut line)?;
+    Ok(line)
+}
+
+/// `unpair`: forget the pinned server, so this worker accepts plain HTTP again.
+fn unpair_command(env: &Env, hostname: &str) -> ExitCode {
+    let data_dir = WorkerSettings::read(env, hostname).data_dir;
+    match cashpilot_worker::heartbeat::link::unpair(&data_dir) {
+        Ok(true) => {
+            println!(
+                "Unpaired. The running worker notices within seconds. If its server still shows \
+                 it as Pinned, press Back to Legacy there too."
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(false) => {
+            println!("This worker is not paired.");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("Could not unpair this worker: {err}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Ignore SIGHUP on Unix so `kill -HUP` does not terminate the worker under `init: true`.
