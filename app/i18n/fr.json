@@ -13443,6 +13443,118 @@
     "text": "Fichier WireGuard",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "Le conteneur du navigateur a changé après sa création ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Ce worker n'a pas pu lire le conteneur du navigateur ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS sur ce worker n'est pas une liste d'adresses.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker n'a pas pu le faire sur ce worker ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker ne répond pas sur ce worker ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Le navigateur « {browser} » existe déjà.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Le navigateur s'est arrêté juste après son démarrage.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Ce worker n'a pas pu mettre sa barrière en place ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "La barrière de ce worker n'est pas complète : le navigateur reste arrêté jusqu'à ce que le worker l'ait rétablie.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "L'isolement réseau n'est pas activé sur ce worker (son mode est {mode}), et un navigateur ne s'exécute que derrière lui.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Ce worker n'a pas pu lire sa barrière ({error}) : le navigateur reste donc arrêté.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Ce worker n'a pas pu lire sa liste de navigateurs, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Ce worker n'a pas pu enregistrer sa liste de navigateurs ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Un nom compte de 1 à {max} caractères.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Un conteneur nommé {name} existe, et ce worker ne l'a pas créé.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Le navigateur a démarré sans adresse réseau.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Ce worker est une version de développement : il n'existe donc pas d'image de navigateur pour lui.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Dans cette version, un navigateur ne peut pas fonctionner derrière un proxy. Ajoutez le navigateur sans proxy.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Ce worker n'a aucune trace de ce navigateur.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} n'est pas une extension de navigateur dans le catalogue de ce worker.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Ce worker n'a pas de navigateur « {browser} ».",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Le navigateur ne doit pas s'exécuter maintenant, et ce worker n'a pas pu l'arrêter ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "CASHPILOT_PROXIED_ONLY est défini sur ce worker : aucun navigateur n'y fonctionne donc. Dans cette version, un navigateur ne peut pas utiliser de proxy.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Le proxy du socket Docker de cette machine a refusé cette opération, très probablement parce qu'il est plus ancien que ce worker. Téléchargez la nouvelle image cashpilot-socket-proxy et recréez son conteneur, puis réessayez. Sa réponse : {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} n'a pas pu être téléchargé ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Ce worker ne sait pas comment ce navigateur doit accéder à internet : le navigateur reste donc arrêté. Choisissez de nouveau sa connexion, ou mettez le worker à jour.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Un worker exécute au maximum {max} navigateurs.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Un volume nommé {name} existe, et ce worker ne l'a pas créé. Renommez-le ou supprimez-le d'abord.",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "la barrière LAN n'est pas complète sur cet hôte : le nœud reste donc arrêté jusqu'à ce que le worker la rétablisse",
     "source": "c1feb875836a"

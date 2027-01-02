@@ -1,0 +1,314 @@
+//! Is this address a container on one of our own Docker networks?
+//!
+//! A picture of a browser, with every key typed into it, may cross plain HTTP only between the
+//! server and the worker of one Compose project. Their traffic then stays on a bridge inside
+//! this machine. Each of them asks here for itself. Any doubt means no.
+#![forbid(unsafe_code)]
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::Path;
+use std::time::Duration;
+
+use tokio::net::UdpSocket;
+use tokio::time::timeout;
+
+/// Docker's own resolver, in every container on a network that a user or Compose made.
+const DOCKER_DNS: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 11)), 53);
+const DNS_WAIT: Duration = Duration::from_secs(2);
+const A: u16 = 1;
+const PTR: u16 = 12;
+
+/// True when `peer` is another container on a bridge network of this container.
+///
+/// The bridge's gateway is not one: Docker shows it as the sender of whatever came in through a
+/// published port, so it can stand for any machine.
+pub async fn is_container_on_our_network(peer: IpAddr) -> bool {
+    let IpAddr::V4(peer) = peer.to_canonical() else {
+        return false;
+    };
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    asks_only(&read("/etc/resolv.conf"), DOCKER_DNS.ip())
+        && on_a_bridge(peer, &read("/proc/net/route"), is_plain_interface)
+        && docker_names(DOCKER_DNS, peer).await
+}
+
+/// With the host's network, or on Docker's default bridge, the resolver is another one.
+fn asks_only(resolv_conf: &str, resolver: IpAddr) -> bool {
+    let mut servers = resolv_conf
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("nameserver"))
+        .peekable();
+    servers.peek().is_some() && servers.all(|server| server.trim().parse() == Ok(resolver))
+}
+
+/// `routes` is `/proc/net/route`. The address must be directly reachable, and not a gateway.
+fn on_a_bridge(peer: Ipv4Addr, routes: &str, plain_interface: impl Fn(&str) -> bool) -> bool {
+    let peer = u32::from(peer);
+    let mut direct = false;
+    for line in routes.lines().skip(1) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let number = |at: usize| {
+            let hex = fields.get(at)?;
+            u32::from_str_radix(hex, 16).ok().map(u32::from_be)
+        };
+        let (Some(network), Some(gateway), Some(mask)) = (number(1), number(2), number(7)) else {
+            return false;
+        };
+        // Only one network has the default route. The gateway of the others is not in the table:
+        // Docker takes the first address for it.
+        if gateway == peer || (mask != 0 && peer == network.wrapping_add(1)) {
+            return false;
+        }
+        direct |= gateway == 0
+            && mask != 0
+            && peer & mask == network
+            && peer != network
+            && peer != network | !mask
+            && plain_interface(fields[0]);
+    }
+    direct
+}
+
+/// A macvlan or an ipvlan puts the container on the LAN itself, and names its kind here. The
+/// end of a bridge link names none.
+fn is_plain_interface(name: &str) -> bool {
+    std::fs::read_to_string(Path::new("/sys/class/net").join(name).join("uevent"))
+        .is_ok_and(|uevent| !uevent.contains("DEVTYPE="))
+}
+
+/// The resolver gives a container's address its name, and the name the same address.
+async fn docker_names(resolver: SocketAddr, peer: Ipv4Addr) -> bool {
+    let [a, b, c, d] = peer.octets();
+    let Some(answer) = ask(resolver, &format!("{d}.{c}.{b}.{a}.in-addr.arpa"), PTR).await else {
+        return false;
+    };
+    for Record { data, .. } in answer.records.iter().filter(|r| r.kind == PTR) {
+        if let Some((name, _)) = read_name(&answer.message, *data)
+            && let Some(back) = ask(resolver, &name, A).await
+            && back.records.iter().any(|r| {
+                r.kind == A && back.message.get(r.data..r.data + r.len) == Some(&peer.octets())
+            })
+        {
+            return true;
+        }
+    }
+    false
+}
+
+struct Record {
+    kind: u16,
+    data: usize,
+    len: usize,
+}
+
+struct Answer {
+    message: Vec<u8>,
+    records: Vec<Record>,
+}
+
+async fn ask(resolver: SocketAddr, name: &str, kind: u16) -> Option<Answer> {
+    let mut query = vec![0x43, 0x50, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    for label in name.split('.') {
+        query.push(
+            u8::try_from(label.len())
+                .ok()
+                .filter(|n| (1..64).contains(n))?,
+        );
+        query.extend_from_slice(label.as_bytes());
+    }
+    query.push(0);
+    query.extend_from_slice(&kind.to_be_bytes());
+    query.extend_from_slice(&[0, 1]);
+
+    // Connected, so only the resolver can answer.
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.ok()?;
+    socket.connect(resolver).await.ok()?;
+    socket.send(&query).await.ok()?;
+    let mut message = vec![0; 1500];
+    let len = timeout(DNS_WAIT, socket.recv(&mut message))
+        .await
+        .ok()?
+        .ok()?;
+    message.truncate(len);
+    let records = parse(&message, &query)?;
+    Some(Answer { message, records })
+}
+
+/// The answer records of a successful reply to `query`.
+fn parse(message: &[u8], query: &[u8]) -> Option<Vec<Record>> {
+    let word = |at: usize| {
+        Some(u16::from_be_bytes(
+            message.get(at..at + 2)?.try_into().ok()?,
+        ))
+    };
+    let is_reply = message.get(2)? & 0x80 != 0;
+    let failed = message.get(3)? & 0x0f != 0;
+    if message.get(..2) != query.get(..2) || !is_reply || failed || word(4)? != 1 {
+        return None;
+    }
+    let mut at = read_name(message, 12)?.1 + 4;
+    let mut records = Vec::new();
+    for _ in 0..word(6)? {
+        at = read_name(message, at)?.1;
+        let len = word(at + 8)?.into();
+        let data = at + 10;
+        message.get(data..data + len)?;
+        records.push(Record {
+            kind: word(at)?,
+            data,
+            len,
+        });
+        at = data + len;
+    }
+    Some(records)
+}
+
+/// The name at `at`, and where the bytes after it start.
+fn read_name(message: &[u8], mut at: usize) -> Option<(String, usize)> {
+    let mut labels: Vec<&str> = Vec::new();
+    let mut end = None;
+    // A name has at most 127 labels. The limit also ends a loop of pointers.
+    for _ in 0..255 {
+        let len = usize::from(*message.get(at)?);
+        match len {
+            0 => return Some((labels.join("."), end.unwrap_or(at + 1))),
+            0xc0.. => {
+                end.get_or_insert(at + 2);
+                at = (len & 0x3f) << 8 | usize::from(*message.get(at + 1)?);
+            }
+            1..64 => {
+                labels.push(std::str::from_utf8(message.get(at + 1..at + 1 + len)?).ok()?);
+                at += 1 + len;
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// eth0 is `172.20.0.0/16` with the default route, eth1 is `10.5.0.0/24` beside it.
+    const ROUTES: &str = "\
+Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
+eth0\t00000000\t010014AC\t0003\t0\t0\t0\t00000000\t0\t0\t0
+eth0\t000014AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0
+eth1\t0000050A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
+";
+
+    fn ip(text: &str) -> Ipv4Addr {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn only_a_neighbour_on_a_bridge_is_near() {
+        for near in ["172.20.0.3", "172.20.9.9", "10.5.0.2"] {
+            assert!(on_a_bridge(ip(near), ROUTES, |_| true), "{near}");
+            assert!(
+                !on_a_bridge(ip(near), ROUTES, |_| false),
+                "{near} on the LAN"
+            );
+            assert!(
+                !on_a_bridge(ip(near), "", |_| true),
+                "{near} without a table"
+            );
+        }
+        for (far, why) in [
+            ("172.20.0.1", "the gateway"),
+            ("10.5.0.1", "the gateway of the second network"),
+            ("192.168.1.20", "a box on the LAN"),
+            ("8.8.8.8", "a box on the internet"),
+            ("172.20.255.255", "everyone on the network"),
+            ("172.20.0.0", "the network"),
+            ("127.0.0.1", "ourselves"),
+        ] {
+            assert!(!on_a_bridge(ip(far), ROUTES, |_| true), "{far}: {why}");
+        }
+        assert!(
+            !on_a_bridge(ip("172.20.0.3"), "head\neth0 zz\n", |_| true),
+            "a table we cannot read"
+        );
+    }
+
+    #[test]
+    fn only_dockers_own_resolver_counts() {
+        let docker = DOCKER_DNS.ip();
+        assert!(asks_only(
+            "search lan\nnameserver 127.0.0.11\noptions ndots:0\n",
+            docker
+        ));
+        for other in [
+            "",
+            "nameserver 192.168.1.1",
+            "nameserver 127.0.0.11\nnameserver 192.168.1.1",
+            "# nameserver 127.0.0.11",
+        ] {
+            assert!(!asks_only(other, docker), "{other:?}");
+        }
+    }
+
+    /// A resolver that knows `ui.net` as 172.20.0.3, and answers for `lie.net` with `lie`.
+    async fn resolver(lie: Ipv4Addr) -> SocketAddr {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut buf = [0; 512];
+            loop {
+                let (len, from) = socket.recv_from(&mut buf).await.unwrap();
+                let (name, end) = read_name(&buf[..len], 12).unwrap();
+                let data: Option<Vec<u8>> = match name.as_str() {
+                    "3.0.20.172.in-addr.arpa" => Some(b"\x02ui\x03net\0".into()),
+                    "4.0.20.172.in-addr.arpa" => Some(b"\x03lie\x03net\0".into()),
+                    "ui.net" => Some(ip("172.20.0.3").octets().into()),
+                    "lie.net" => Some(lie.octets().into()),
+                    _ => None,
+                };
+                let mut reply = buf[..end + 4].to_vec();
+                reply[2] = 0x81;
+                match data {
+                    None => reply[3] = 3,
+                    Some(data) => {
+                        reply[7] = 1;
+                        // The name again, as a pointer to the question.
+                        reply.extend_from_slice(&[0xc0, 12]);
+                        reply.extend_from_slice(&buf[end..end + 4]);
+                        reply.extend_from_slice(&[0, 0, 2, 88, 0, data.len() as u8]);
+                        reply.extend_from_slice(&data);
+                    }
+                }
+                socket.send_to(&reply, from).await.unwrap();
+            }
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn the_name_must_lead_back_to_the_address() {
+        let dns = resolver(ip("172.20.0.9")).await;
+        assert!(docker_names(dns, ip("172.20.0.3")).await);
+        assert!(
+            !docker_names(dns, ip("172.20.0.4")).await,
+            "another address"
+        );
+        assert!(!docker_names(dns, ip("172.20.0.5")).await, "no name");
+        let dns = resolver(ip("172.20.0.4")).await;
+        assert!(docker_names(dns, ip("172.20.0.4")).await);
+    }
+
+    #[test]
+    fn a_broken_reply_is_no_answer() {
+        assert!(read_name(&[0xc0, 0], 0).is_none(), "a pointer to itself");
+        assert!(read_name(&[5, b'a'], 0).is_none(), "cut off");
+        let query = [0x43, 0x50, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1];
+        let mut reply = query;
+        reply[2] = 0x81;
+        assert!(parse(&reply, &query).is_some_and(|records| records.is_empty()));
+        for (at, value) in [(0, 9), (2, 1), (3, 3), (7, 1)] {
+            let mut bad = reply;
+            bad[at] = value;
+            assert!(parse(&bad, &query).is_none(), "byte {at} = {value}");
+        }
+    }
+}

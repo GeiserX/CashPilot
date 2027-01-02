@@ -16,6 +16,8 @@ pub const IMAGE_REPO: &str = "drumsergio/cashpilot-browser-chrome";
 pub const LABEL_BROWSER: &str = "cashpilot.browser";
 /// The image label that holds Chrome's version.
 pub const LABEL_CHROME_VERSION: &str = "io.cashpilot.chrome-version";
+/// The user of the browser and of everything that runs in its container. Never root.
+pub const USER: &str = "1000:1000";
 pub const PROFILE_DIR: &str = "/data/profile";
 /// Gate 0 ran the browser with this much, and no swap on top.
 pub const MIN_MEMORY_MB: u32 = 850;
@@ -25,7 +27,7 @@ const ENTRYPOINT: [&str; 3] = ["/usr/bin/tini", "--", "/usr/local/bin/cashpilot-
 const EXTENSIONS_FILE: &str = "extensions-policy.json";
 const WEB_STORE: &str = "https://clients2.google.com/service/update2/crx";
 const TMPFS: [(&str, &str); 4] = [
-    ("/tmp", "rw,nosuid,nodev,size=256m,mode=1777"),
+    ("/tmp", "rw,noexec,nosuid,nodev,size=256m,mode=1777"),
     (
         "/tmp/browser-cache",
         "rw,noexec,nosuid,nodev,size=256m,mode=0700,uid=1000,gid=1000",
@@ -50,6 +52,8 @@ pub enum SpecError {
     Memory,
     #[error("only a browser container may use its own system call filter")]
     BrowserProfileElsewhere,
+    #[error("the request to Docker names {0} twice, in different case")]
+    NamedTwice(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,7 +141,7 @@ pub fn create_body(spec: &BrowserSpec) -> Result<Value, SpecError> {
     }
     let mut body = json!({
         "Image": spec.image,
-        "User": "1000:1000",
+        "User": USER,
         "Entrypoint": ENTRYPOINT,
         "Labels": {
             "cashpilot.managed": "true",
@@ -186,7 +190,7 @@ pub fn refuse_browser_profile(body: &Value) -> Result<(), SpecError> {
 
 /// The value Docker reads for `name`. Docker takes a key in any case, so two spellings of one
 /// key are refused: nobody can say which one counts.
-fn docker_field<'a>(object: &'a Value, name: &str) -> Result<Option<&'a Value>, SpecError> {
+pub fn docker_field<'a>(object: &'a Value, name: &str) -> Result<Option<&'a Value>, SpecError> {
     // Upper case first: Go also folds letters such as `\u{17f}`, an old form of `s`.
     let fold = |key: &str| -> String {
         key.chars()
@@ -202,7 +206,7 @@ fn docker_field<'a>(object: &'a Value, name: &str) -> Result<Option<&'a Value>, 
         .filter(|(key, _)| fold(key) == wanted)
         .map(|(_, value)| value);
     match (found.next(), found.next()) {
-        (_, Some(_)) => Err(SpecError::BrowserProfileElsewhere),
+        (_, Some(_)) => Err(SpecError::NamedTwice(name.to_owned())),
         (one, None) => Ok(one),
     }
 }

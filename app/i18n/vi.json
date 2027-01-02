@@ -13443,6 +13443,118 @@
     "text": "Tệp WireGuard",
     "source": "d7203c273c54"
   },
+  "reason.browser.changed": {
+    "text": "Container của trình duyệt đã thay đổi sau khi được tạo ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Worker này không đọc được container của trình duyệt ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS trên worker này không phải là danh sách địa chỉ.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker trên worker này không làm được việc này ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker không trả lời trên worker này ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Trình duyệt \"{browser}\" đã tồn tại.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Trình duyệt kết thúc ngay sau khi khởi động.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Worker này không dựng được hàng rào của nó ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Hàng rào của worker này không đầy đủ, nên trình duyệt vẫn dừng cho đến khi worker khôi phục hàng rào.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Cách ly mạng chưa bật trên worker này (chế độ của nó là {mode}), và trình duyệt chỉ chạy phía sau lớp cách ly đó.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Worker này không đọc được hàng rào của nó ({error}), nên trình duyệt vẫn dừng.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Worker này không đọc được danh sách trình duyệt của nó, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Worker này không lưu được danh sách trình duyệt của nó ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Tên có từ 1 đến {max} ký tự.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Có một container tên {name} không do worker này tạo.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.no_address": {
+    "text": "Trình duyệt đã khởi động mà không có địa chỉ mạng.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Worker này là bản dựng phát triển, nên không có image trình duyệt cho nó.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_proxy": {
+    "text": "Trong phiên bản này, trình duyệt không thể chạy sau proxy. Hãy thêm trình duyệt không dùng proxy.",
+    "source": "9e2bba0d4c3f"
+  },
+  "reason.browser.no_record": {
+    "text": "Worker này không có bản ghi nào về trình duyệt này.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} không phải là tiện ích trình duyệt trong danh mục của worker này.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Worker này không có trình duyệt \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Trình duyệt hiện không được phép chạy, và worker này không dừng được nó ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.proxied_only": {
+    "text": "CASHPILOT_PROXIED_ONLY được đặt trên worker này, nên không có trình duyệt nào chạy trên đó. Trong phiên bản này, trình duyệt không thể dùng proxy.",
+    "source": "74e52de8dfe7"
+  },
+  "reason.browser.proxy_refused": {
+    "text": "Docker socket proxy trên máy này đã từ chối việc này, rất có thể vì nó cũ hơn worker này. Hãy tải image cashpilot-socket-proxy mới và tạo lại container của nó, rồi thử lại. Phản hồi của nó: {error}",
+    "source": "e839cb2c9e16"
+  },
+  "reason.browser.pull_failed": {
+    "text": "Không tải xuống được {image} ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.route_unknown": {
+    "text": "Worker này không biết trình duyệt này phải ra internet bằng cách nào, nên trình duyệt vẫn dừng. Hãy chọn lại kết nối của nó hoặc cập nhật worker.",
+    "source": "542d18e3d477"
+  },
+  "reason.browser.too_many": {
+    "text": "Một worker chạy tối đa {max} trình duyệt.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Có một volume tên {name} không do worker này tạo. Hãy đổi tên hoặc xóa nó trước.",
+    "source": "19ed3efd2c5a"
+  },
   "reason.fence.incomplete": {
     "text": "hàng rào LAN chưa hoàn chỉnh trên máy chủ này, nên nút vẫn dừng cho đến khi worker dựng lại nó",
     "source": "c1feb875836a"
