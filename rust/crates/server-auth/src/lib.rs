@@ -587,6 +587,17 @@ pub async fn require_worker_auth(
         auth.bearer.fleet.as_ref(),
     ) {
         Ok(Some(worker)) => worker,
+        // The server has no shared key to compare with, so the worker is not told that its key
+        // is wrong: it discards its own key after enough 401 answers.
+        Ok(None) if auth.bearer.fleet.is_none() => {
+            let detail = request_messages(request.headers())
+                .t("api.fleet_key_not_configured_set", &json!({}));
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({"detail": detail})),
+            )
+                .into_response();
+        }
         Ok(None) => {
             return unauthorized_api(
                 &request_messages(request.headers()).t("api.invalid_api_key", &json!({})),

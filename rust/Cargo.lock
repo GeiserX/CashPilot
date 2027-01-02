@@ -1710,6 +1710,7 @@ name = "cashpilot-desktop-shell"
 version = "4.0.1"
 dependencies = [
  "base64 0.22.1",
+ "cashpilot-desktop-app",
  "cashpilot-desktop-runtime",
  "chrono",
  "libc",

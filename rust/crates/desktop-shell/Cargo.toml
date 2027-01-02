@@ -15,6 +15,7 @@ path = "src/bin/desktop-nsis-i18n.rs"
 
 [dependencies]
 base64 = "0.22"
+cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 chrono = "0.4"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }

@@ -2343,6 +2343,21 @@ enum EraseError {
     Displaced { path: PathBuf, err: String },
 }
 
+impl From<String> for EraseError {
+    fn from(err: String) -> Self {
+        Self::InPlace(err)
+    }
+}
+
+impl From<LockCheck> for EraseError {
+    fn from(lost: LockCheck) -> Self {
+        match lost {
+            LockCheck::Replaced => Self::Replaced,
+            LockCheck::Error(err) => Self::InPlace(err),
+        }
+    }
+}
+
 fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -2367,7 +2382,9 @@ fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
 /// Erase a validated data folder so that a retry can always finish, and so that no
 /// launch can start in it while it goes:
 /// 1. write `.cashpilot-erasing` (a takeover that sees it refuses with `erasing`);
-/// 2. remove every other entry while `.takeover.lock` is held;
+/// 2. check that lock again, after the marker and before each entry, and remove every
+///    other entry while `.takeover.lock` is held. A folder that replaced ours loses the
+///    marker of this run and stays;
 /// 3. rename the folder, with the marker and the lock file still inside, to a sibling
 ///    tombstone. On Unix the lock is held across the rename. Windows refuses to rename
 ///    a folder with an open handle inside, so the lock is released just before the
@@ -2387,12 +2404,9 @@ fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
 /// because a new installation may already be there.
 ///
 /// This protects against processes that respect `.takeover.lock` (takeover, another
-/// cleanup). A process that ignores the lock can still swap the folder after the last
-/// lock check. Swapped in before the marker write, the new folder gets this run's
-/// marker, step 4 accepts it and it is erased. Swapped in after the marker write and
-/// before the rename, step 2 removes its entries before step 4 notices and puts the
-/// emptied folder back. Only a lock that the OS enforces against every process would
-/// close that window.
+/// cleanup). A process that ignores the lock can still swap the folder between one check
+/// of step 2 and the removal right after it. The new folder then loses that one entry.
+/// Only a lock that the OS enforces against every process would close that window.
 fn erase_data_folder(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
@@ -2447,12 +2461,8 @@ fn clear_and_rename_to_tombstone(
         // appeared since is another installation: it is not erased.
         return Err(EraseError::Replaced);
     };
-    match installation_lock_still_current(app_dir, Some(&lock)) {
-        Ok(()) => {}
-        Err(LockCheck::Replaced) => return Err(EraseError::Replaced),
-        Err(LockCheck::Error(err)) => return Err(EraseError::InPlace(err)),
-    }
-    clear_and_rename_locked(app_dir, hooks, lock).map_err(EraseError::InPlace)
+    installation_lock_still_current(app_dir, Some(&lock))?;
+    clear_and_rename_locked(app_dir, hooks, lock)
 }
 
 /// [`clear_and_rename_to_tombstone`] once the lock is checked.
@@ -2460,8 +2470,15 @@ fn clear_and_rename_locked(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
     lock: HeldFolder,
-) -> Result<PathBuf, String> {
-    write_erase_marker(app_dir, hooks)?;
+) -> Result<PathBuf, EraseError> {
+    let marked = write_erase_marker(app_dir, hooks);
+    let still_ours = installation_lock_still_current(app_dir, Some(&lock));
+    // The marker went into the folder of another installation, which it would block.
+    if matches!(still_ours, Err(LockCheck::Replaced)) && holds_our_erase_marker(app_dir) {
+        let _ = fs::remove_file(app_dir.join(ERASE_MARKER_FILE));
+    }
+    still_ours?;
+    marked?;
     let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -2472,6 +2489,7 @@ fn clear_and_rename_locked(
         {
             continue;
         }
+        installation_lock_still_current(app_dir, Some(&lock))?;
         let path = entry.path();
         let ft = entry
             .file_type()

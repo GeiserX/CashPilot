@@ -135,6 +135,8 @@ pub struct ServerJobs {
     /// Jobs that already printed an error line for their current run (so `observe`
     /// does not print a duplicate `Scheduler job ... failed` line for the same event).
     logged_job_errors: Arc<Mutex<std::collections::BTreeSet<Job>>>,
+    /// Services named in the last log line about readings without a USD rate.
+    logged_unpriced: Arc<Mutex<std::collections::BTreeSet<String>>>,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -179,6 +181,7 @@ impl ServerJobs {
             fleet_key: Default::default(),
             restore_sweep: Default::default(),
             logged_job_errors: Default::default(),
+            logged_unpriced: Default::default(),
         }
     }
 

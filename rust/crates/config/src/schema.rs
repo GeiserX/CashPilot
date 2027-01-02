@@ -485,11 +485,11 @@ static KEYS: &[Key] = &[
     Key {
         default: Default::Value("cashpilot"),
         blank: Some("no prefix"),
-        doc: "Prefix of earner container names, as `<prefix>-<service>`.",
+        doc: "Starts the device name that a service registers with its provider when a deploy names no host, as `<prefix>-<code of the box>`. Container names stay `cashpilot-<service>`.",
         example: "earn",
         ..key_(
             "CASHPILOT_HOSTNAME_PREFIX",
-            "Container prefix",
+            "Device name prefix",
             Server,
             Type::Text,
         )
@@ -579,9 +579,9 @@ static KEYS: &[Key] = &[
         ..key_("CASHPILOT_DRIFT_WARNINGS", "Drift warnings", Both, BOOL)
     },
     Key {
-        default: Default::Value("info"),
-        invalid: Invalid::Fallback("info"),
-        doc: "Log verbosity and format (`error`, `warn`, `info`, `debug` or `trace`, optionally followed by `,json`).",
+        status: Status::Removed("it never changed the log"),
+        platforms: platform::NONE,
+        doc: "No longer used.",
         example: "info,json",
         ..key_("CASHPILOT_LOG", "Log level and format", Both, Type::Text)
     },
@@ -623,7 +623,7 @@ static KEYS: &[Key] = &[
     Key {
         default: Default::Value("permissive"),
         invalid: Invalid::Fallback("permissive"),
-        doc: "`strict` accepts only worker addresses in `CASHPILOT_WORKER_ALLOWED_HOSTS`. `permissive` also accepts LAN and Tailscale addresses.",
+        doc: "`strict` accepts only worker addresses in `CASHPILOT_WORKER_ALLOWED_HOSTS`. `permissive` accepts any address except loopback, link-local and cloud metadata ones. In both, a public address needs `https`.",
         example: "strict",
         ..key_(
             "CASHPILOT_WORKER_URL_POLICY",
@@ -846,8 +846,8 @@ static KEYS: &[Key] = &[
         ..key_("CASHPILOT_PORT", "Advertised port", Worker, Type::Integer)
     },
     Key {
-        doc: "Set by the Secure VM installer: the id of the box this VM serves.",
-        example: "a1b2c3",
+        doc: "Set by the Secure VM installer: the name of the box this VM serves.",
+        example: "living-room",
         platforms: platform::VM,
         ..key_("CASHPILOT_SECURE_VM_OF", "Secure VM of", Worker, Type::Text)
     },
@@ -943,8 +943,7 @@ static KEYS: &[Key] = &[
         )
     },
     Key {
-        default: Default::Derived("the compose project's working_dir label"),
-        doc: "The folder that holds the compose file, as the host sees it.",
+        doc: "The folder that holds the compose file, as the host sees it, without a trailing slash. The in-app update needs it.",
         example: "/opt/cashpilot",
         ..key_(
             "CASHPILOT_COMPOSE_DIR",
@@ -969,7 +968,7 @@ static KEYS: &[Key] = &[
         default: Default::Dashboard("announce"),
         kind: Kind::Dashboard,
         invalid: Invalid::Fallback("locked"),
-        doc: "`managed` lets the dashboard update this box. Any other value locks updates to announcements, spaces alone included. Unset, the dashboard's setting for the box applies.",
+        doc: "`announce` makes this box refuse updates from the dashboard. So does any other value, spaces alone included, except `managed`. With `managed` or unset, the dashboard's setting for the box applies.",
         example: "announce",
         meaning: Some(upgrade_meaning),
         ..key_(
@@ -1009,7 +1008,7 @@ static KEYS: &[Key] = &[
     },
     Key {
         invalid: Invalid::Skip,
-        doc: "Public IPv4 addresses and host names, comma-separated, that isolated earners may still reach.",
+        doc: "Public IPv4 addresses and host names, comma-separated, of your other internet lines. The fence drops the earners' traffic to each of them, as it drops this box's own public address.",
         example: "1.1.1.1,exit.example",
         ..key_("CASHPILOT_FENCE_EXITS", "Fence exits", Worker, Type::List)
     },
@@ -1085,7 +1084,7 @@ static KEYS: &[Key] = &[
     Key {
         kind: Kind::Dashboard,
         invalid: Invalid::Fallback("the dashboard's setting"),
-        doc: "A container runtime for every earner, such as `runsc`. Set here, it wins over the dashboard's choice.",
+        doc: "A container runtime, such as `runsc`, for earners on bridge networking. Services on the host's network do not use it. Set here, it wins over the dashboard's choice.",
         example: "runsc",
         platforms: platform::STANDARD | platform::VM,
         ..key_(
@@ -1111,7 +1110,7 @@ static KEYS: &[Key] = &[
     Key {
         default: Default::Derived("the worker's own image"),
         invalid: Invalid::Fallback("the worker's own image"),
-        doc: "The image of short-lived helper containers.",
+        doc: "The image of short-lived helper containers, for when the worker cannot see its own container. Otherwise they use the worker's own image.",
         example: "drumsergio/cashpilot-worker:4.0.0",
         platforms: platform::STANDARD | platform::HA,
         ..key_(

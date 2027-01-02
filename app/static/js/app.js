@@ -1270,7 +1270,12 @@ const CP = (() => {
 
   const _deviceLinkUrls = new Map();
 
-  function _reconcileDeviceLink(slug, inUse) {
+  // The deploy answer leaves the address empty when the server could not tell that
+  // the service is in use. A later read that can (svc.in_use) fills it from the
+  // catalog's device_link, whose only placeholder is the device id.
+  function _reconcileDeviceLink(slug, svc) {
+    const inUse = svc ? svc.in_use : null;
+    const link = (svc && svc.device_link) || {};
     const box = document.getElementById(`device-link-${escapeHtml(slug)}`);
     if (!box) return;
     const urls = _deviceLinkUrls.get(slug);
@@ -1278,9 +1283,10 @@ const CP = (() => {
       const existing = el.querySelector('a[data-device-link], a[href]');
       if (inUse !== true) {
         if (existing) existing.remove();
-      } else if (!existing && urls) {
-        const rawUrl = urls.get(el.dataset.deviceId);
-        const href = rawUrl ? accountLink(null, rawUrl) : '';
+      } else if (!existing && urls && urls.has(el.dataset.deviceId)) {
+        const id = el.dataset.deviceId;
+        const rawUrl = urls.get(id) || String(link.url || '').replaceAll(`\${${link.id_env}}`, () => encodeURIComponent(id));
+        const href = rawUrl.includes('${') ? '' : accountLink(null, rawUrl);
         if (href) {
           el.insertAdjacentHTML(
             'beforeend',
@@ -1308,7 +1314,7 @@ const CP = (() => {
     _detailSvc = fresh;
     const links = modal.querySelector('.sd-links');
     if (links) links.innerHTML = sdLinksHtml(fresh);
-    _reconcileDeviceLink(slug, fresh.in_use);
+    _reconcileDeviceLink(slug, fresh);
     await loadDailyRewardCard(fresh);
   }
 
@@ -1354,7 +1360,7 @@ const CP = (() => {
         _setupServices.set(slug, updated);
         region.innerHTML = _setupSignupHtml(updated);
       }
-      _reconcileDeviceLink(slug, updated ? updated.in_use : null);
+      _reconcileDeviceLink(slug, updated);
     });
     shown.forEach(slug => {
       const fresh = bySlug.get(slug);
@@ -6191,9 +6197,7 @@ const CP = (() => {
     const todo = links.filter(l => !l.registered);
     const done = links.filter(l => l.registered);
     const urls = new Map();
-    todo.forEach(l => {
-      if (l.url) urls.set(String(l.id), l.url);
-    });
+    todo.forEach(l => urls.set(String(l.id), l.url || ''));
     _deviceLinkUrls.set(slug, urls);
     const item = (l, linkBtn) => `
       <div class="device-link-item" data-device-id="${escapeHtml(l.id)}">

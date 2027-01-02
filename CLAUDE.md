@@ -30,6 +30,8 @@ uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8080
 
 # Run tests
 uv run pytest tests/
+# The dashboard JavaScript (app/static, app/templates), with Bun
+bun test tests/web
 
 # Run dev environment
 docker compose up -d
