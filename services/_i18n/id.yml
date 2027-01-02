@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "Anda dapat menambang ke alamat publik dalam koin pilihan Anda tanpa membuat akun."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock adalah platform DePIN (Decentralized Physical Infrastructure Network) yang memungkinkan Anda mendapatkan mata uang kripto dengan berbagi koneksi internet. Bagian dari ekosistem Web3 yang lebih luas. Tersedia image Docker komunitas tetapi tidak ada image resmi. Ekstensi browser adalah antarmuka utamanya.\n"
-  source: "10af70251bd4"
+  text: "Uprock adalah platform DePIN (Decentralized Physical Infrastructure Network) yang memungkinkan Anda mendapatkan mata uang kripto dengan berbagi koneksi internet. Bagian dari ekosistem Web3 yang lebih luas. Tersedia image Docker komunitas tetapi tidak ada image resmi. Berjalan sebagai aplikasi di Windows, macOS, Linux, Android, dan iOS, atau sebagai program baris perintah uprock dari npm.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "Berbagi internet DePIN - pembayaran kripto, utamanya ekstensi browser"
-  source: "8a2d46191a56"
+  text: "Berbagi internet DePIN - pembayaran kripto, aplikasi desktop dan ponsel"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "Penghasilan berbasis kripto/token. Tidak ada image Docker resmi — ekstensi browser adalah klien utamanya."
-  source: "efc9c728dbb6"
+  text: "Penghasilan berbasis kripto/token. Tidak ada image Docker resmi. Berjalan sebagai aplikasi di Windows, macOS, Linux, Android, dan iOS, atau sebagai program baris perintah uprock dari npm."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"

@@ -34,7 +34,7 @@ export function sessionDisclosureVersion(secureVM = false): string {
 
 // The platforms whose app never runs on this computer. The gate fails closed: a
 // manual-only app is asked unless its catalog list is non-empty and holds only these.
-// The lists are not reliable. Teneo and UpRock list a browser extension and ship a
+// The lists are not reliable. Teneo lists a browser extension and ships a
 // Windows app, and a missing list says nothing about where the app runs.
 const OFF_COMPUTER_PLATFORMS = ["android", "ios", "hardware"];
 

@@ -4328,14 +4328,14 @@ unmineable.rating.pros.1.text:
   text: "Ви можете майнити на публічну адресу в обраній монеті без створення акаунта."
   source: "c0b45001dc5c"
 uprock.description:
-  text: "Uprock — платформа DePIN (Decentralized Physical Infrastructure Network, децентралізована мережа фізичної інфраструктури), яка дає змогу заробляти криптовалюту, ділячись інтернет-підключенням. Частина ширшої екосистеми Web3. Є спільнотні Docker-образи, але офіційного образу немає. Основний інтерфейс — розширення для браузера.\n"
-  source: "10af70251bd4"
+  text: "Uprock — платформа DePIN (Decentralized Physical Infrastructure Network, децентралізована мережа фізичної інфраструктури), яка дає змогу заробляти криптовалюту, ділячись інтернет-підключенням. Частина ширшої екосистеми Web3. Є спільнотні Docker-образи, але офіційного образу немає. Працює як застосунок для Windows, macOS, Linux, Android та iOS або як програма командного рядка uprock з npm.\n"
+  source: "d37cc183b5b8"
 uprock.short_description:
-  text: "Обмін інтернетом DePIN — виплати в криптовалюті, основне — розширення для браузера"
-  source: "8a2d46191a56"
+  text: "Обмін інтернетом DePIN — виплати в криптовалюті, застосунки для комп'ютера й телефона"
+  source: "23e7d0d00ec9"
 uprock.earnings.notes:
-  text: "Заробіток у криптовалюті/токенах. Офіційного Docker-образу немає — основний клієнт — розширення для браузера."
-  source: "efc9c728dbb6"
+  text: "Заробіток у криптовалюті/токенах. Офіційного Docker-образу немає. Працює як застосунок для Windows, macOS, Linux, Android та iOS або як програма командного рядка uprock з npm."
+  source: "57baeafda615"
 uprock.payment.minimum_payout:
   text: "250 UPT"
   source: "3a851670634a"
