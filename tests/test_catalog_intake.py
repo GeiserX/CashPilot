@@ -515,3 +515,67 @@ class TestScaffold:
         data = yaml.safe_load(scaffold.render_yaml("mining", "new-pool", "New Pool", image, "2026-12-09"))
         assert catalog._validate(copy.deepcopy(data), tmp_path / "new-pool.yml") == []
         assert ("hosting_note" in data["requirements"]) == bool(image)
+
+
+BLOCK = {
+    "chrome_id": "flemjfpeajijmofcpgfgckfbmomdflck",
+    "terms": {"state": "not_addressed", "source": "https://example.com/terms", "checked_on": "2027-01-01"},
+    "one_per_household": True,
+    "home_connection_only": False,
+    "sign_in": {"key": "agentcfg", "field": "token"},
+}
+
+
+@pytest.mark.parametrize(
+    ("path", "value", "wanted"),
+    [
+        ("chrome_id", "FLEMJFPE", "chrome_id"),
+        ("chrome_id", None, "chrome_id"),
+        ("terms", None, "terms must say"),
+        ("terms", "not_addressed", "terms must say"),
+        ("terms.state", "allow_servers", "terms.state"),
+        ("terms.state", None, "terms.state"),
+        ("terms.source", "", "terms.source"),
+        ("terms.source", "http://example.com/terms", "terms.source"),
+        ("terms.checked_on", None, "terms.checked_on"),
+        ("terms.checked_on", "01.01.2027", "terms.checked_on"),
+        ("terms.note", "x", "unknown keys"),
+        ("one_per_household", "true", "one_per_household must be true or false"),
+        ("one_per_household", False, "do not allow servers"),
+        ("one_per_household", None, "do not allow servers"),
+        ("home_connection_only", "true", "home_connection_only must be true or false"),
+        ("home_conection_only", True, "unknown keys"),
+        ("sign_in.key", None, "sign_in must name the key"),
+        ("sign_in.field", 7, "sign_in.field"),
+    ],
+)
+def test_a_browser_extension_block_with_a_wrong_value_never_ships(path, value, wanted):
+    """The app takes each of these as the strict case, and the file is still wrong."""
+    entry = _with(platforms=["docker", "browser-extension"], browser_extension=copy.deepcopy(BLOCK))
+    assert intake.extension_findings(entry) == []
+    node = entry["browser_extension"]
+    *parents, leaf = path.split(".")
+    for key in parents:
+        node = node[key]
+    if value is None:
+        del node[leaf]
+    else:
+        node[leaf] = value
+    found = intake.extension_findings(entry)
+    assert any(wanted in f for f in found), found
+
+
+def test_a_browser_extension_block_needs_a_live_entry_and_its_platform(tmp_path, guides):
+    good = _with(platforms=["docker", "browser-extension"], browser_extension=copy.deepcopy(BLOCK))
+    assert intake.extension_findings(_with()) == []
+    assert intake.extension_findings({**good, "browser_extension": None}) == ["browser_extension must be a mapping"]
+    assert any("active or beta" in f for f in intake.extension_findings({**good, "status": "dead"}))
+    assert any("platforms" in f for f in intake.extension_findings({**good, "platforms": ["docker"]}))
+    # The whole check reads it, also for an entry on the baseline.
+    services = tmp_path / "services" / "depin"
+    services.mkdir(parents=True)
+    good["browser_extension"]["one_per_household"] = "true"
+    (services / "example.yml").write_text(yaml.safe_dump(good), encoding="utf-8")
+    for baseline in (set(), {"example"}):
+        findings = intake.check(tmp_path / "services", guides, baseline)
+        assert any("one_per_household must be true or false" in f for f in findings), findings
