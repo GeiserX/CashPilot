@@ -27,12 +27,13 @@ referral:
 docker:
   # Pinned by digest: the node holds NET_ADMIN, so the catalog refuses it any
   # image it has not named exactly (app/catalog.py). Bump tag and digest together.
-  image: "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23"
+  image: "mysteriumnetwork/myst:1.43.10-alpine@sha256:ab89c632767a79be984f95ffe5d64aeada9465737b8b8845b4843a0de9202f63"
   # Pinned by earlier releases (3.7.5 and older). A node on one of these keeps
   # running after an upgrade; a deploy uses only the image above. When the image
   # changes, add the old one here.
   earlier_images:
     - "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564"
+    - "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23"
   # gVisor cannot run this node (no iptables-nft, no kernel WireGuard), so an
   # operator default of CASHPILOT_CONTAINER_RUNTIME=runsc must not reach it.
   runtime: runc
