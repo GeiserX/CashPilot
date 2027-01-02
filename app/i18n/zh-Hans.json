@@ -831,6 +831,78 @@
     "text": "仍有机器使用此 ID 运行；请先在那里移除该服务",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "无法读取工作节点关于其浏览器的回复。",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "此浏览器正在进行另一项更改。请稍后重试。",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "服务器无法读取或保存其浏览器列表。原因见服务器日志。",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "浏览器“{browser}”已存在。",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "在服务器的目录中，{service} 不是浏览器扩展程序。",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "此工作节点上没有浏览器“{browser}”。",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "浏览器未在运行。请先启动它。",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "请先在“机群”页面配对此工作节点。其他机器上的浏览器只能通过固定的连接打开。",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "服务器无法读取此工作节点是否已配对。原因见服务器日志。",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "请登录仪表板以打开此页面。无法使用 API 密钥打开。",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "浏览器仍在启动。请稍后重试。",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "工作节点上仍有此浏览器。请重试。",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "工作节点无法执行此操作。原因见工作节点日志。",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "工作节点未及时响应。请稍后重试。",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "此浏览器已在允许的最多位置打开（{max}）。请关闭其中一个，然后重试。",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "您打开的浏览器屏幕已达到允许的最大数量（{max}）。请关闭其中一个，然后重试。",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "工作节点未及时响应。它可能仍在处理。",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "此工作节点的版本早于 4.1，无法运行浏览器。请先更新它。",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "不能删除你自己",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "主导航",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "浏览器",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "目录",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "你的新钱包",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "然后，在目录中打开一个属于浏览器扩展程序的服务，并将其添加到此浏览器。",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "名称",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "添加浏览器",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "添加浏览器",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "服务器",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "浏览器使用其所在服务器的连接，目前还不能使用代理。",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "这会让你退出此浏览器中的所有网站，并删除其扩展程序保存的内容，例如钱包。此操作无法撤销。",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "删除 {name} 及其登录？",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "浏览器会停止，其扩展程序不再赚取收益。其登录会保留在服务器上。",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "删除 {name}？",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "目前没有服务器可以运行浏览器。这需要一个 4.1 或更高版本的在线工作节点。",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "无法刷新列表。显示的是 {time} 的状态。",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "添加到此浏览器",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "扩展程序已添加。请打开浏览器并登录该扩展程序。",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "正在添加扩展程序。这可能需要一分钟。",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "该浏览器在你的服务器上运行，与你自己使用的浏览器相互独立。",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "打开浏览器",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "在你服务器上的浏览器中运行",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} 的版本早于 4.1，无法运行浏览器。请先更新它。",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "返回浏览器列表",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "正在连接浏览器。",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "连接已结束。浏览器仍在运行。一段时间无人使用时，连接也会结束。",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "全屏",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "选中此浏览器的屏幕时，按键会发送到此浏览器。按两次 Esc 可返回页面。",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "无法打开屏幕。其他机器上的工作节点必须先与此服务器配对，否则你输入的密码会在没有保护的情况下经过网络。",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "此浏览器未在运行。",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "发送",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "浏览器正在启动。",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "屏幕控制",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "输入文本",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "文本会在浏览器中选中的字段里输入一次，不会被保存。",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "要在浏览器中输入的文本或密码",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "提现",

@@ -831,6 +831,78 @@
     "text": "Masih ada mesin yang berjalan dengan ID ini; hapus dulu layanan di sana",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Jawaban worker tentang browsernya tidak dapat dibaca.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Perubahan lain pada browser ini sedang berjalan. Coba lagi sebentar lagi.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Server tidak dapat membaca atau menyimpan daftar browsernya. Alasannya ada di log server.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Browser \"{browser}\" sudah ada.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} bukan ekstensi browser dalam katalog server.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Tidak ada browser \"{browser}\" di worker ini.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Browser tidak berjalan. Mulai dulu browsernya.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Pasangkan dulu worker ini di halaman Armada. Browser di mesin lain hanya terbuka melalui sambungan yang dipatok.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Server tidak dapat membaca apakah worker ini sudah dipasangkan. Alasannya ada di log server.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Masuk ke dasbor untuk membuka halaman ini. Kunci API tidak dapat membukanya.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Browser masih dimulai. Coba lagi sebentar lagi.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Worker masih memiliki browser ini. Coba lagi.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Worker tidak dapat melakukannya. Alasannya ada di log worker.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker tidak menjawab tepat waktu. Coba lagi sebentar lagi.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Browser ini sudah terbuka di jumlah tempat maksimum yang diizinkan ({max}). Tutup salah satunya, lalu coba lagi.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Anda sudah membuka jumlah maksimum layar browser yang diizinkan ({max}). Tutup salah satunya, lalu coba lagi.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Worker tidak menjawab tepat waktu. Mungkin worker masih mengerjakannya.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Worker ini lebih lama dari 4.1 dan tidak dapat menjalankan browser. Perbarui dulu.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Tidak dapat menghapus diri sendiri",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "Utama",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Browser",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Katalog",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Dompet baru Anda",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Setelah itu, buka layanan yang merupakan ekstensi browser di katalog, lalu tambahkan ke browser ini.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Nama",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Tambah browser",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Tambah browser",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Server",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Browser memakai koneksi servernya. Browser belum dapat memakai proxy.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Ini mengeluarkan Anda dari setiap situs di browser ini dan menghapus apa yang disimpan ekstensinya, misalnya dompet. Tindakan ini tidak dapat dibatalkan.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Hapus {name} beserta login-nya?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Browser berhenti dan ekstensinya tidak lagi menghasilkan. Login-nya tetap ada di server.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Hapus {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Saat ini tidak ada server yang dapat menjalankan browser. Diperlukan worker versi 4.1 atau lebih baru yang sedang online.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Daftar tidak dapat diperbarui. Yang ditampilkan adalah keadaan pada {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Tambahkan ke browser ini",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Ekstensi sudah ditambahkan. Buka browser dan login di ekstensi itu.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Menambahkan ekstensi. Ini bisa memakan waktu satu menit.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Browser berjalan di server Anda, terpisah dari browser yang Anda pakai sendiri.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Buka browser",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Jalankan di browser pada server Anda",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} lebih lama dari 4.1 dan tidak dapat menjalankan browser. Perbarui dulu.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Kembali ke browser",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Menyambungkan ke browser.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "Sambungan berakhir. Browser tetap berjalan. Sambungan juga berakhir jika tidak dipakai selama beberapa waktu.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Layar penuh",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Tombol dikirim ke browser ini selama layarnya dipilih. Tekan Esc dua kali untuk kembali ke halaman.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Layar tidak dapat dibuka. Worker di mesin lain harus dipasangkan dulu dengan server ini, karena jika tidak, kata sandi yang Anda ketik akan melewati jaringan tanpa perlindungan.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Browser ini tidak berjalan.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Kirim",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Browser sedang dimulai.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Kontrol layar",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Ketik teks",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Teks diketik satu kali ke kolom yang dipilih di browser. Teks tidak disimpan.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Teks atau kata sandi untuk diketik di browser",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Cairkan",

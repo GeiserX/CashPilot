@@ -78,6 +78,9 @@ def project(side, case, html):
     badges = []
     if case.path != "/onboarding":
         tabs = ["/", "/fleet", "/catalog"]
+        if side == "Tower":
+            # Browsers came after the pinned Python release. Every role sees the tab.
+            tabs.append("/browsers")
         badges = [case.role]
         if case.role == "owner":
             tabs.extend(("/payouts", "/activity", "/settings"))

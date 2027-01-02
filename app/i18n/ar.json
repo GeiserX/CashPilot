@@ -831,6 +831,78 @@
     "text": "لا تزال آلة تعمل بهذا المعرّف؛ أزل الخدمة من هناك أولًا",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "تعذّرت قراءة رد العامل بشأن متصفحاته.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "يجري الآن تغيير آخر على هذا المتصفح. أعد المحاولة بعد قليل.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "تعذّر على الخادم قراءة قائمة متصفحاته أو حفظها. السبب مذكور في سجله.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "المتصفح \"{browser}\" موجود بالفعل.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} ليس إضافة متصفح في كتالوج الخادم.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "لا يوجد متصفح \"{browser}\" على هذا العامل.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "المتصفح لا يعمل. شغّله أولًا.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "اقرن هذا العامل أولًا من صفحة الأسطول. لا يُفتح متصفح على جهاز آخر إلا عبر الاتصال المثبّت.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "تعذّر على الخادم قراءة ما إذا كان هذا العامل مقترنًا. السبب مذكور في سجله.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "سجّل الدخول إلى لوحة التحكم لفتح هذه الصفحة. لا يمكن فتحها بمفتاح API.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "لا يزال المتصفح قيد بدء التشغيل. أعد المحاولة بعد قليل.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "لا يزال هذا المتصفح موجودًا على العامل. أعد المحاولة.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "تعذّر على العامل تنفيذ ذلك. السبب مذكور في سجله.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "لم يرد العامل في الوقت المحدد. أعد المحاولة بعد قليل.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "هذا المتصفح مفتوح بالفعل في أقصى عدد مسموح به من الأماكن ({max}). أغلق أحدها ثم حاول مرة أخرى.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "لديك بالفعل أقصى عدد مسموح به من شاشات المتصفح المفتوحة ({max}). أغلق إحداها ثم حاول مرة أخرى.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "لم يرد العامل في الوقت المحدد. ربما لا يزال يعمل على ذلك.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "هذا العامل أقدم من 4.1 ولا يمكنه تشغيل المتصفحات. حدّثه أولًا.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "لا يمكنك حذف نفسك",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "الرئيسية",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "المتصفحات",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "الكتالوج",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "محفظتك الجديدة",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "بعد ذلك، افتح من الكتالوج خدمة تكون إضافة متصفح، ثم أضفها إلى هذا المتصفح.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "الاسم",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "إضافة متصفح",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "إضافة متصفح",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "الخادم",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "يستخدم المتصفح اتصال خادمه. لا يمكنه استخدام وكيل بعد.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "يؤدي هذا إلى تسجيل خروجك من كل المواقع في هذا المتصفح وحذف ما حفظته إضافاته، مثل محفظة. لا يمكن التراجع عن ذلك.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "هل تريد حذف {name} وعمليات تسجيل الدخول فيه؟",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "يتوقف المتصفح ولا تعود إضافاته تكسب. تبقى عمليات تسجيل الدخول فيه على الخادم.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "هل تريد حذف {name}؟",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "لا يمكن لأي خادم تشغيل متصفح الآن. يلزم وجود عامل متصل من الإصدار 4.1 أو أحدث.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "تعذّر تحديث القائمة. تعرض القائمة الحالة عند {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "إضافة إلى هذا المتصفح",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "تمت إضافة الإضافة. افتح المتصفح وسجّل الدخول إليها.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "تجري إضافة الإضافة. قد يستغرق ذلك دقيقة.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "يعمل المتصفح على خادمك، منفصلًا عن المتصفح الذي تستخدمه بنفسك.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "فتح المتصفح",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "تشغيلها في متصفح على خادمك",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} أقدم من 4.1 ولا يمكنه تشغيل المتصفحات. حدّثه أولًا.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "العودة إلى المتصفحات",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "يجري الاتصال بالمتصفح.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "انتهى الاتصال. يستمر المتصفح في العمل. ينتهي الاتصال أيضًا عندما لا يستخدمه أحد لبعض الوقت.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "ملء الشاشة",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "تذهب ضغطات المفاتيح إلى هذا المتصفح ما دامت شاشته محددة. اضغط Esc مرتين للعودة إلى الصفحة.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "تعذّر فتح الشاشة. يجب أولًا اقتران العامل الموجود على جهاز آخر بهذا الخادم، وإلا فستمر كلمات المرور التي تكتبها عبر الشبكة دون حماية.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "هذا المتصفح لا يعمل.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "إرسال",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "المتصفح قيد بدء التشغيل.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "عناصر التحكم في الشاشة",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "كتابة نص",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "يُكتب النص مرة واحدة في الحقل المحدد في المتصفح. ولا يتم حفظه.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "النص أو كلمة المرور المراد كتابتها في المتصفح",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "سحب الأرباح",

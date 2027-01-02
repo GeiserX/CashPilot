@@ -262,6 +262,8 @@ new Function('document', 'CP', 'window', readFileSync('app/static/js/delegate.js
 const row = {
   dataset: {action: 'toggleInstances', a1: 'honeygain', a2: 'event'},
   hasAttribute: () => false,
+  // It is not on the browsers page, which runs its own actions.
+  closest: () => null,
 };
 const click = target => ({target, stopPropagation() {}, preventDefault() {}});
 // A click on a plain cell: the only element at or above it with data-action is the row.

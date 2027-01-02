@@ -1,0 +1,44 @@
+/* The browsers page and the screen of one browser. The cards come with their own styles from
+   rust/crates/desktops-ui. */
+.browsers-page { inline-size: 100%; }
+.browsers-page > .inline-note { margin: 14px auto 0; max-inline-size: 68rem; }
+.browsers-old { max-inline-size: 70rem; margin: 0 auto 1rem; padding-inline: clamp(.875rem, 3.5vw, 2.5rem); color: var(--text-secondary); }
+.cpb-error { margin: 0; color: var(--error); overflow-wrap: anywhere; }
+.cp-browsers [aria-disabled="true"] { opacity: .55; cursor: progress; }
+.cp-browsers summary:focus-visible, .cp-browsers a:focus-visible { outline: 2px solid var(--accent-secondary); outline-offset: 2px; }
+.cp-browsers { inline-size: 100%; }
+.cp-browsers .cpb-actions { align-items: baseline; }
+.cp-browsers .cpb-actions > details { max-inline-size: 100%; }
+/* These two say a whole sentence, which is long in some languages. */
+.cp-browsers .cpb-actions > details .btn { max-inline-size: 100%; block-size: auto; min-block-size: 28px; padding-block: 4px; white-space: normal; text-align: start; }
+#browser-add { inline-size: min(30rem, calc(100vw - 24px)); }
+#browser-add .form-group { margin: 0; }
+
+/* The screen takes what the top bar leaves. */
+body[data-page="browser-view"] .main-content { block-size: 100dvh; display: flex; flex-direction: column; }
+body[data-page="browser-view"] .page-foot { display: none; }
+.browser-view {
+  position: relative; flex: 1; min-block-size: 0;
+  display: flex; flex-direction: column;
+  background: var(--bg-primary); color: var(--text-primary);
+}
+.browser-view .cpb-viewer { flex: 1; min-block-size: 0; block-size: auto; inline-size: 100%; gap: .5rem; }
+.browser-view .cpb-viewer > header { justify-content: flex-start; }
+.browser-view h1 { font-size: 1.1rem; }
+.browser-tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-inline-start: auto; }
+.browser-type { order: 1; padding: .5rem; border-block-start: 1px solid var(--border-color); }
+.browser-type-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.browser-type-row .form-input { flex: 1 1 12rem; min-inline-size: 0; }
+.browser-hint { order: 2; margin: 0; padding: 0 .5rem .5rem; font-size: var(--fs-1); color: var(--text-secondary); }
+.browser-view:not(.is-connected) .browser-hint { display: none; }
+/* The picture keeps its own direction on a page in Arabic. */
+#cpb-screen { direction: ltr; overflow: hidden; }
+#cpb-screen:focus-within { outline: 2px solid var(--accent-secondary); outline-offset: 1px; }
+.browser-view:not(.is-connected) #cpb-screen { visibility: hidden; }
+.browser-state {
+  position: absolute; inset-block: 4rem 1rem; inset-inline: 0; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem;
+  padding: 1rem; text-align: center; pointer-events: none;
+}
+.browser-state > * { pointer-events: auto; max-inline-size: 36rem; margin: 0; overflow-wrap: anywhere; }
+.browser-state[hidden], .browser-type[hidden], .browser-tools[hidden], .browser-state > [hidden] { display: none; }

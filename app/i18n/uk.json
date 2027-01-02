@@ -831,6 +831,78 @@
     "text": "Якась машина досі працює з цим ID; спершу видаліть сервіс там",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Не вдалося прочитати відповідь воркера про його браузери.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Цей браузер уже змінює інший запит. Спробуйте ще раз трохи згодом.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Серверу не вдалося прочитати або зберегти свій список браузерів. Причину вказано в його журналі.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Браузер «{browser}» уже існує.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} не є розширенням браузера в каталозі сервера.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "На цьому воркері немає браузера «{browser}».",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Браузер не запущено. Спершу запустіть його.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Спершу виконайте сполучення цього воркера на сторінці «Парк». Браузер на іншій машині відкривається лише через закріплене з'єднання.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Серверу не вдалося прочитати, чи виконано сполучення цього воркера. Причину вказано в його журналі.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_sign_in": {
+    "text": "Увійдіть у панель, щоб відкрити цю сторінку. З ключем API її відкрити не можна.",
+    "source": "1f7bff509931"
+  },
+  "api.browser_starting": {
+    "text": "Браузер ще запускається. Спробуйте ще раз трохи згодом.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Цей браузер досі є на воркері. Спробуйте ще раз.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Воркеру не вдалося це зробити. Причину вказано в його журналі.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Воркер не відповів вчасно. Спробуйте ще раз трохи згодом.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_viewers_browser": {
+    "text": "Цей браузер уже відкрито в максимально дозволеній кількості місць ({max}). Закрийте одне з них і спробуйте ще раз.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "У вас уже відкрито максимально дозволену кількість екранів браузера ({max}). Закрийте один із них і спробуйте ще раз.",
+    "source": "feac9fe5d4ad"
+  },
+  "api.browser_worker_silent": {
+    "text": "Воркер не відповів вчасно. Можливо, він ще виконує запит.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Цей воркер старіший за версію 4.1 і не може запускати браузери. Спершу оновіть його.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Неможливо видалити себе",
     "source": "9913ca7b8468"
@@ -6359,6 +6431,10 @@
     "text": "Головне меню",
     "source": "eb814be3ca3b"
   },
+  "base.nav.browsers": {
+    "text": "Браузери",
+    "source": "10dc53cfb5ca"
+  },
   "base.nav.catalog": {
     "text": "Каталог",
     "source": "3877d14889a9"
@@ -6474,6 +6550,134 @@
   "base.wallet.title": {
     "text": "Ваш новий гаманець",
     "source": "66c21b6a6144"
+  },
+  "browsers.add.hint": {
+    "text": "Потім відкрийте в каталозі сервіс, який є розширенням браузера, і додайте його до цього браузера.",
+    "source": "f5c359a63db5"
+  },
+  "browsers.add.name": {
+    "text": "Назва",
+    "source": "dcd1d5223f73"
+  },
+  "browsers.add.submit": {
+    "text": "Додати браузер",
+    "source": "3c771401ad49"
+  },
+  "browsers.add.title": {
+    "text": "Додати браузер",
+    "source": "6e23b25b17fa"
+  },
+  "browsers.add.worker": {
+    "text": "Сервер",
+    "source": "aef7de28d529"
+  },
+  "browsers.connection": {
+    "text": "Браузер використовує підключення свого сервера. Проксі він поки що використовувати не може.",
+    "source": "7a40cddb3e47"
+  },
+  "browsers.delete.all_text": {
+    "text": "Ви вийдете з усіх сайтів у цьому браузері, і все, що зберегли його розширення, наприклад гаманець, буде видалено. Це неможливо скасувати.",
+    "source": "904ac348faa7"
+  },
+  "browsers.delete.all_title": {
+    "text": "Видалити {name} і його входи?",
+    "source": "460820e26063"
+  },
+  "browsers.delete.keep_text": {
+    "text": "Браузер зупиниться, і його розширення більше не зароблятимуть. Його входи залишаться на сервері.",
+    "source": "6239a8ec7b33"
+  },
+  "browsers.delete.title": {
+    "text": "Видалити {name}?",
+    "source": "a4b982a9e0bc"
+  },
+  "browsers.no_worker": {
+    "text": "Зараз жоден сервер не може запустити браузер. Потрібен воркер версії 4.1 або новішої, який перебуває онлайн.",
+    "source": "1ef3e81c1397"
+  },
+  "browsers.stale": {
+    "text": "Не вдалося оновити список. Показано стан на {time}.",
+    "source": "1e63e188ad55"
+  },
+  "browsers.target.add": {
+    "text": "Додати до цього браузера",
+    "source": "7f441f28ee5b"
+  },
+  "browsers.target.added": {
+    "text": "Розширення додано. Відкрийте браузер і увійдіть у ньому в акаунт.",
+    "source": "7b2a09604e18"
+  },
+  "browsers.target.adding": {
+    "text": "Розширення додається. Це може тривати хвилину.",
+    "source": "41c89f033f2a"
+  },
+  "browsers.target.hint": {
+    "text": "Браузер працює на вашому сервері, окремо від того, яким користуєтеся ви.",
+    "source": "2929c85c514f"
+  },
+  "browsers.target.open": {
+    "text": "Відкрити браузер",
+    "source": "0568e2f702fa"
+  },
+  "browsers.target.title": {
+    "text": "Запустити в браузері на вашому сервері",
+    "source": "b012ffa588fb"
+  },
+  "browsers.too_old": {
+    "text": "{worker} старіший за версію 4.1 і не може запускати браузери. Спершу оновіть його.",
+    "source": "80a262dbd1f0"
+  },
+  "browsers.view.back": {
+    "text": "Назад до браузерів",
+    "source": "0f2d8b45b8df"
+  },
+  "browsers.view.connecting": {
+    "text": "Підключення до браузера.",
+    "source": "bcfea6433ab9"
+  },
+  "browsers.view.ended": {
+    "text": "З'єднання завершено. Браузер працює далі. З'єднання завершується й тоді, коли ним певний час ніхто не користується.",
+    "source": "6d2648dc1df6"
+  },
+  "browsers.view.full_screen": {
+    "text": "Повний екран",
+    "source": "674fe2acd0d5"
+  },
+  "browsers.view.leave_hint": {
+    "text": "Клавіші передаються цьому браузеру, доки вибрано його екран. Щоб повернутися на сторінку, двічі натисніть Esc.",
+    "source": "1c1abb46975d"
+  },
+  "browsers.view.no_way": {
+    "text": "Не вдалося відкрити екран. Воркер на іншій машині спершу потрібно сполучити з цим сервером, інакше паролі, які ви вводите, пройдуть мережею без захисту.",
+    "source": "5f9690b570b2"
+  },
+  "browsers.view.not_running": {
+    "text": "Цей браузер не запущено.",
+    "source": "401fcc491553"
+  },
+  "browsers.view.send": {
+    "text": "Надіслати",
+    "source": "f6f4688ff23d"
+  },
+  "browsers.view.starting": {
+    "text": "Браузер запускається.",
+    "source": "bdc863ffda01"
+  },
+  "browsers.view.tools": {
+    "text": "Керування екраном",
+    "source": "2e7f0103803b"
+  },
+  "browsers.view.type": {
+    "text": "Ввести текст",
+    "source": "55743780412d"
+  },
+  "browsers.view.type_hint": {
+    "text": "Текст вводиться один раз у поле, вибране в браузері. Він не зберігається.",
+    "source": "4fd9bcdc1c49"
+  },
+  "browsers.view.type_label": {
+    "text": "Текст або пароль для введення в браузері",
+    "source": "110a82394afb"
   },
   "cashout.guide_link": {
     "text": "Вивести",
