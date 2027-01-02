@@ -53,7 +53,8 @@ jobs:
           bun-version: "1.3.14"
 
       - name: Check the Desktop's texts, links and Rust names
-        run: bun test tests/desktop
+        # They read a few hundred files, which takes a slow disk longer than Bun's 5 seconds.
+        run: bun test --timeout 60000 tests/desktop
 
       # Nothing here parsed the JavaScript, and pytest cannot: appending a
       # syntax error to app.js leaves the whole suite green. What ships in that
