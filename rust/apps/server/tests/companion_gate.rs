@@ -258,6 +258,18 @@ async fn real_companion_operations_satisfy_3x_parity() {
                 service.as_object_mut().unwrap().remove("browser_extension");
             }
         }
+        if path.starts_with("/api/workers") {
+            // 4.1 says how each Docker worker is linked. 3.x has no such field.
+            let workers = match &mut actual_body {
+                Value::Array(list) => list.iter_mut().collect(),
+                one => vec![one],
+            };
+            for worker in workers {
+                let link = worker.as_object_mut().unwrap().remove("link").unwrap();
+                let expected = json!({"state": "legacy", "id": null, "can_unpair": false});
+                assert_eq!(link, expected, "{path}");
+            }
+        }
         assert_response_body(path, &actual_body, expected_body);
     }
 

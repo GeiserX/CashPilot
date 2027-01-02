@@ -436,7 +436,7 @@ async fn get_enrollment_token(
                     let issued_at: Option<String> = r.get(3)?;
                     let confirmed: bool = r.get::<_, i64>(4)? != 0;
                     let url: String = r.get(5)?;
-                    let target = probe::ProbeTarget { url, encrypted_key:r.get(6)?, info:r.get(7)? };
+                    let target = probe::ProbeTarget { worker_id: id, url, encrypted_key:r.get(6)?, info:r.get(7)? };
                     Ok((json!({
                         "id": id,
                         "name": name,
