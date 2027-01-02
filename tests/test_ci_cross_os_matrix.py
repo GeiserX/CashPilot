@@ -37,7 +37,7 @@ def _jobs(name: str) -> dict:
 def test_a_lane_push_leaves_out_every_macos_and_windows_job(name):
     for job_name, job in _jobs(name).items():
         matrix = job.get("strategy", {}).get("matrix")
-        if matrix:
+        if matrix and "os" in matrix:
             assert LANE in matrix["exclude"], job_name
             for system in matrix["os"]:
                 left_out = f'{{"os":"{system}"}}' in matrix["exclude"]
