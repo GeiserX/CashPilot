@@ -6012,8 +6012,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Stel het in volgens de instructies van de aanbieder zelf. CashPilot Club kan het saldo niet uitlezen, dus bekijk je inkomsten op het dashboard van de aanbieder.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Kon de diensten niet laden. Draait de API?",
@@ -6076,8 +6076,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Alleen {platforms} — bekijk je inkomsten op het dashboard van de aanbieder",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Gevolgde pool.</strong> CashPilot Club draait er geen miner voor. Richt je eigen miner op de pool, sla daarna je uitbetalingsadres op, en CashPilot Club leest het saldo dat de pool voor je aanhoudt.",

@@ -1,5 +1,5 @@
 ---
-source_hash: e458c584526e
+source_hash: c17df10d4c59
 ---
 # Aan de slag { #getting-started }
 
@@ -21,15 +21,15 @@ source_hash: e458c584526e
     ```
 
 - Een Linux-, macOS- of Windows-host (amd64 of arm64)
-- Minstens 1 GB vrij RAM voor CashPilotClub en de diensten die het beheert
-- **Eén CashPilotClub per Docker-host.** Zie de waarschuwing hieronder.
+- Minstens 1 GB vrij RAM voor CashPilot Club en de diensten die het beheert
+- **Eén CashPilot Club per Docker-host.** Zie de waarschuwing hieronder.
 
-!!! warning "Eén CashPilotClub per Docker-host"
-    Draai geen twee CashPilotClub-installaties op één Docker-host. De compose-bestanden
+!!! warning "Eén CashPilot Club per Docker-host"
+    Draai geen twee CashPilot Club-installaties op één Docker-host. De compose-bestanden
     gebruiken vaste containernamen (`cashpilot-ui`, `cashpilot-worker`,
     `cashpilot-socket-proxy`), dus een tweede kopie van het bestand mislukt op een
     naamconflict. Hernoem je ze om dat te omzeilen, dan delen de twee installaties nog steeds
-    de host. Elke worker beheert elke container die de labels van CashPilotClub
+    de host. Elke worker beheert elke container die de labels van CashPilot Club
     draagt, welke installatie hem ook heeft gemaakt. Elk dashboard toont,
     stopt en vervangt dus de verdien-apps van de andere. De twee delen ook het
     netwerk `cashpilot-isolated`, de namen van de verdien-apps (`cashpilot-<service>`),
@@ -80,7 +80,7 @@ LAN-adres](configuration.md#bind-the-dashboard-to-a-lan-address) of
 [Dashboard via HTTPS met Caddy of nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "Installatietoken voor de eerste start vereist"
-    Bij de eerste start maakt CashPilotClub een eenmalig installatietoken en schrijft het naar de logboeken van de container **cashpilot-ui**:
+    Bij de eerste start maakt CashPilot Club een eenmalig installatietoken en schrijft het naar de logboeken van de container **cashpilot-ui**:
 
     ```bash
     docker compose logs cashpilot-ui
@@ -104,7 +104,7 @@ Twee soorten diensten verdienen eerst een nadere blik: diensten die pas betalen 
 
 ### 4. Voeg diensten toe met de wizard { #4-add-services-with-the-wizard }
 
-Zodra het eigenaarsaccount bestaat, opent **Add services** (Diensten toevoegen) de installatiewizard; later opent de knop **+ Add service** (+ Dienst toevoegen) in de bovenbalk hem opnieuw. Kies categorieën en daarna diensten. Voor elke dienst toont de wizard een link **Sign Up** (Aanmelden), vraagt hij alleen de inloggegevens die die dienst nodig heeft (e-mail en wachtwoord, API-token, enzovoort) en laat hij je de workers kiezen waarop hij draait. Klik op **Deploy** (Uitrollen) en CashPilotClub haalt de image op, maakt de container en begint hem te bewaken.
+Zodra het eigenaarsaccount bestaat, opent **Add services** (Diensten toevoegen) de installatiewizard; later opent de knop **+ Add service** (+ Dienst toevoegen) in de bovenbalk hem opnieuw. Kies categorieën en daarna diensten. Voor elke dienst toont de wizard een link **Sign Up** (Aanmelden), vraagt hij alleen de inloggegevens die die dienst nodig heeft (e-mail en wachtwoord, API-token, enzovoort) en laat hij je de workers kiezen waarop hij draait. Klik op **Deploy** (Uitrollen) en CashPilot Club haalt de image op, maakt de container en begint hem te bewaken.
 
 ### 5. Volg het op het dashboard { #5-watch-it-on-the-dashboard }
 
@@ -114,8 +114,8 @@ Het dashboard toont elke uitgerolde dienst met zijn status en saldo, en de pagin
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilot Club UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilot Club Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -173,7 +173,7 @@ De webpoort van de UI in de container staat vast op `8080` (ingesteld via de `CM
     [standaard beveiligingsinstellingen](security-defaults.md) je afraadt.
 
 !!! warning "Toegang tot de Docker-socket"
-    De worker beheert dienstcontainers via Docker, maar mount `/var/run/docker.sock` niet. De container `cashpilot-socket-proxy` houdt de socket vast en geeft de worker alleen de aanroepen door die hij doet. Hij weigert geprivilegieerde containers en binds van hostmappen die je niet hebt opgegeven ([wat hij weigert](security-defaults.md#docker-socket-proxy)). De update in de app is opt-in: hij draait alleen met `CASHPILOT_COMPOSE_DIR=<this folder>` in de `.env` naast het compose-bestand, en die instelling laat containers de map binden, wat de proxy verzwakt ([wat dat kost](security-defaults.md#docker-socket-proxy)). Laat hem leeg en update met `docker compose pull && docker compose up -d`. De worker beheert nog steeds elke container op de host, dus draai CashPilotClub voor de beste beveiliging op een eigen machine of VLAN.
+    De worker beheert dienstcontainers via Docker, maar mount `/var/run/docker.sock` niet. De container `cashpilot-socket-proxy` houdt de socket vast en geeft de worker alleen de aanroepen door die hij doet. Hij weigert geprivilegieerde containers en binds van hostmappen die je niet hebt opgegeven ([wat hij weigert](security-defaults.md#docker-socket-proxy)). De update in de app is opt-in: hij draait alleen met `CASHPILOT_COMPOSE_DIR=<this folder>` in de `.env` naast het compose-bestand, en die instelling laat containers de map binden, wat de proxy verzwakt ([wat dat kost](security-defaults.md#docker-socket-proxy)). Laat hem leeg en update met `docker compose pull && docker compose up -d`. De worker beheert nog steeds elke container op de host, dus draai CashPilot Club voor de beste beveiliging op een eigen machine of VLAN.
 
 !!! tip "De geheime sleutel bewaren"
     Inloggegevens worden versleuteld met `CASHPILOT_ENCRYPTION_KEY`, **niet** met `CASHPILOT_SECRET_KEY`, die alleen inlogsessies ondertekent. De versleutelingssleutel wordt bij de eerste start automatisch gemaakt en bewaard in `/data/.fernet_key`. **Maak een back-up van dat bestand.** Wordt het volume zonder dat bestand opnieuw gemaakt, dan komt er een nieuwe sleutel en worden alle opgeslagen inloggegevens voorgoed onleesbaar. `CASHPILOT_ENCRYPTION_KEY` instellen is bedoeld om die back-up terug te zetten; het sleutelbestand wint altijd, dus hem instellen op een gezonde installatie verandert niets.
@@ -181,7 +181,7 @@ De webpoort van de UI in de container staat vast op `8080` (ingesteld via de `CM
 !!! tip "Wachtwoorden en geheimen in de UI"
     Wijzig je eigen wachtwoord wanneer je wilt via het avatarmenu -> **Change password** (Wachtwoord wijzigen) (voor alle rollen beschikbaar); daarmee word je uit je andere sessies uitgelogd. In **Settings** (Instellingen) zijn opgeslagen geheimen alleen-schrijven: vul een waarde in om hem te wijzigen, of laat het veld leeg om de bestaande te houden. Opgeslagen inloggegevens worden nooit naar de browser teruggestuurd.
 
-## CashPilotClub bijwerken { #updating-cashpilot }
+## CashPilot Club bijwerken { #updating-cashpilot }
 
 Het compose-bestand pint een major.minor-reeks, zoals `drumsergio/cashpilot:X.Y`, dus `pull` haalt de nieuwste patch van die reeks op:
 
@@ -198,14 +198,14 @@ nieuwste image op.
 **Vanuit het dashboard.** **Settings** (Instellingen), **About and updates** (Over en updates) voert dezelfde twee
 commando's voor je uit vanuit een kortlevende hulpcontainer. De hulpcontainer leest je
 compose-bestanden en de `.env` ernaast (of de bestanden die je met
-`--env-file` meegaf), nooit de shell waaruit je CashPilotClub startte. Stel dat je het startte met `CASHPILOT_UI_PORT=8088 docker compose up -d`.
+`--env-file` meegaf), nooit de shell waaruit je CashPilot Club startte. Stel dat je het startte met `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 De update zou het dashboard terugzetten op 8080, dus hij stopt en vertelt je waarom
 in plaats daarvan. Zet die waarde in `.env` en de knop werkt.
 
-Elke server begint op **Announce only** (Alleen aankondigen): CashPilotClub toont zijn nieuwe releases en werkt hem nooit bij. Zet **Updates from CashPilotClub** (Updates vanuit CashPilotClub) voor die server in dezelfde kaart op **Allowed** (Toegestaan) om de knop te krijgen.
+Elke server begint op **Announce only** (Alleen aankondigen): CashPilot Club toont zijn nieuwe releases en werkt hem nooit bij. Zet **Updates from CashPilot Club** (Updates vanuit CashPilot Club) voor die server in dezelfde kaart op **Allowed** (Toegestaan) om de knop te krijgen.
 
 !!! note "Je hoeft **niet** opnieuw te bouwen"
-    CashPilotClub levert kant-en-klare multi-arch-images op Docker Hub
+    CashPilot Club levert kant-en-klare multi-arch-images op Docker Hub
     ([`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot),
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker)).
     `docker compose build` / `--build` is alleen van belang als je bewust
@@ -235,15 +235,15 @@ bijvoorbeeld met een dagelijkse cron-regel:
 ```
 
 Of laat een auto-updater zoals [Watchtower](https://containrrr.dev/watchtower/)
-of [Diun](https://crazymax.dev/diun/) op de CashPilotClub-containers los. Die
-zijn optioneel. CashPilotClub levert geen updater mee.
+of [Diun](https://crazymax.dev/diun/) op de CashPilot Club-containers los. Die
+zijn optioneel. CashPilot Club levert geen updater mee.
 
 ### Oude images opruimen { #cleaning-up-old-images }
 
-CashPilotClub verwijdert een image alleen nadat een [image-update van een app](image-updates.md)
+CashPilot Club verwijdert een image alleen nadat een [image-update van een app](image-updates.md)
 hem heeft vervangen, en alleen op een worker met de rauwe Docker-socket. Anders kan elke
 update en elke keer opnieuw uitrollen de vorige image op de schijf achterlaten. Op een testvloot van drie servers kwamen de oude
-CashPilotClub- en verdien-app-images samen op ongeveer 3 GB. Dat is weinig naast
+CashPilot Club- en verdien-app-images samen op ongeveer 3 GB. Dat is weinig naast
 wat andere programma's op dezelfde host meestal achterlaten, dus kijk naar de
 hele host:
 
@@ -253,7 +253,7 @@ docker system df
 
 De waarde `RECLAIMABLE` op de regel `Images` is wat Docker zou kunnen vrijmaken.
 
-**Waarom CashPilotClub dit niet voor je doet.** De worker bereikt Docker via
+**Waarom CashPilot Club dit niet voor je doet.** De worker bereikt Docker via
 de socket-proxy. Voor images laat de proxy hem er één ophalen en er één op naam lezen,
 en niets anders. Hij kan de images van de host niet opsommen en er geen verwijderen. Een worker die
 dat wel kon, zou ook de images van elk ander programma op de host zien en verwijderen.
@@ -286,7 +286,7 @@ In cron slaat `--force` de bevestiging over.
     stopte en images die je lokaal bouwde en niet opnieuw kunt ophalen.
 
 **Stap 2: verwijder oude gepinde tags.** Een image die op een versie is gepind, houdt zijn tag
-nadat je naar een nieuwere bent gegaan, dus `prune` slaat hem over. Deze CashPilotClub-images zijn
+nadat je naar een nieuwere bent gegaan, dus `prune` slaat hem over. Deze CashPilot Club-images zijn
 gepind:
 
 | Repository | Wat hem pint |
@@ -338,7 +338,7 @@ Controleer de vrije ruimte op het bestandssysteem dat de map bevat die van toepa
 
 ## Ondersteunde diensten { #supported-services }
 
-CashPilotClub ondersteunt **<!-- n:live -->66<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
+CashPilot Club ondersteunt **<!-- n:live -->66<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
 
 - **Bandbreedte delen** (<!-- n:bandwidth -->18<!-- /n -->): deel je internetbandbreedte voor passief inkomen
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
@@ -347,7 +347,7 @@ CashPilotClub ondersteunt **<!-- n:live -->66<!-- /n --> diensten** die actief o
 - **Mining** (<!-- n:mining -->21<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
 - **Sensoren**: stream GNSS-correctiegegevens vanaf een [onocoy-station](guides/onocoy.md)
 
-Daarvan kunnen er **<!-- n:docker -->31<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt ook <!-- n:tracked -->32<!-- /n --> externe diensten (<!-- n:extension -->18<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->8<!-- /n --> GPU-nodes, <!-- n:mining_pools -->6<!-- /n --> miningpools). CashPilotClub leest hun saldo waar een collector bestaat. Nog eens <!-- n:manual_miners -->3<!-- /n --> miningvermeldingen linken naar externe installatiehandleidingen en dashboards van aanbieders.
+Daarvan kunnen er **<!-- n:docker -->31<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt ook <!-- n:tracked -->32<!-- /n --> externe diensten (<!-- n:extension -->18<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->8<!-- /n --> GPU-nodes, <!-- n:mining_pools -->6<!-- /n --> miningpools). CashPilot Club leest hun saldo waar een collector bestaat. Nog eens <!-- n:manual_miners -->3<!-- /n --> miningvermeldingen linken naar externe installatiehandleidingen en dashboards van aanbieders.
 
 Blader door de volledige catalogus in het onderdeel [Handleidingen per dienst](guides/index.md).
 
@@ -357,4 +357,4 @@ Blader door de volledige catalogus in het onderdeel [Handleidingen per dienst](g
 - [Vlootbeheer](fleet.md) -- Rol uit over meerdere servers
 - [Je thuisnetwerk beschermen](home-network-security.md) -- Houd de containers van je LAN af, en wanneer gVisor helpt
 - [Handleidingen per dienst](guides/index.md) -- Gedetailleerde installatie-instructies voor elke dienst
-- [CashPilotClub volledig verwijderen](uninstall.md) -- Verwijder alles wat het maakte, om opnieuw te beginnen of om te stoppen
+- [CashPilot Club volledig verwijderen](uninstall.md) -- Verwijder alles wat het maakte, om opnieuw te beginnen of om te stoppen

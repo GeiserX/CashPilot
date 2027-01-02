@@ -1,5 +1,5 @@
 ---
-source_hash: e458c584526e
+source_hash: c17df10d4c59
 ---
 # はじめに { #getting-started }
 
@@ -21,15 +21,15 @@ source_hash: e458c584526e
     ```
 
 - Linux、macOS、または Windows のホスト(amd64 または arm64)
-- CashPilotClub と管理対象のサービス用に、1 GB 以上の空き RAM
-- **Docker ホストごとに CashPilotClub は 1 つだけ。** 下の警告を参照してください。
+- CashPilot Club と管理対象のサービス用に、1 GB 以上の空き RAM
+- **Docker ホストごとに CashPilot Club は 1 つだけ。** 下の警告を参照してください。
 
-!!! warning "Docker ホストごとに CashPilotClub は 1 つだけ"
-    1 台の Docker ホストで CashPilotClub を 2 つインストールして動かさないでください。compose ファイルは
+!!! warning "Docker ホストごとに CashPilot Club は 1 つだけ"
+    1 台の Docker ホストで CashPilot Club を 2 つインストールして動かさないでください。compose ファイルは
     固定のコンテナ名(`cashpilot-ui`、`cashpilot-worker`、
     `cashpilot-socket-proxy`)を使うため、ファイルの 2 つ目のコピーは名前の
     衝突で失敗します。これを避けるために名前を変えても、2 つのインストールは
-    同じホストを共有したままです。各ワーカーは、CashPilotClub のラベルが付いたすべてのコンテナを、
+    同じホストを共有したままです。各ワーカーは、CashPilot Club のラベルが付いたすべてのコンテナを、
     どちらのインストールが作ったかに関係なく管理します。そのため、それぞれのダッシュボードが
     もう一方の収益アプリを一覧に表示し、停止し、置き換えてしまいます。2 つは
     `cashpilot-isolated` ネットワーク、収益アプリの名前(`cashpilot-<service>`)、
@@ -80,7 +80,7 @@ Bash で[ファイルを検証する Docker インストールコマンド](http
 [Caddy か nginx によるダッシュボードの HTTPS 化](configuration.md#dashboard-https-with-caddy-or-nginx)を参照してください。
 
 !!! warning "初回起動時のセットアップトークンが必要です"
-    初回起動時に、CashPilotClub は 1 回限りのセットアップトークンを生成し、**cashpilot-ui** コンテナのログに出力します。
+    初回起動時に、CashPilot Club は 1 回限りのセットアップトークンを生成し、**cashpilot-ui** コンテナのログに出力します。
 
     ```bash
     docker compose logs cashpilot-ui
@@ -104,7 +104,7 @@ Bash で[ファイルを検証する Docker インストールコマンド](http
 
 ### 4. ウィザードでサービスを追加する { #4-add-services-with-the-wizard }
 
-オーナーアカウントができると、**Add services** (サービスを追加)でセットアップウィザードが開きます。その後は、上部バーの **+ Add service** (+ サービスを追加)ボタンでもう一度開けます。カテゴリーを選び、次にサービスを選びます。ウィザードはサービスごとに **Sign Up** (登録)リンクを表示し、そのサービスに必要な認証情報だけ(メールアドレスとパスワード、API トークンなど)を尋ね、それを動かすワーカーを選ばせます。**Deploy** (デプロイ)をクリックすると、CashPilotClub がイメージを取得し、コンテナを作成して監視を始めます。
+オーナーアカウントができると、**Add services** (サービスを追加)でセットアップウィザードが開きます。その後は、上部バーの **+ Add service** (+ サービスを追加)ボタンでもう一度開けます。カテゴリーを選び、次にサービスを選びます。ウィザードはサービスごとに **Sign Up** (登録)リンクを表示し、そのサービスに必要な認証情報だけ(メールアドレスとパスワード、API トークンなど)を尋ね、それを動かすワーカーを選ばせます。**Deploy** (デプロイ)をクリックすると、CashPilot Club がイメージを取得し、コンテナを作成して監視を始めます。
 
 ### 5. ダッシュボードで確認する { #5-watch-it-on-the-dashboard }
 
@@ -114,8 +114,8 @@ Bash で[ファイルを検証する Docker インストールコマンド](http
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilot Club UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilot Club Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -172,7 +172,7 @@ graph LR
     どちらも[セキュリティの既定値](security-defaults.md)のページでやめるよう求めていることです。
 
 !!! warning "Docker ソケットへのアクセス"
-    ワーカーは Docker を通じてサービスのコンテナを管理しますが、`/var/run/docker.sock` はマウントしません。`cashpilot-socket-proxy` コンテナがソケットを保持し、ワーカーが行う呼び出しだけを通します。特権コンテナと、あなたが指定していないホストのフォルダーのバインドは拒否します([何を拒否するか](security-defaults.md#docker-socket-proxy))。アプリ内の更新はオプトインです。compose ファイルと同じ場所の `.env` に `CASHPILOT_COMPOSE_DIR=<this folder>` があるときだけ動きます。この設定によりコンテナがそのフォルダーをバインドできるようになり、プロキシの保護が弱まります([その代償](security-defaults.md#docker-socket-proxy))。設定しないままにして、`docker compose pull && docker compose up -d` で更新してください。それでもワーカーはホスト上のすべてのコンテナを制御するので、セキュリティを最大にするには CashPilotClub を専用のマシンか VLAN で動かしてください。
+    ワーカーは Docker を通じてサービスのコンテナを管理しますが、`/var/run/docker.sock` はマウントしません。`cashpilot-socket-proxy` コンテナがソケットを保持し、ワーカーが行う呼び出しだけを通します。特権コンテナと、あなたが指定していないホストのフォルダーのバインドは拒否します([何を拒否するか](security-defaults.md#docker-socket-proxy))。アプリ内の更新はオプトインです。compose ファイルと同じ場所の `.env` に `CASHPILOT_COMPOSE_DIR=<this folder>` があるときだけ動きます。この設定によりコンテナがそのフォルダーをバインドできるようになり、プロキシの保護が弱まります([その代償](security-defaults.md#docker-socket-proxy))。設定しないままにして、`docker compose pull && docker compose up -d` で更新してください。それでもワーカーはホスト上のすべてのコンテナを制御するので、セキュリティを最大にするには CashPilot Club を専用のマシンか VLAN で動かしてください。
 
 !!! tip "シークレットキーの保持"
     認証情報は `CASHPILOT_ENCRYPTION_KEY` で暗号化されます。`CASHPILOT_SECRET_KEY` では**ありません**。こちらはログインセッションに署名するだけです。暗号化キーは初回起動時に自動生成され、`/data/.fernet_key` に保存されます。**このファイルをバックアップしてください。** ボリュームをこのファイルなしで作り直すと、新しいキーが生成され、保存済みのすべての認証情報が永久に読めなくなります。`CASHPILOT_ENCRYPTION_KEY` を設定するのは、そのバックアップを復元するためです。キーファイルが常に優先されるので、正常なインスタンスで設定しても何も変わりません。
@@ -180,7 +180,7 @@ graph LR
 !!! tip "UI でのパスワードとシークレット"
     自分のパスワードは、アバターメニュー -> **Change password** (パスワードを変更)からいつでも変更できます(すべてのロールで利用可能)。変更すると、ほかのセッションはサインアウトされます。**Settings** (設定)では、保存済みのシークレットは書き込み専用です。変更するには値を入力し、今の値を残すには欄を空のままにします。保存された認証情報がブラウザーに送り返されることはありません。
 
-## CashPilotClub の更新 { #updating-cashpilot }
+## CashPilot Club の更新 { #updating-cashpilot }
 
 compose ファイルは `drumsergio/cashpilot:X.Y` のようにメジャー.マイナーのシリーズを固定しているので、`pull` はそのシリーズの最新パッチを取得します。
 
@@ -197,14 +197,14 @@ docker compose up -d
 **ダッシュボードから。** **Settings** (設定)の **About and updates** (情報と更新)は、
 短時間だけ動くヘルパーコンテナから同じ 2 つのコマンドを実行します。ヘルパーが読むのは
 compose ファイルとその隣の `.env`(または `--env-file` で渡したファイル)で、
-CashPilotClub を起動したシェルは読みません。たとえば `CASHPILOT_UI_PORT=8088 docker compose up -d` で起動したとします。
+CashPilot Club を起動したシェルは読みません。たとえば `CASHPILOT_UI_PORT=8088 docker compose up -d` で起動したとします。
 更新するとダッシュボードが 8080 に戻ってしまうので、更新は止まり、その理由を表示します。
 その値を `.env` に書けば、ボタンは動きます。
 
-どのサーバーも **Announce only** (通知のみ) で始まります。CashPilotClub は新しいリリースを表示しますが、更新はしません。ボタンを出すには、同じカードでそのサーバーの **Updates from CashPilotClub** (CashPilotClub からの更新) を **Allowed** (許可) にします。
+どのサーバーも **Announce only** (通知のみ) で始まります。CashPilot Club は新しいリリースを表示しますが、更新はしません。ボタンを出すには、同じカードでそのサーバーの **Updates from CashPilot Club** (CashPilot Club からの更新) を **Allowed** (許可) にします。
 
 !!! note "再ビルドは**必要ありません**"
-    CashPilotClub はビルド済みのマルチアーキテクチャのイメージを Docker Hub で配布しています
+    CashPilot Club はビルド済みのマルチアーキテクチャのイメージを Docker Hub で配布しています
     ([`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot)、
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker))。
     `docker compose build` / `--build` が関係するのは、`docker-compose.build.yml` を使って
@@ -233,15 +233,15 @@ CashPilotClub を起動したシェルは読みません。たとえば `CASHPIL
 ```
 
 または、[Watchtower](https://containrrr.dev/watchtower/) や
-[Diun](https://crazymax.dev/diun/) などの自動更新ツールを CashPilotClub のコンテナに対して動かします。これらは
-任意です。CashPilotClub には更新ツールは同梱されていません。
+[Diun](https://crazymax.dev/diun/) などの自動更新ツールを CashPilot Club のコンテナに対して動かします。これらは
+任意です。CashPilot Club には更新ツールは同梱されていません。
 
 ### 古いイメージの削除 { #cleaning-up-old-images }
 
-CashPilotClub がイメージを削除するのは、[アプリのイメージ更新](image-updates.md)でそのイメージが置き換えられた後だけで、
+CashPilot Club がイメージを削除するのは、[アプリのイメージ更新](image-updates.md)でそのイメージが置き換えられた後だけで、
 それも生の Docker ソケットを持つワーカーでだけです。それ以外の場合、更新や再デプロイのたびに、
 前のイメージがディスクに残ることがあります。3 台のサーバーのテスト用フリートでは、古い
-CashPilotClub と収益アプリのイメージは合計で約 3 GB でした。これは同じホストのほかのプログラムが
+CashPilot Club と収益アプリのイメージは合計で約 3 GB でした。これは同じホストのほかのプログラムが
 ふつう残していく量に比べれば小さいので、ホスト全体を確認してください。
 
 ```bash
@@ -250,7 +250,7 @@ docker system df
 
 `Images` の行の `RECLAIMABLE` の値が、Docker が解放できる量です。
 
-**CashPilotClub がこれを代わりにやらない理由。** ワーカーはソケットプロキシを通じて Docker に
+**CashPilot Club がこれを代わりにやらない理由。** ワーカーはソケットプロキシを通じて Docker に
 接続します。イメージについてプロキシが許可するのは、1 つを取得することと、1 つを名前で読むことだけです。
 ホストのイメージを一覧表示することも、削除することもできません。それができるワーカーは、
 ホスト上のほかのすべてのプログラムのイメージも見て削除できてしまいます。
@@ -282,7 +282,7 @@ cron では `--force` で確認を省略します。
     ローカルでビルドして再取得できないイメージも含まれます。
 
 **ステップ 2: 古い固定タグを削除する。** バージョンに固定したイメージは、新しいものに移った後も
-タグを保つので、`prune` はそれを飛ばします。次の CashPilotClub のイメージは固定されています。
+タグを保つので、`prune` はそれを飛ばします。次の CashPilot Club のイメージは固定されています。
 
 | リポジトリ | 何が固定しているか |
 |---|---|
@@ -329,7 +329,7 @@ containerd イメージストアでは、イメージは代わりに containerd 
 
 ## 対応サービス { #supported-services }
 
-CashPilotClub は、稼働中またはベータ版の **<!-- n:live -->66<!-- /n --> のサービス**に対応しています。カテゴリーは 6 つです。
+CashPilot Club は、稼働中またはベータ版の **<!-- n:live -->66<!-- /n --> のサービス**に対応しています。カテゴリーは 6 つです。
 
 - **帯域共有**(<!-- n:bandwidth -->18<!-- /n -->): インターネットの帯域を共有して不労所得を得ます
 - **DePIN**(<!-- n:depin -->15<!-- /n -->): 分散型物理インフラネットワーク
@@ -338,7 +338,7 @@ CashPilotClub は、稼働中またはベータ版の **<!-- n:live -->66<!-- /n
 - **マイニング**(<!-- n:mining -->21<!-- /n -->): マイナーをデプロイするか、支払い先アドレスでプールを追跡します([マイニング](mining.md))
 - **センサー**: [onocoy ステーション](guides/onocoy.md)から GNSS 補正データを配信します
 
-このうち **<!-- n:docker -->31<!-- /n -->** は、Docker で自動的にデプロイ・管理できます。さらに <!-- n:tracked -->32<!-- /n --> はカタログで追跡します(ブラウザー拡張機能、アプリ、または自分で管理するノードが <!-- n:extension -->18<!-- /n -->、GPU ノードが <!-- n:gpu -->8<!-- /n -->、マイニングプールが <!-- n:mining_pools -->6<!-- /n -->)。コレクターがあるものは、CashPilotClub がその残高を読み取ります。 別途、外部でのセットアップガイドやプロバイダーのダッシュボードへのリンクがあるマイニング項目が <!-- n:manual_miners -->3<!-- /n --> 件あります。
+このうち **<!-- n:docker -->31<!-- /n -->** は、Docker で自動的にデプロイ・管理できます。さらに <!-- n:tracked -->32<!-- /n --> はカタログで追跡します(ブラウザー拡張機能、アプリ、または自分で管理するノードが <!-- n:extension -->18<!-- /n -->、GPU ノードが <!-- n:gpu -->8<!-- /n -->、マイニングプールが <!-- n:mining_pools -->6<!-- /n -->)。コレクターがあるものは、CashPilot Club がその残高を読み取ります。 別途、外部でのセットアップガイドやプロバイダーのダッシュボードへのリンクがあるマイニング項目が <!-- n:manual_miners -->3<!-- /n --> 件あります。
 
 カタログ全体は[サービスガイド](guides/index.md)のセクションで見られます。
 
@@ -348,4 +348,4 @@ CashPilotClub は、稼働中またはベータ版の **<!-- n:live -->66<!-- /n
 - [フリートの管理](fleet.md) -- 複数のサーバーにデプロイする
 - [ホームネットワークを守る](home-network-security.md) -- コンテナを LAN から切り離す方法と、gVisor が役立つ場面
 - [サービスガイド](guides/index.md) -- サービスごとの詳しいセットアップ手順
-- [CashPilotClub を完全に削除する](uninstall.md) -- 作成されたものをすべて削除して、やり直すか使うのをやめる
+- [CashPilot Club を完全に削除する](uninstall.md) -- 作成されたものをすべて削除して、やり直すか使うのをやめる

@@ -481,6 +481,78 @@ bytelixir.rating.pros.2.text:
 bytelixir.rating.pros.3.text:
   text: "ByteLixir ने अप्रैल 2023 में अपने चालू Android और Windows कमाई ऐप का दस्तावेज़ प्रकाशित किया।"
   source: "3f7eeaad71d7"
+capacloud.description:
+  text: "CapaCloud एक GPU क्लाउड मार्केटप्लेस है जिसे CapaCloud Corp (Wyoming, USA) चलाती है। यह पूरे NVIDIA GPU मिनट के हिसाब से किराए पर देता है, और हर GPU मॉडल के लिए एक ही प्रकाशित रेट कार्ड है। बीटा के दौरान सिर्फ़ Community टियर खुला है, और भुगतान अभी स्वतंत्र रूप से सत्यापित नहीं हैं। होस्ट को NVIDIA GPU वाला एक डेस्कटॉप, 64-बिट x86 पर Ubuntu 22.04, 24.04 या 26.04, कम से कम 100 GB खाली डिस्क स्पेस, चालू वर्चुअलाइज़ेशन और IOMMU, और ऐसा GPU चाहिए जो कोई डिस्प्ले न चलाता हो। किराएदारों का इंटरनेट ट्रैफ़िक आपके अपने कनेक्शन से बाहर जाता है और आपका IP पता दिखाता है। कोई Docker इमेज नहीं है, इसलिए CashPilotClub इसे डिप्लॉय नहीं कर सकता: आप एक समर्पित Ubuntu होस्ट पर CapaCloud का अपना रूट एजेंट इंस्टॉल करते हैं, और कम्पैटिबिलिटी जाँच, बेंचमार्क और 95%+ अपटाइम के साथ 2 घंटे का बर्न-इन पास करते हैं। दरें USD में हैं। हर किराए की कमाई उसके खत्म होने के बाद 7 दिन तक रोकी जाती है, फिर Stripe के ज़रिए हर हफ़्ते आपके बैंक खाते में भेजी जाती है। लिस्ट रहने के दौरान मशीन का इस्तेमाल सिर्फ़ CapaCloud के किरायों के लिए होना चाहिए, इसलिए उसी मशीन पर CashPilotClub वर्कर या दूसरे कमाई ऐप न चलाएँ।\n"
+  source: "dca346a3d658"
+capacloud.short_description:
+  text: "GPU मार्केटप्लेस - Ubuntu पर पूरे NVIDIA GPU रेट कार्ड की तय कीमतों पर किराए पर दें, Stripe से साप्ताहिक भुगतान"
+  source: "ecd1f2715a46"
+capacloud.earnings.notes:
+  text: "भुगतान सिर्फ़ किराए वाले मिनटों का, CapaCloud के प्रकाशित USD रेट कार्ड पर, हर किराए के कुल योग को सेंट तक नीचे की ओर राउंड करके; खाली पड़ा GPU कुछ नहीं कमाता। होस्ट का हिस्सा हाई-एंड GPU (जैसे RTX 4090, RTX 5090, L40S, A100 80GB, H100 80GB) पर 80% और लो-एंड GPU (जैसे RTX 3060, RTX 4070, RTX 3090) पर 70% है, या My machines पर GPU जोड़ते समय Promo code (optional) में प्रोमो कोड डालने पर 83% और 75%। CapaCloud 14 दिन की सूचना देकर हिस्से बदल सकता है और हर कैलेंडर महीने में प्रति GPU 4 घंटे तक के बिना भुगतान वाले सुरक्षा परीक्षण किराए चला सकता है।"
+  source: "10e7413cf4eb"
+capacloud.payment.frequency:
+  text: "साप्ताहिक"
+  source: "2975132481a7"
+capacloud.cashout.notes:
+  text: "हर किराए की कमाई उसके खत्म होने के बाद 7 दिन तक रोकी जाती है। इसके बाद, अगर उस किराए से जुड़ी कोई सुरक्षा घटना या विवाद खुला न हो, तो कमाई जारी की जाती है और Stripe Connect के ज़रिए हर हफ़्ते आपके बैंक खाते में भेजी जाती है। होस्ट के लिए कोई न्यूनतम राशि नहीं है। आपको Stripe Connect ऑनबोर्डिंग (पहचान, बैंक खाता और टैक्स विवरण) पूरी करनी होगी, और Stripe की अपनी फ़ीस और समय-सीमाएँ लागू होती हैं। आप अपने बैंक खाते का देश Stripe द्वारा समर्थित देशों की एक तय सूची से चुनते हैं। भारत अभी सूची में नहीं है, इसलिए एजेंट इंस्टॉल करने से पहले जाँच लें कि आपका देश समर्थित है।"
+  source: "a5f1cf24b379"
+capacloud.payout.notes:
+  text: "CapaCloud Corp हर किराए की कमाई उसके खत्म होने के बाद 7 दिन तक रोकती है, या उससे जुड़ी कोई सुरक्षा घटना या विवाद खुला रहने तक, जो इससे लंबा हो सकता है। जारी किया गया बैलेंस वह Stripe Connect के ज़रिए हर हफ़्ते आपके बैंक खाते में भेजती है। कोई क्रिप्टो वॉलेट या ऑन-चेन बैलेंस नहीं है (पहले का एक ब्लॉकचेन विकल्प बंद कर दिया गया)।"
+  source: "d8da5c03bc40"
+capacloud.referral.bonus.referee:
+  text: "आपको हाई-एंड GPU पर 80% की जगह 83% और लो-एंड GPU पर 70% की जगह 75% मिलता है, जब तक GPU CapaCloud पर रहता है। यह सिर्फ़ ऐसे GPU पर काम करता है जो CapaCloud के लिए नया हो। Use this code and continue दबाने के बाद वह ब्राउज़र कोड को 30 दिन तक याद रखता है; किसी दूसरे ब्राउज़र या डिवाइस पर लिंक फिर से खोलें, या GPU जोड़ते समय Promo code (optional) में GPU-CTMYWQC टाइप करें"
+  source: "e217361dd7f2"
+capacloud.requirements.min_storage:
+  text: "100GB"
+  source: "2003463b0a63"
+capacloud.disclosure.sells:
+  text: "आपके Ubuntu होस्ट पर पूरे NVIDIA GPU का कंप्यूट समय, जिसका बिल CapaCloud के प्रकाशित रेट कार्ड पर मिनट के हिसाब से बनता है।"
+  source: "093a406b2c0f"
+capacloud.disclosure.third_party_traffic:
+  text: "हाँ। किराएदारों को CapaCloud के गेटवे के ज़रिए आपके GPU पर एक पृथक माइक्रो-VM के अंदर के कंटेनर का रूट SSH एक्सेस मिलता है, जिसमें बाहर जाने वाला इंटरनेट एक्सेस भी होता है। उनका आउटबाउंड ट्रैफ़िक आपके अपने इंटरनेट कनेक्शन से बाहर जाता है, इसलिए वेबसाइटों को आपका IP पता दिखता है। यह CapaCloud के किसी टनल से नहीं गुज़रता। आपकी मशीन का फ़ायरवॉल पोर्ट 25 और निजी नेटवर्क रेंज को ब्लॉक करता है। बाहर से सिर्फ़ SSH पोर्ट तक पहुँचा जा सकता है, और बार-बार पोर्ट-स्कैनिंग या सैंडबॉक्स की टोह लेने की घटनाओं पर किराएदार को निलंबित कर दिया जाता है।"
+  source: "a6abcc58fc27"
+capacloud.disclosure.data_collected:
+  text: "ईमेल पता, साइन-इन का IP और ब्राउज़र, Stripe Connect रेफ़रेंस और भुगतान की स्थिति (आपकी पहचान, बैंक और टैक्स विवरण Stripe के पास रहते हैं), GPU मॉडल, हैश किया गया GPU सीरियल नंबर, फ़र्मवेयर हैश, OS/कर्नेल/सॉफ़्टवेयर वर्ज़न, नेटवर्क टनल का पता और सार्वजनिक कुंजी, हार्टबीट, अपटाइम, बेंचमार्क नतीजे और कमाई के रिकॉर्ड। लिस्ट रहने के दौरान रूट एजेंट निगरानी करता है और सुरक्षा घटनाओं के रिकॉर्ड (प्रोसेस के नाम, यूज़र नाम, पैरेंट प्रोसेस, लोड किए गए कर्नेल मॉड्यूल, लॉग-इन और ब्लॉक की गई नेटवर्क कोशिशें) CapaCloud को भेजता है।"
+  source: "d5e394c74bf1"
+capacloud.disclosure.isp_risk:
+  text: "मध्यम से उच्च। किराएदारों का आउटबाउंड ट्रैफ़िक आपके अपने इंटरनेट कनेक्शन का इस्तेमाल करता है और आपका IP पता दिखाता है, इसलिए उससे जुड़ी शिकायत आप तक या आपके इंटरनेट प्रदाता तक पहुँच सकती है। आपकी मशीन का फ़ायरवॉल पोर्ट 25 और निजी नेटवर्क रेंज को ब्लॉक करता है, और बाकी आउटबाउंड ट्रैफ़िक खुला है। Provider Terms की धारा 1.1 के अनुसार अपने इंटरनेट प्रदाता की शर्तों और स्थानीय नियमों का पालन करना आपकी ज़िम्मेदारी है।"
+  source: "6e5df3a6dfc1"
+capacloud.disclosure.account_rules:
+  text: "उम्र 18 या उससे ज़्यादा (या आपके यहाँ वयस्कता की उम्र, अगर वह ज़्यादा हो), प्रति व्यक्ति एक खाता, और आप व्यापक अमेरिकी प्रतिबंधों वाले किसी देश या क्षेत्र में स्थित न हों, न ही उसके निवासी या नागरिक हों। लिस्ट रहने के दौरान मशीन का इस्तेमाल सिर्फ़ CapaCloud के किरायों के लिए होना चाहिए, इसलिए उस पर दूसरे कमाई ऐप या CashPilotClub वर्कर न चलाएँ। अगर CapaCloud एजेंट के अलावा कुछ भी डिकॉय डिस्क इमेज की सामग्री पढ़ता है, डिकॉय कंसोल से कनेक्ट होता है या आपकी मशीन से किसी डिकॉय क्रेडेंशियल का इस्तेमाल करता है, तो पहले किसी इंसानी समीक्षा के बिना अपने-आप स्थायी प्रतिबंध लग जाता है। रेंटल डायरेक्टरी की फ़ाइलों की सूची देखने से यह प्रतिबंध नहीं लगता। अगर आप प्रतिबंध के 14 दिन के अंदर अपील नहीं करते, या अपील अस्वीकार हो जाती है, तो रोकी गई कमाई ज़ब्त हो जाती है।"
+  source: "ca8d920557d3"
+capacloud.rating.cons.0.text:
+  text: "अगर एजेंट के अलावा कोई भी सॉफ़्टवेयर (जैसे बैकअप, एंटीवायरस या इंडेक्सिंग टूल) रेंटल डायरेक्टरी में मौजूद डिकॉय डिस्क इमेज पढ़ता है, तो पहले किसी इंसानी समीक्षा के बिना खाते पर स्थायी प्रतिबंध लग जाता है। अगर 14 दिन के अंदर अपील नहीं की जाती या अपील अस्वीकार हो जाती है, तो रोकी गई कमाई ज़ब्त हो जाती है।"
+  source: "302d23110111"
+capacloud.rating.cons.1.text:
+  text: "भुगतान पाने से पहले होस्ट को Stripe Connect ऑनबोर्डिंग (पहचान, बैंक खाता और टैक्स जानकारी) पूरी करनी होगी।"
+  source: "c2b22dc01bbb"
+capacloud.rating.cons.2.text:
+  text: "लिस्ट रहने के दौरान मशीन का इस्तेमाल सिर्फ़ CapaCloud के किरायों के लिए होना चाहिए, इसलिए उसी होस्ट पर CashPilotClub वर्कर या कमाई वाला दूसरा सॉफ़्टवेयर नहीं चल सकता।"
+  source: "bda73b923cab"
+capacloud.rating.cons.3.text:
+  text: "एजेंट एडमिनिस्ट्रेटर अधिकारों के साथ चलता है, खुद को अपने-आप अपडेट करता है, प्रोसेस, यूज़र नाम, लोड किए गए कर्नेल मॉड्यूल और लॉग-इन की निगरानी करता है, और सुरक्षा घटनाओं के रिकॉर्ड CapaCloud को भेजता है।"
+  source: "595a4698508a"
+capacloud.rating.cons.4.text:
+  text: "हर किराए के बाद कमाई 7 दिन तक रोकी जाती है, या विवाद खुला रहने पर उससे ज़्यादा समय तक। होस्ट के हिस्से 14 दिन की सूचना पर बदल सकते हैं, और CapaCloud हर कैलेंडर महीने में प्रति GPU 4 घंटे तक के बिना भुगतान वाले सुरक्षा परीक्षण किराए चला सकता है।"
+  source: "c994c46461e3"
+capacloud.rating.cons.5.text:
+  text: "किराएदारों का आउटबाउंड इंटरनेट ट्रैफ़िक आपके अपने कनेक्शन से बाहर जाता है और आपका IP पता दिखाता है। यह CapaCloud के किसी टनल से नहीं गुज़रता।"
+  source: "99e43de30a94"
+capacloud.rating.cons.6.text:
+  text: "होस्ट को सिर्फ़ किराए वाले मिनटों का भुगतान मिलता है, Community टियर की माँग सत्यापित नहीं है, और हर महीने प्रति GPU 4 घंटे तक बिना भुगतान वाले सुरक्षा परीक्षण किराए हो सकते हैं।"
+  source: "0ae1b234a4fb"
+capacloud.rating.cons.7.text:
+  text: "प्लेटफ़ॉर्म अभी बीटा में है और सिर्फ़ Community टियर देता है।"
+  source: "3f70ae06db33"
+capacloud.rating.pros.0.text:
+  text: "Stripe Connect के ज़रिए बैंक खाते में साप्ताहिक भुगतान, होस्ट के लिए कोई न्यूनतम भुगतान नहीं।"
+  source: "16524175dbed"
+capacloud.rating.pros.1.text:
+  text: "शर्तों में ऑपरेटर का नाम CapaCloud Corp बताया गया है, जो Wyoming की एक कॉर्पोरेशन है और जिसका सड़क का पता प्रकाशित है।"
+  source: "3be29c3937f0"
+capacloud.rating.pros.2.text:
+  text: "किराएदारों को अपने पहले किराए से पहले एक बार की Stripe Identity जाँच पास करनी होती है, पोर्ट 25 ब्लॉक है, और नेटवर्क का बार-बार दुरुपयोग करने पर अपने-आप निलंबन हो जाता है।"
+  source: "fe4ed071b610"
 clore-ai.description:
   text: "Clore.ai एक पीयर-टू-पीयर GPU मार्केटप्लेस है। आप NVIDIA GPU वाली एक Linux मशीन लिस्ट करते हैं, अपनी खुद की स्पॉट और ऑन-डिमांड कीमतें तय करते हैं, और किराएदार उस पर अपने खुद के Docker कंटेनर चलाते हैं। आपको सिर्फ़ उन मिनटों का भुगतान मिलता है जितने समय वह किराए पर रहती है, CLORE, BTC, USDT या USDC में। होस्टिंग के लिए Ubuntu 22.04 या नए (या HiveOS) पर एक x86_64 मशीन, चालू NVIDIA ड्राइवर और कम से कम 100 Mbps अपलोड और डाउनलोड चाहिए। AMD GPU समर्थित नहीं हैं।\n"
   source: "d4817118c773"
@@ -1396,15 +1468,15 @@ honeygain.rating.pros.7.text:
 honeygain.incidents.0.title:
   text: "Google ने XCPE टीवी-बॉक्स बॉटनेट में Honeygain के AppSalt SDK का नाम लिया"
   source: "f81ef6267dda"
+honeygain.incidents.1.title:
+  text: "Honeygain ने बिना चेतावनी या स्पष्टीकरण के हमारा अपना खाता निलंबित किया"
+  source: "a0e3fce0ed51"
 honeygain.incidents.0.summary:
   text: "Google की थ्रेट इंटेलिजेंस टीम ने पाया कि Honeygain का AppSalt प्रॉक्सी SDK संक्रमित Android TV बॉक्स पर बिना सहमति स्क्रीन के शुरू हुआ, जिससे बॉक्स प्रॉक्सी एग्ज़िट नोड बन गए। रिपोर्ट बॉक्स निर्माता Videostrong को ऑपरेटर बताती है; यह नहीं कहती कि बॉटनेट Honeygain चलाता था।"
   source: "71b5554ea729"
-honeygain.incidents.1.title:
-  text: "Honeygain suspended our own account without warning or explanation"
-  source: "000000000000"
 honeygain.incidents.1.summary:
-  text: "Honeygain blocked our account with just over $10 in it, said that suspensions are automatic, and had not decided on our appeal by 31 December, when we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
-  source: "000000000000"
+  text: "Honeygain ने हमारा खाता ब्लॉक कर दिया जिसमें $10 से थोड़ा ज़्यादा था, कहा कि निलंबन अपने-आप होते हैं, और 31 दिसंबर तक हमारी अपील पर फ़ैसला नहीं किया था, जब हमने अपने डेटा, इंसानी समीक्षा और कारण के लिए एक औपचारिक GDPR अनुरोध भेजा। हमारे दो डिवाइस ने कभी-कभी एक ही IP पता साझा किया था, जिसकी नियम अनुमति नहीं देते।"
+  source: "1e8a25b6be3e"
 idlepay.description:
   text: "अभी सत्यापित नहीं: हमें कोई स्वतंत्र प्रमाण नहीं मिला है कि IdlePay भुगतान करता है, कंपनी नई है (इसका डोमेन मई 2025 का है), और यह प्रॉक्सी और एक ऐप SDK भी बेचती है। CashPilotClub सिर्फ़ बैंडविड्थ क्लाइंट चलाता है। IdlePay आपके कनेक्शन से गुज़रने वाली बैंडविड्थ के लिए प्रति GB एक तय दर देता है: घरेलू कनेक्शन पर $0.10/GB और डेटासेंटर या VPS पते पर $0.05/GB। आधिकारिक Docker इमेज एक नामांकन कुंजी से खुद को आपके खाते से जोड़ती है और अपना साइन-इन एक वॉल्यूम पर रखती है। पूरे खाते में हर सार्वजनिक IP पर सिर्फ़ एक कनेक्शन कमाता है। भुगतान $10 से USDT में होते हैं, और हर भुगतान की समीक्षा करके उसे हाथ से भेजा जाता है।\n"
   source: "a007f1c88525"
@@ -4627,75 +4699,3 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "आप अपने नाम से पहचान बताए बिना एक सार्वजनिक Monero पते से माइन कर सकते हैं।"
   source: "752cbb728aac"
-capacloud.description:
-  text: "CapaCloud is a GPU cloud marketplace operated by CapaCloud Corp (Wyoming, USA) that rents whole NVIDIA GPUs by the minute at one published rate card per GPU model. Only the Community tier is open during the beta, and payouts are not independently verified yet. Hosts need a desktop with an NVIDIA GPU, Ubuntu 22.04, 24.04 or 26.04 on 64-bit x86, at least 100 GB of free disk space, virtualization and IOMMU enabled, and a GPU that does not drive a display. Renters' internet traffic leaves through your own connection and shows your IP address. There is no Docker image, so CashPilotClub cannot deploy it: you install CapaCloud's own root agent on a dedicated Ubuntu host, and pass a compatibility check, benchmark and 2-hour burn-in at 95%+ uptime. Rates are in USD. Earnings from each rental are held for 7 days after it ends, then paid weekly to your bank account through Stripe. While listed, the machine must be used only for CapaCloud rentals, so do not run a CashPilotClub worker or other earners on the same machine.\n"
-  source: "000000000000"
-capacloud.short_description:
-  text: "GPU marketplace - rent whole NVIDIA GPUs on Ubuntu at fixed rate-card prices, paid weekly via Stripe"
-  source: "000000000000"
-capacloud.earnings.notes:
-  text: "Paid only for rented minutes at CapaCloud's published USD rate card, rounded down to the cent on each rental's total; an idle GPU earns nothing. Host share is 80% on high-end GPUs (such as RTX 4090, RTX 5090, L40S, A100 80GB, H100 80GB) and 70% on low-end GPUs (such as RTX 3060, RTX 4070, RTX 3090), or 83% and 75% with a promo code entered in Promo code (optional) when adding the GPU on My machines. CapaCloud may change shares with 14 days' notice and may run up to 4 hours of unpaid security test rentals per GPU each calendar month."
-  source: "000000000000"
-capacloud.payment.frequency:
-  text: "Weekly"
-  source: "000000000000"
-capacloud.cashout.notes:
-  text: "Earnings from each rental are held for 7 days after it ends. They are then released if no security event or dispute about that rental is open, and paid weekly to your bank account through Stripe Connect. Hosts have no minimum amount. You must complete Stripe Connect onboarding (identity, bank account and tax details), and Stripe's own fees and timelines apply. You choose the country of your bank account from a fixed list of countries that Stripe supports. India is not on the list yet, so check that your country is supported before you install the agent."
-  source: "000000000000"
-capacloud.payout.notes:
-  text: "CapaCloud Corp holds the earnings of each rental for 7 days after it ends, or longer while a security event or dispute about it is open. It pays released balances weekly to your bank account through Stripe Connect. No crypto wallet or on-chain balance exists (an earlier blockchain option was retired)."
-  source: "000000000000"
-capacloud.referral.bonus.referee:
-  text: "you keep 83% instead of 80% on high-end GPUs, and 75% instead of 70% on low-end GPUs, for as long as the GPU stays on CapaCloud. It works only for a GPU that is new to CapaCloud. After you press Use this code and continue, that browser remembers the code for 30 days; on another browser or device, open the link again, or type GPU-CTMYWQC in Promo code (optional) when you add the GPU"
-  source: "000000000000"
-capacloud.requirements.min_storage:
-  text: "100GB"
-  source: "000000000000"
-capacloud.disclosure.sells:
-  text: "Whole NVIDIA GPU compute time on your Ubuntu host, billed by the minute at CapaCloud's published rate card."
-  source: "000000000000"
-capacloud.disclosure.third_party_traffic:
-  text: "Yes. Renters get root SSH access through CapaCloud's gateway to a container inside an isolated micro-VM on your GPU, with outbound internet access. Their outbound traffic leaves through your own internet connection, so websites see your IP address. It does not go through a CapaCloud tunnel. The firewall on your machine blocks port 25 and private network ranges. Only the SSH port is reachable inbound, and repeated port-scanning or sandbox-probing events suspend the renter."
-  source: "000000000000"
-capacloud.disclosure.data_collected:
-  text: "Email address, sign-in IP and browser, Stripe Connect reference and payout status (Stripe holds your identity, bank and tax details), GPU model, hashed GPU serial number, firmware hash, OS/kernel/software versions, network tunnel address and public key, heartbeats, uptime, benchmark results and earnings records. While listed, the root agent monitors and sends security event records (process names, user names, parent processes, loaded kernel modules, log-ins and blocked network attempts) to CapaCloud."
-  source: "000000000000"
-capacloud.disclosure.isp_risk:
-  text: "Moderate to high. Renters' outbound traffic uses your own internet connection and shows your IP address, so a complaint about it can reach you or your internet provider. The firewall on your machine blocks port 25 and private network ranges, and other outbound traffic is open. Provider Terms section 1.1 makes you responsible for following your internet provider's terms and local rules."
-  source: "000000000000"
-capacloud.disclosure.account_rules:
-  text: "18 or older (or the age of majority where you live, if higher), one account per person, and not located in, or a resident or national of, a country or region under comprehensive US sanctions. While listed, the machine must be used only for CapaCloud rentals, so do not run other earners or a CashPilotClub worker on it. An automatic permanent ban without prior human review follows if anything except the CapaCloud agent reads the contents of the decoy disk image, connects to the decoy console or uses a decoy credential from your machine. Listing the rental directory does not trigger it. Frozen earnings are forfeited if you file no appeal within 14 days of the ban, or if the appeal is refused."
-  source: "000000000000"
-capacloud.rating.cons.0.text:
-  text: "If any software except the agent (such as a backup, antivirus or indexing tool) reads the decoy disk image in the rental directory, the account is banned permanently without prior human review. Frozen earnings are forfeited if no appeal is filed within 14 days or the appeal is refused."
-  source: "000000000000"
-capacloud.rating.cons.1.text:
-  text: "Hosts must complete Stripe Connect onboarding (identity, bank account and tax information) before receiving payouts."
-  source: "000000000000"
-capacloud.rating.cons.2.text:
-  text: "While listed, the machine must be used only for CapaCloud rentals, so it cannot share a host with a CashPilotClub worker or other earning software."
-  source: "000000000000"
-capacloud.rating.cons.3.text:
-  text: "The agent runs with administrator rights, updates itself automatically, monitors processes, user names, loaded kernel modules and log-ins, and sends security event records to CapaCloud."
-  source: "000000000000"
-capacloud.rating.cons.4.text:
-  text: "Earnings are held for 7 days after each rental, or longer while a dispute is open. Host shares can change with 14 days' notice, and CapaCloud may run up to 4 hours per GPU per calendar month of unpaid security test rentals."
-  source: "000000000000"
-capacloud.rating.cons.5.text:
-  text: "Renters' outbound internet traffic leaves through your own connection and shows your IP address. It does not go through a CapaCloud tunnel."
-  source: "000000000000"
-capacloud.rating.cons.6.text:
-  text: "Hosts are paid only for rented minutes, community demand is unverified, and up to 4 hours per GPU each month can be unpaid security test rentals."
-  source: "000000000000"
-capacloud.rating.cons.7.text:
-  text: "The platform is still in beta and offers only the Community tier."
-  source: "000000000000"
-capacloud.rating.pros.0.text:
-  text: "Weekly payouts to a bank account through Stripe Connect with no minimum payout for hosts."
-  source: "000000000000"
-capacloud.rating.pros.1.text:
-  text: "Terms name the operator, CapaCloud Corp, a Wyoming corporation with a published street address."
-  source: "000000000000"
-capacloud.rating.pros.2.text:
-  text: "Renters must pass a one-time Stripe Identity check before their first rental, port 25 is blocked, and repeated network abuse triggers automatic suspension."
-  source: "000000000000"
