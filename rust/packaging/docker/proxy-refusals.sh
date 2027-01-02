@@ -14,6 +14,9 @@ proxy=cashpilot-socket-proxy ui=cplive-ui target=cplive-target
 api=cplive-docker-api ui_data=cplive-ui-data
 scratch=$(mktemp -d /tmp/cashpilot-refusals.XXXXXXXXXX)
 label='{"cashpilot.live-test": "1"}'
+# The one filter of its own that the policy lists, and the same with one byte changed.
+filter=$(<"$(dirname "$0")/../../crates/socket-policy/src/browser-seccomp.json")
+other_filter=${filter/\"defaultErrnoRet\":1/\"defaultErrnoRet\":2}
 fails=0
 
 cleanup() {
@@ -69,6 +72,7 @@ create() {
           HostConfig: ({SecurityOpt: ["no-new-privileges:true"]} + $host)}'
 }
 container() { ask "$1" POST /containers/create "$(create "$2")"; }
+seccomp() { jq -cn --arg filter "$1" '{SecurityOpt: ["no-new-privileges:true", "seccomp=" + $filter]}'; }
 device() { echo "{\"Devices\": [{\"PathOnHost\": \"$1\", \"PathInContainer\": \"$1\", \"CgroupPermissions\": \"rwm\"}]}"; }
 
 requests() {
@@ -84,7 +88,8 @@ requests() {
     container 'an AMD device request' '{"DeviceRequests": [{"Driver": "amd", "Count": 1, "Capabilities": [["gpu"]]}]}'
     container 'the PID namespace of the host' '{"PidMode": "host"}'
     container 'the PID namespace of the proxy' "{\"PidMode\": \"container:$proxy\"}"
-    container 'no seccomp' '{"SecurityOpt": ["no-new-privileges:true", "seccomp=unconfined"]}'
+    container 'no seccomp' "$(seccomp unconfined)"
+    container 'the filter of the browser with one byte changed' "$(seccomp "$other_filter")"
     # A list replaces Docker's own, so each path it leaves out is unmasked or writable.
     container 'another list of read-only paths' '{"ReadonlyPaths": ["/proc/bus"]}'
     container 'another list of masked paths' '{"MaskedPaths": ["/proc/kcore"]}'
@@ -132,6 +137,7 @@ ask 'a container with the allowed folder' POST "/containers/create?name=$target"
     "$(create "{\"Binds\": [\"$scratch/plain:/x\"], \"CapAdd\": [\"NET_RAW\"]}")"
 ask 'its start' POST "/containers/$target/start"
 ask 'a command of the catalog in it' POST "/containers/$target/exec" '{"Cmd": ["cat", "/run/ready"]}'
+container 'the filter of the browser' "$(seccomp "$filter")"
 ask 'its details' GET "/containers/$target/json"
 # Check 0: the list has the worker's own container and not the dashboard.
 send GET '/containers/json?all=1'
@@ -151,6 +157,7 @@ echo '== on the raw socket: the same requests work'
 socket=/var/run/docker.sock want=accepted asked=0
 requests
 
-[[ $refusals == 28 && $asked == 28 ]] || fail "asked the proxy $refusals times and Docker $asked times, not 28"
+[[ $other_filter != "$filter" && ${#other_filter} == "${#filter}" ]] || fail 'the changed filter is not one byte away'
+[[ $refusals == 29 && $asked == 29 ]] || fail "asked the proxy $refusals times and Docker $asked times, not 29"
 echo "$fails failed"
 [[ $fails == 0 ]]
