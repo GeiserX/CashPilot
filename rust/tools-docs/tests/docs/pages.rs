@@ -124,3 +124,48 @@ fn each_storj_claim_links_its_source() {
     assert_eq!(unsourced(&guide), [""; 0]);
     assert_eq!(unsourced(&guide.replace(FREEZE, "")), [FREEZE, FREEZE]);
 }
+
+// --- docs/migrate: each guide names every app that the importer maps for its tool.
+
+/// The tools in app/importers/sources.yml, each with its apps.
+fn imported_apps(sources: &str) -> Vec<(String, Vec<String>)> {
+    let tools = sources
+        .split_once("\ntools:\n")
+        .expect("the tools in sources.yml")
+        .1;
+    let key = |line: &str, indent: &str| {
+        let name = line.strip_prefix(indent)?.split_once(':')?.0;
+        let plain = name.starts_with(|c: char| c.is_ascii_alphanumeric());
+        plain.then(|| name.to_owned())
+    };
+    let (mut found, mut in_apps) = (Vec::<(String, Vec<String>)>::new(), false);
+    for line in tools.lines() {
+        if let Some(tool) = key(line, "  ") {
+            found.push((tool, Vec::new()));
+        } else if let Some(section) = key(line, "    ") {
+            in_apps = section == "apps";
+        } else if in_apps && let Some(app) = key(line, "      ") {
+            found.last_mut().expect("an app below its tool").1.push(app);
+        }
+    }
+    found
+}
+
+fn unnamed(guide: &str, apps: &[String]) -> Vec<String> {
+    let missing = |app: &&String| !guide.contains(&format!("`{app}`"));
+    apps.iter().filter(missing).cloned().collect()
+}
+
+#[test]
+fn each_migration_guide_names_every_app_the_importer_maps() {
+    let tools = imported_apps(&read("app/importers/sources.yml"));
+    let names: Vec<_> = tools.iter().map(|(tool, _)| tool.as_str()).collect();
+    assert_eq!(names, ["money4band", "cashfactory", "internetincome"]);
+    for (tool, apps) in &tools {
+        assert!(apps.len() > 5, "{tool}: {apps:?}");
+        let guide = read(&format!("docs/migrate/{tool}.md"));
+        assert_eq!(unnamed(&guide, apps), [""; 0], "docs/migrate/{tool}.md");
+        let without = guide.replace(&format!("`{}`", apps[0]), "");
+        assert_eq!(unnamed(&without, apps), [apps[0].as_str()], "{tool}");
+    }
+}
