@@ -43,7 +43,9 @@ ASSIGNMENT = re.compile(rf"{_NAME}\s*(?:is|:|=)\s*([\"'`]?)([A-Za-z0-9_@.+-]{{6,
 ALLOW = re.compile(
     r"example|placeholder|your-|<[a-z]|\$\{|\$\(|getenv|os\.environ|environment|"
     r"NOT recorded|the (password|secret|token|key)|a (password|secret|token|key)|"
-    r"app signing key|upload key|document\.|getElementById",
+    r"app signing key|upload key|document\.|getElementById|"
+    # noVNC (rust/vendor) encodes the typed password with this function. The 8 made it a secret.
+    r"encodeUTF8\(this\._",
     re.I,
 )
 
@@ -145,6 +147,8 @@ class TestTheCheckCanActuallyFire:
             'password = "hunter2-abcdef"',
             "api_key: `sk-live-0123456789`",
             "auth_token is aaaa-bbbb-cccc-dddd",
+            "password: Summer2026(work)",  # a bracket does not make it code
+            "const password = encodeUTF8(Summer2026);",
         ],
     )
     def test_it_catches_other_literal_shapes(self, line):
@@ -155,6 +159,7 @@ class TestTheCheckCanActuallyFire:
         [
             "self.password = password",  # a variable, not a value
             "apiKey = localKey",
+            "const password = encodeUTF8(this._rfbCredentials.password).substring(0, 63);",
             'password = os.getenv("CASHPILOT_PASSWORD")',
             "password: your-password-here",  # a placeholder
             "| `CASHPILOT_ADMIN_API_KEY` | unset | Bearer auth. |",

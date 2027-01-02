@@ -9,3 +9,6 @@ app/i18n/** -text
 app/themes.json -text
 services/** -text
 rust/compat/http/openapi.json -text
+
+# Unchanged copies of other projects, served byte for byte.
+rust/vendor/** -text
