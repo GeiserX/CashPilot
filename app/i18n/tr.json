@@ -7143,6 +7143,262 @@
     "text": "Bekleyen para",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "Tarayıcı ekle",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Oturumun süresi doldu",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Oturum açık",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Oturum açılmadı",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Henüz yüklenmedi",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Oturum durumu bilinmiyor",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "{date} tarihine kadar",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Konteyner sınırları",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "İnternete çıkış",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Uzantı listesi",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Uzaktan kontrol",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Chrome korumalı alanı",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Docker erişimi",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Başka bir denetim",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Denetlendi: {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Kanıtı kopyala",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Sil",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Tarayıcıyı sil, oturumlarını koru",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Tarayıcıyı ve oturumlarını sil",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Oturumları silmek, bu tarayıcıdaki tüm sitelerde oturumunuzu kapatır. Bu işlem geri alınamaz.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Henüz tarayıcı yok. Bazı kazanç hizmetleri yalnızca tarayıcı uzantısı olarak bulunur. Onları burada, kendi kullandığınız tarayıcıdan ayrı çalıştırmak için bir tarayıcı ekleyin.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Henüz uzantı yok",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Tarayıcılar",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Daha zayıf",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Sorun yok",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Başarısız",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Denetlenmedi",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Bariyerin arkasında, bir katman eksik",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Bariyerin arkasında, tam denetlenmedi",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Güvenli olduğu kanıtlandı",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Güvenli değil",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Henüz denetlenmedi",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "Bu makinenin kendi bağlantısı",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Bağlantı bilinmiyor",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Başlat",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Hata",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Bekletiliyor",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Çalışıyor",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Başlatılıyor",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Durduruldu",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Bilinmiyor",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Durdur",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Tarayıcı",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "{worker} üzerinde yeni tarayıcı",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{worker} üzerinde {name}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "{name} ile VPN veya veri merkezi bağlantısı kullanmayın.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Genel adresleri bilinmiyor veya karşılaştırılamıyor, bu yüzden iki worker tek hane sayılıyor. Farklı evlerdelerse {worker} üzerinde CASHPILOT_EGRESS_IP değerini onun genel IPv4 adresine ayarlayın.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Genel adresleri bilinmiyor veya karşılaştırılamıyor, bu yüzden iki worker tek hane sayılıyor. Farklı evlerdelerse {worker} ve {other} üzerinde CASHPILOT_EGRESS_IP değerini her birinin kendi genel IPv4 adresine ayarlayın.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "{worker} üzerindeki \"{browser}\" tarayıcısı onu zaten kullanıyor.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} onu zaten konteyner olarak çalıştırıyor.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "Her hanede (aynı genel internet adresi) yalnızca bir {name} çalışabilir.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "İki worker aynı genel adresi paylaşıyor.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} yanıt vermiyor, bu yüzden zaten bir tane olabilir. {worker} adlı worker'ı yeniden başlatın veya artık yoksa CashPilot Club'dan kaldırın.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "{name} şartlarında sunuculara veya konteynerlere izin verilip verilmediği yazmıyor. {name} hesabınızı kısıtlayabilir veya kapatabilir.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Her hane için (aynı genel internet adresi) yalnızca bir {name} çalıştırın.",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} ev bağlantınızı gerektirir, bu yüzden {name} bulunan bir tarayıcı proxy kullanamaz.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "{name} şartları, okunma tarihi: {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} yanıt vermiyor, bu yüzden tarayıcıları listelenmiyor.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Chrome'u güncelle",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Şimdi denetle",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Aç",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Tarayıcılara dön",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "{name} ekranı",
+    "source": "0e8ee420764e"
+  },
   "disclosure.field.account_rules": {
     "text": "Hesap ve çoklu hesap kuralları nelerdir?",
     "source": "049f940c4357"

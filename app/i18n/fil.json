@@ -7143,6 +7143,262 @@
     "text": "Perang naghihintay",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "Magdagdag ng browser",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Nag-expire ang pag-sign in",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Naka-sign in",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Hindi naka-sign in",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Hindi pa naka-install",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Hindi alam ang lagay ng pag-sign in",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "hanggang {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Mga limitasyon ng container",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Labasan papunta sa internet",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Listahan ng mga extension",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Remote control",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Sandbox ng Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Access sa Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Iba pang pagsusuri",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Sinuri noong {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Kopyahin ang patunay",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Burahin",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Burahin ang browser, itago ang mga login nito",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Burahin ang browser at ang mga login nito",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Kapag binura ang mga login, masa-sign out ka sa bawat site sa browser na ito. Hindi na ito mababawi.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Wala pang browser. May mga serbisyong pangkita na browser extension lang. Magdagdag ng browser para patakbuhin ang mga ito rito, hiwalay sa browser na ikaw mismo ang gumagamit.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Wala pang extension",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Mga browser",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Mas mahina",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Ayos",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Hindi pumasa",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Hindi nasuri",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Nasa likod ng bakod, may kulang na isang patong",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Nasa likod ng bakod, hindi pa lubos na nasuri",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Napatunayang ligtas",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Hindi ligtas",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Hindi pa nasusuri",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "Sariling koneksyon ng makinang ito",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Hindi alam ang koneksyon",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Simulan",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Error",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Pinipigilan",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Tumatakbo",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Nagsisimula",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Nakahinto",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Hindi alam",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Ihinto",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Browser",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Bagong browser sa {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} sa {worker}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "Huwag gumamit ng VPN o koneksyon ng data center sa {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "Hindi alam o hindi maihambing ang mga pampublikong address nila, kaya binibilang na iisang sambahayan ang dalawang worker. Kung nasa magkaibang bahay sila, itakda ang CASHPILOT_EGRESS_IP sa {worker} sa pampublikong IPv4 address nito.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Hindi alam o hindi maihambing ang mga pampublikong address nila, kaya binibilang na iisang sambahayan ang dalawang worker. Kung nasa magkaibang bahay sila, itakda ang CASHPILOT_EGRESS_IP sa {worker} at sa {other}, bawat isa sa sarili nitong pampublikong IPv4 address.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Ginagamit na ito ng browser na \"{browser}\" sa {worker}.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "Pinapatakbo na ito ng {worker} bilang container.",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "Iisang {name} lang ang puwedeng tumakbo sa bawat sambahayan (ang parehong pampublikong internet address).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Iisa ang pampublikong address ng dalawang worker.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "Hindi sumasagot ang {worker}, kaya maaaring mayroon na ito. Simulan muli ang {worker}, o alisin ito sa CashPilot Club kung wala na ito.",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Hindi sinasabi sa mga tuntunin ng {name} kung pinapayagan ang mga server o container. Maaaring limitahan o isara ng {name} ang iyong account.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Magpatakbo ng iisang {name} lang sa bawat sambahayan (ang parehong pampublikong internet address).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "Kailangan ng {name} ang koneksyon mo sa bahay, kaya hindi puwedeng gumamit ng proxy ang browser na may {name}.",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "Mga tuntunin ng {name}, binasa noong {date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "Hindi sumasagot ang {worker}, kaya wala sa listahan ang mga browser nito.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "I-update ang Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Suriin ngayon",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Buksan",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Bumalik sa mga browser",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Screen ng {name}",
+    "source": "0e8ee420764e"
+  },
   "disclosure.field.account_rules": {
     "text": "Ano ang mga tuntunin sa account at multi-account?",
     "source": "049f940c4357"

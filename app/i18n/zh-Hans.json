@@ -7143,6 +7143,262 @@
     "text": "待到账资金",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "添加浏览器",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "登录已过期",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "已登录",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "未登录",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "尚未安装",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "登录状态未知",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "有效期至 {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "容器限制",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "上网出口",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "扩展程序列表",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "远程控制",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Chrome 沙盒",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Docker 访问",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "其他检查",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "检查时间：{date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "复制证明",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "删除",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "删除浏览器，保留其登录",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "删除浏览器及其登录",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "删除登录后，你在此浏览器中的所有网站都会退出登录。此操作无法撤销。",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "还没有浏览器。有些收益服务只以浏览器扩展程序的形式提供。添加一个浏览器，就能在这里运行它们，与你自己使用的浏览器分开。",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "还没有扩展程序",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "浏览器",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "较弱",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "正常",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "未通过",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "未检查",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "在隔离墙之后，缺少一层防护",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "在隔离墙之后，未完全检查",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "已证实安全",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "不安全",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "尚未检查",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "这台机器自己的网络连接",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "代理 {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "连接情况未知",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "启动",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "错误",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "已暂停",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "运行中",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "正在启动",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "已停止",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "未知",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "停止",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "浏览器",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "{worker} 上的新浏览器",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{worker} 上的 {name}",
+    "source": "a6957fd09bd3"
+  },
+  "desktops.terms.home_connection_only": {
+    "text": "请勿通过 VPN 或数据中心网络使用 {name}。",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.household_address_unknown": {
+    "text": "它们的公网地址未知或无法比较，因此两个工作节点算作一个家庭。如果它们在不同的住所，请在 {worker} 上将 CASHPILOT_EGRESS_IP 设为它的公网 IPv4 地址。",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "它们的公网地址未知或无法比较，因此两个工作节点算作一个家庭。如果它们在不同的住所，请在 {worker} 和 {other} 上将 CASHPILOT_EGRESS_IP 分别设为各自的公网 IPv4 地址。",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "{worker} 上的浏览器“{browser}”已经在使用它。",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} 已经以容器方式运行它。",
+    "source": "e9157335d31b"
+  },
+  "desktops.terms.household_refused": {
+    "text": "每个家庭（同一个公网地址）只能运行一个 {name}。",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "两个工作节点共用一个公网地址。",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} 没有响应，所以可能已经有一个。请重新启动 {worker}；如果它已不存在，请将它从 CashPilot Club 中移除。",
+    "source": "d120bcc4e929"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "{name} 的条款没有说明是否允许使用服务器或容器。{name} 可能会限制或关闭你的账户。",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "每个家庭（同一个公网地址）只运行一个 {name}。",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} 需要你的家庭网络，因此装有 {name} 的浏览器不能使用代理。",
+    "source": "a3fed2c700ed"
+  },
+  "desktops.terms.source": {
+    "text": "{name} 的条款，阅读日期：{date}",
+    "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} 没有响应，因此未列出它的浏览器。",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "更新 Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "立即检查",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "打开",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "返回浏览器列表",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "{name} 的屏幕",
+    "source": "0e8ee420764e"
+  },
   "disclosure.field.account_rules": {
     "text": "账号和多账号规则是什么?",
     "source": "049f940c4357"
