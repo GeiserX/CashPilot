@@ -83,7 +83,7 @@ fn worker_header(row: &Value, id: &Value, messages: &Catalog<'_>) -> impl IntoVi
 /// Render a main landmark from a fleet summary or activity summary. The
 /// composite form in fixtures/screens.json also includes the worker directory.
 pub fn screen(data: &Value, messages: &Catalog<'_>, activity: bool) -> impl IntoView + use<> {
-    let (heading, boxes, empty, summary, workers) = if activity {
+    let (heading, boxes, empty, summary, workers, fleet_port) = if activity {
         let snapshot = data.get("activity").unwrap_or(data);
         (
             "activity.heading",
@@ -91,6 +91,7 @@ pub fn screen(data: &Value, messages: &Catalog<'_>, activity: bool) -> impl Into
             "activity.empty",
             activity::overview(snapshot, messages).into_any(),
             &snapshot["workers"],
+            None,
         )
     } else {
         let snapshot = data.get("fleet").unwrap_or(data);
@@ -106,6 +107,7 @@ pub fn screen(data: &Value, messages: &Catalog<'_>, activity: bool) -> impl Into
             "fleet.empty.title",
             fleet::overview(summary, messages).into_any(),
             rows,
+            Some(fleet::fleet_port(&summary["fleet_identity"])),
         )
     };
     let content = match workers.as_array() {
@@ -115,12 +117,9 @@ pub fn screen(data: &Value, messages: &Catalog<'_>, activity: bool) -> impl Into
         Some(rows) if rows.is_empty() => view! { <p>{text(messages, empty)}</p> }.into_any(),
         Some(rows) => rows
             .iter()
-            .map(|row| {
-                if activity {
-                    activity::worker(row, messages).into_any()
-                } else {
-                    fleet::worker(row, messages).into_any()
-                }
+            .map(|row| match fleet_port {
+                None => activity::worker(row, messages).into_any(),
+                Some(port) => fleet::worker(row, port, messages).into_any(),
             })
             .collect_view()
             .into_any(),

@@ -105,6 +105,11 @@ fn a_worker_says_how_it_is_linked() {
             "{state}"
         );
     }
+    let other_port = json!({
+        "fleet_identity": {"state": "running", "port": 9443},
+        "workers": [{"id": 1, "status": "online", "link": {"state": "closed"}}]
+    });
+    assert!(render(&other_port, false).contains(">Not pinned: port 9443 closed<"));
     let phone = render(&json!([{"id": 1, "status": "online"}]), false);
     assert!(!phone.contains("Legacy"));
 }

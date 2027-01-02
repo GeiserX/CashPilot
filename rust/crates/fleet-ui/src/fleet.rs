@@ -34,7 +34,7 @@ fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> 
         Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => host,
     };
-    let fleet_url = format!("https://{host}:{}", fid["port"].as_u64().unwrap_or(8443));
+    let fleet_url = format!("https://{host}:{}", fleet_port(fid));
     match (state, eid) {
         (Some("off"), _) => {
             view! { <p class="cpf-muted">{text(messages, "fleet.identity.off")}</p> }.into_any()
@@ -62,7 +62,16 @@ fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> 
     }
 }
 
-pub(super) fn worker(row: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> {
+/// The fleet port this server uses.
+pub(super) fn fleet_port(fid: &Value) -> u64 {
+    fid["port"].as_u64().unwrap_or(8443)
+}
+
+pub(super) fn worker(
+    row: &Value,
+    fleet_port: u64,
+    messages: &Catalog<'_>,
+) -> impl IntoView + use<> {
     let t = |key| text(messages, key);
     let info = &row["system_info"];
     let phone = info["device_type"] == "android"
@@ -95,7 +104,7 @@ pub(super) fn worker(row: &Value, messages: &Catalog<'_>) -> impl IntoView + use
             | "waiting" => format!("fleet.link.{state}"),
             _ => "fleet.link.legacy".to_owned(),
         };
-        text(messages, &key).replace("{port}", "8443")
+        text(messages, &key).replace("{port}", &fleet_port.to_string())
     });
     view! {
         <article>
