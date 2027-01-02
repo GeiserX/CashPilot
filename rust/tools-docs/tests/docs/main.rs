@@ -21,10 +21,11 @@ mod settings_page;
 #[cfg(unix)]
 mod shell;
 mod site;
-#[cfg(unix)]
 mod telemetry;
+#[cfg(unix)]
 mod tunnel;
 #[cfg(unix)]
 mod tunnel_proxy;
+mod unraid;
 mod upgrading;
 mod upgrading_links;
