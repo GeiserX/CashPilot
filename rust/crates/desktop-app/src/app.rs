@@ -10168,6 +10168,41 @@ mod tests {
         assert_eq!(kc.entry(ACCOUNT_PAIRING).as_deref(), Some("{not-json"));
     }
 
+    /// #1460: a copy of the folder keeps the original's record and says nothing, because the
+    /// original says it. Once the original is gone the copy says it, once.
+    #[test]
+    fn a_copy_says_the_notice_of_the_original_only_once_the_original_is_gone() {
+        let parent = tempfile::TempDir::new().unwrap();
+        let old = parent.path().join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        seed_pairing(&old, "rev-new", "", true);
+        let record = PendingOwnedRetire {
+            account: ACCOUNT_PAIRING.to_owned(),
+            fallback: FALLBACK_PAIRING.to_owned(),
+            revision: "rev-go".to_owned(),
+            owner: pairing_owner_id(&old),
+            check_legacy_notice: true,
+        };
+        write_owned_retire_markers(&old, &[record]).unwrap();
+        let copy = parent.path().join("copy");
+        std::fs::create_dir(&copy).unwrap();
+        copy_tree(&old, &copy);
+        let untagged = r#"{"revision":"rev-go","worker":"wk-go","enrolment":""}"#;
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, untagged);
+        let said = |dir: &Path| {
+            complete_interrupted_publication_locked(dir, &kc, &Ok(None), false)
+                .unwrap()
+                .and_then(|done| done.legacy_notice)
+                .is_some()
+        };
+        assert!(!said(&copy), "the copy spoke for the original");
+        assert_eq!(read_owned_retire_markers(&copy).unwrap().len(), 1);
+        assert!(said(&old), "the original said nothing");
+        std::fs::remove_dir_all(&old).unwrap();
+        assert!(said(&copy), "nobody is left to say it");
+        assert!(!said(&copy), "said twice");
+    }
+
     /// A data folder moved to another path reclaims the credential it left under its
     /// old path: the old folder is gone, so no other folder can own it.
     #[test]

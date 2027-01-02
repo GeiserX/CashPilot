@@ -35,6 +35,7 @@ use cashpilot_notification_store::{Alert as StoreAlert, Store as NotificationSto
 use cashpilot_notifications::mask_device_id;
 use cashpilot_payout_store::server as payout_store;
 use cashpilot_payouts::{Cashout, Rates, balance_change, detect as detect_payout};
+use cashpilot_pricing::is_points;
 use cashpilot_reading_health::{QuietVerdict, query_flatline_readings, quiet_verdict};
 use cashpilot_scheduler::Outcome;
 use cashpilot_scheduler_runtime::Gather;
@@ -946,6 +947,8 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
     metrics::set("collection_platforms_scraped", platforms_ok as f64);
     metrics::set("collection_collectors_configured", configured as f64);
     jobs.fleet.mark_collection_finished();
+    let jobs_c = jobs.clone();
+    let _ = tokio::task::spawn_blocking(move || log_unpriced_readings(&jobs_c)).await;
 
     if direct_call && success {
         let jobs_c = jobs.clone();
@@ -954,6 +957,49 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
     }
 
     outcome
+}
+
+/// Say which services have readings of the last 30 days without a USD rate, because the totals
+/// leave them out. Logged when the set of services changes, not at every collection
+/// (`app/database.py:_report_unpriced`). Points are not money, so they are not a gap.
+fn log_unpriced_readings(jobs: &ServerJobs) {
+    let unpriced = jobs.store.with_connection(|db| {
+        // One reading can have a row of the server and one of a desktop: one rate is enough.
+        let mut rows = db.prepare(
+            "SELECT platform, currency FROM earnings
+             WHERE date >= date('now', '-30 days') AND UPPER(currency) != 'USD'
+             GROUP BY platform, account_id, date, UPPER(currency)
+             HAVING MAX(COALESCE(fx_rate_usd, 0)) <= 0",
+        )?;
+        rows.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+    });
+    let Ok(unpriced) = unpriced else {
+        return;
+    };
+    let now: BTreeSet<String> = unpriced
+        .into_iter()
+        .filter(|(_, currency)| !is_points(currency))
+        .map(|(platform, _)| platform)
+        .collect();
+    let mut before = jobs
+        .logged_unpriced
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if *before == now {
+        return;
+    }
+    if now.is_empty() {
+        eprintln!("Every earnings reading of the last 30 days has a USD rate again.");
+    } else {
+        let names: Vec<&str> = now.iter().map(String::as_str).collect();
+        eprintln!(
+            "WARNING: Earnings readings from {} have no usable USD rate and are left out of the \
+             totals, which are therefore too low.",
+            names.join(", ")
+        );
+    }
+    *before = now;
 }
 
 async fn run_collect_inner(

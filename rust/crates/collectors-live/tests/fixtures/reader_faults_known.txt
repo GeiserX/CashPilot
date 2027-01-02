@@ -37,16 +37,13 @@ proxyrack: first /api/device/status Status(401), then later /api/device/status S
 proxyrack: first /api/device/status Status(401), then later /api/device/status Status(503): Check Desktop Server
 proxyrack: first /api/device/status Status(401), then later /api/device/status Text: Check Desktop Server
 proxyrack: later /api/device/status Drop: Check Desktop Server
-storj: /api/sno/ Drop: Check Desktop Server
 storj: /api/sno/estimated-payout Empty: Check Desktop Server
 storj: /api/sno/estimated-payout Status(401): Check Desktop Server
 storj: /api/sno/estimated-payout Status(429): Check Desktop Server
 storj: /api/sno/estimated-payout Status(503): Check Desktop Server
 storj: /api/sno/estimated-payout Text: Check Desktop Server
-storj: first /api/sno Status(401), then later /api/sno/ Drop: Check Desktop Server
 storj: first /api/sno Status(401), then later /api/sno/estimated-payout Empty: Check Desktop Server
 storj: first /api/sno Status(401), then later /api/sno/estimated-payout Text: Check Desktop Server
-storj: first /api/sno/ Status(401), then later /api/sno/ Drop: Check Desktop Server
 storj: first /api/sno/ Status(401), then later /api/sno/estimated-payout Empty: Check Desktop Server
 storj: first /api/sno/ Status(401), then later /api/sno/estimated-payout Text: Check Desktop Server
 storj: first /api/sno/estimated-payout Status(401), then later /api/sno Drop: Check Desktop Server
@@ -69,6 +66,5 @@ storj: first /api/sno/estimated-payout Status(401), then later /api/sno/estimate
 storj: first /api/sno/estimated-payout Status(401), then later /api/sno/estimated-payout Status(429): Check Desktop Server
 storj: first /api/sno/estimated-payout Status(401), then later /api/sno/estimated-payout Status(503): Check Desktop Server
 storj: first /api/sno/estimated-payout Status(401), then later /api/sno/estimated-payout Text: Check Desktop Server
-storj: later /api/sno/ Drop: Check Desktop Server
 storj: later /api/sno/estimated-payout Empty: Check Desktop Server
 storj: later /api/sno/estimated-payout Text: Check Desktop Server

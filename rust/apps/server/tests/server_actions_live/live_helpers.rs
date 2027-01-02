@@ -1503,3 +1503,56 @@ async fn model_content_type_deploy_fields_large_422_and_utf8_match_3x() {
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["detail"].as_array().unwrap().len(), 2, "{body}");
 }
+
+#[tokio::test]
+async fn deploy_sends_the_worker_build_but_records_the_fleet_default() {
+    let svc: Value = serde_norway::from_str(include_str!(
+        "../../../../../services/bandwidth/traffmonetizer.yml"
+    ))
+    .unwrap();
+    let docker = &svc["docker"];
+    for (machine, family) in [
+        ("aarch64", "arm64"),
+        ("arm64", "arm64"),
+        ("armv7l", "arm"),
+        ("arm", "arm"),
+        ("x86_64", "amd64"),
+        ("amd64", "amd64"),
+        ("riscv64", ""),
+        ("", ""),
+    ] {
+        let env = setup_server();
+        let st = worker(&env).await;
+        let info = if machine.is_empty() {
+            json!({})
+        } else {
+            json!({"arch":machine})
+        };
+        env.store.with_connection(|c| {
+            c.execute("UPDATE workers SET system_info=?", [info.to_string()])
+                .unwrap()
+        });
+        let (code, _) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/traffmonetizer",
+            json!({"env":{"TRAFFMONETIZER_TOKEN":runtime_secret("tm",42)}}),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{machine}");
+        let expected = match family {
+            "arm64" | "arm" => &docker["image_by_arch"][family],
+            _ => &docker["image"],
+        };
+        assert!(expected.is_string());
+        assert_eq!(
+            &st.lock().unwrap().last_body.as_ref().unwrap()["image"],
+            expected,
+            "{machine}"
+        );
+        let enc:String=env.store.with_connection(|c|c.query_row("SELECT spec_encrypted FROM deployment_specs WHERE slug='traffmonetizer' AND worker_id=1",[],|r|r.get(0)).unwrap());
+        let saved: Value =
+            serde_json::from_str(&env.store.fernet().decrypt_value(&enc).unwrap()).unwrap();
+        assert_eq!(saved["image"], docker["image"], "{machine}");
+    }
+}

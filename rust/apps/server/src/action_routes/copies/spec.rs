@@ -114,14 +114,15 @@ impl Target<'_> {
                 *v = json!(rename(s))
             }
         }
-        let mut image = &r["image"];
-        if !text(&r["custom_image"]).is_empty() {
-            image = &r["custom_image"]
-        } else if let Some(arch) = w.and_then(WorkerRecord::arch)
-            && !text(&docker["image_by_arch"][arch]).is_empty()
+        let image = if !text(&r["custom_image"]).is_empty() {
+            r["custom_image"].clone()
+        } else if let Some(override_image) =
+            cashpilot_catalog::image_override(docker, w.and_then(WorkerRecord::arch))
         {
-            image = &docker["image_by_arch"][arch]
-        }
+            json!(override_image)
+        } else {
+            r["image"].clone()
+        };
         let mut out = json!({"image":image,"env":env,"cap_add":r.get("cap_add").filter(|v|!rows(v).is_empty()),"labels":r.get("labels").filter(|v|v.is_object()).cloned().unwrap_or_else(||json!({}))});
         if let Some(volumes) = r["volumes"].as_object() {
             for (src, mount) in volumes {
