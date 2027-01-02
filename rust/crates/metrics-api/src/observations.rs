@@ -217,3 +217,63 @@ pub(crate) fn populate(reg: &mut Registry, data: &Value) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::normalize;
+    use crate::exposition;
+    use serde_json::json;
+
+    #[test]
+    fn normalize_path_matches_3x_table() {
+        for (input, expected) in [
+            ("/api/services/earnapp", "/api/services/{slug}"),
+            ("/api/deploy/honeygain", "/api/deploy/{slug}"),
+            ("/api/stop/mystnode", "/api/stop/{slug}"),
+            ("/api/restart/traffmonetizer", "/api/restart/{slug}"),
+            ("/api/remove/bitping", "/api/remove/{slug}"),
+            ("/static/js/app.js", "/static/{file}"),
+            ("/api/earnings", "/api/earnings"),
+            ("/login", "/login"),
+            ("/api/workers/42", "/api/workers/{id}"),
+            ("/api/workers/42/command", "/api/workers/{id}/command"),
+            ("/api/services/honeygain/stop", "/api/services/{slug}/stop"),
+            ("/wp-admin", "/{other}"),
+            ("/.env", "/{other}"),
+            ("/", "/"),
+        ] {
+            assert_eq!(normalize(input), expected, "normalize({input:?})");
+        }
+    }
+
+    #[test]
+    fn legacy_last_seen_without_last_heartbeat_does_not_populate_staleness() {
+        let text = exposition(&json!({
+            "now": 100.0,
+            "workers": [
+                {
+                    "status": "online",
+                    "name": "charlie",
+                    "last_heartbeat": "1970-01-01 00:01:20",
+                    "system_info": "{}",
+                    "containers": "[]"
+                },
+                {
+                    "status": "online",
+                    "name": "legacy_only",
+                    "last_seen": "1970-01-01 00:01:20",
+                    "system_info": "{}",
+                    "containers": "[]"
+                }
+            ]
+        }));
+        assert!(
+            text.contains("cashpilot_worker_last_heartbeat_seconds{worker=\"charlie\"} 20.0\n"),
+            "charlie heartbeat staleness missing:\n{text}"
+        );
+        assert!(
+            !text.contains("cashpilot_worker_last_heartbeat_seconds{worker=\"legacy_only\"}"),
+            "legacy_only without last_heartbeat must not populate staleness gauge:\n{text}"
+        );
+    }
+}
