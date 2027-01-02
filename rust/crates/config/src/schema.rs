@@ -1026,8 +1026,7 @@ static KEYS: &[Key] = &[
         )
     },
     Key {
-        default: Default::Value("env"),
-        kind: Kind::BoxLock,
+        kind: Kind::Dashboard,
         invalid: Invalid::Fallback("env"),
         doc: "`file` hands earner credentials to containers as files instead of environment variables, so `docker inspect` does not show them.",
         example: "file",

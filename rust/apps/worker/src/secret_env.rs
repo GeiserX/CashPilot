@@ -7,7 +7,7 @@
 //! one-line import replacement.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     io::Write,
     path::{Path, PathBuf},
@@ -15,11 +15,15 @@ use std::{
 };
 
 use bytes::Bytes;
-use cashpilot_worker_runtime::DockerClient;
+use cashpilot_worker_runtime::{DockerClient, DockerError, MANAGED_LABEL};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::tar::{FileEntry, write_files};
+use crate::{
+    guards::{self, LABEL_PROXY, LABEL_SERVICE},
+    state::WorkerState,
+    tar::{FileEntry, write_files},
+};
 
 /// Seam matching `cashpilot-secret-shim` (`rust/crates/secret-shim`, `app/shim/cashpilot-env.c`).
 pub mod shim_format {
@@ -53,21 +57,337 @@ pub const MODE_FILE: &str = "file";
 pub const MODE_ENV_VALUE: &str = "env";
 pub const DEFAULT_SHIM_BINARY: &str = "/usr/local/lib/cashpilot/cashpilot-env";
 
+/// Marker written in the worker's `/data` once it runs in `file` mode without
+/// `CASHPILOT_EARNER_SECRETS` set (a new install, or after the owner switches).
+pub const FILE_MARKER_NAME: &str = ".earner_secrets_file";
+/// Mode origin when `CASHPILOT_EARNER_SECRETS` is explicitly set.
+pub const SOURCE_SETTING: &str = "setting";
+/// Mode origin when the worker chose the mode itself.
+pub const SOURCE_DEFAULT: &str = "default";
+
 pub const LABEL_KEYS: &str = "cashpilot.secret-env";
 pub const LABEL_ENTRYPOINT_LEN: &str = "cashpilot.secret-env-entrypoint";
 pub const VOLUME_LABEL: &str = "cashpilot.secret-env-for";
 pub const VOLUME_PREFIX: &str = "cashpilot-secret-";
 
-/// Effective mode for `CASHPILOT_EARNER_SECRETS` (`secret_env.mode`).
-pub fn mode_from(raw: Option<&str>) -> &'static str {
-    if raw
-        .map(str::trim)
-        .is_some_and(|v| v.eq_ignore_ascii_case(MODE_FILE))
-    {
-        MODE_FILE
+/// Parse an explicit `CASHPILOT_EARNER_SECRETS` value (`"file"` or `"env"`),
+/// returning `None` when unset or blank so the worker can choose.
+pub fn setting_from(raw: Option<&str>) -> Option<&'static str> {
+    let trimmed = raw.map(str::trim).filter(|v| !v.is_empty())?;
+    if trimmed.eq_ignore_ascii_case(MODE_FILE) {
+        Some(MODE_FILE)
     } else {
-        MODE_ENV_VALUE
+        Some(MODE_ENV_VALUE)
     }
+}
+
+/// Effective mode for an explicit `CASHPILOT_EARNER_SECRETS` value (`secret_env.mode`).
+pub fn mode_from(raw: Option<&str>) -> &'static str {
+    setting_from(raw).unwrap_or(MODE_ENV_VALUE)
+}
+
+pub fn marker_path(data_dir: &Path) -> PathBuf {
+    data_dir.join(FILE_MARKER_NAME)
+}
+
+pub fn remembered(data_dir: &Path) -> bool {
+    marker_path(data_dir).is_file()
+}
+
+/// Record `file` mode in `<data_dir>/.earner_secrets_file`.
+pub fn remember(data_dir: &Path) -> std::io::Result<()> {
+    let path = marker_path(data_dir);
+    if !path.is_file() {
+        std::fs::create_dir_all(data_dir)?;
+        std::fs::write(&path, "file\n")?;
+    }
+    Ok(())
+}
+
+/// Remove `<data_dir>/.earner_secrets_file` when an explicit `CASHPILOT_EARNER_SECRETS=env`
+/// is active so unsetting it later stays on `env` while any earner keeps a secret in config.
+pub fn forget(data_dir: &Path) {
+    let path = marker_path(data_dir);
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not remove {} ({err}).",
+                path.display()
+            );
+        }
+    }
+}
+
+/// Explicit setting on `state`: `CASHPILOT_EARNER_SECRETS` if set, or a test override
+/// assigned directly to `state.earner_secrets_mode`.
+pub fn explicit_setting(state: &WorkerState) -> Option<&'static str> {
+    setting_from(state.earner_secrets_setting.as_deref()).or_else(|| {
+        setting_from(
+            (!state.earner_secrets_mode.is_empty()).then_some(state.earner_secrets_mode.as_str()),
+        )
+    })
+}
+
+/// Origin of this worker's mode: `"setting"` when `CASHPILOT_EARNER_SECRETS` decides it,
+/// `"default"` when the worker chooses.
+pub fn source(state: &WorkerState) -> &'static str {
+    if explicit_setting(state).is_some() {
+        SOURCE_SETTING
+    } else {
+        SOURCE_DEFAULT
+    }
+}
+
+/// Effective mode for `state` without calling Docker.
+pub fn effective_mode(state: &WorkerState) -> &'static str {
+    if let Some(chosen) = explicit_setting(state) {
+        return chosen;
+    }
+    if remembered(&state.data_dir) {
+        return MODE_FILE;
+    }
+    if state
+        .earner_secrets_resolved
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_deref()
+        == Some(MODE_FILE)
+    {
+        return MODE_FILE;
+    }
+    MODE_ENV_VALUE
+}
+
+/// Whether the mode is settled without inspecting earners: an explicit setting or the
+/// `.earner_secrets_file` marker on disk. Explicit `env` removes the marker.
+pub fn decided(state: &WorkerState) -> bool {
+    let chosen = explicit_setting(state);
+    if chosen == Some(MODE_ENV_VALUE) {
+        forget(&state.data_dir);
+    }
+    chosen.is_some() || remembered(&state.data_dir)
+}
+
+/// Whether a managed container keeps a non-empty catalog secret in Docker's `Config.Env`.
+/// An optional secret left blank (`KEY=`) does not count, because `plan()` would not move it.
+pub fn in_config(attrs: &Value, service: Option<&Value>) -> bool {
+    let Some(slug) = guards::label(attrs, LABEL_SERVICE).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    if is_shimmed(attrs) || !covers(service, slug) {
+        return false;
+    }
+    let keys: BTreeSet<String> = secret_keys(service).into_iter().collect();
+    if keys.is_empty() {
+        return false;
+    }
+    attrs
+        .pointer("/Config/Env")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .any(|item| {
+            item.split_once('=')
+                .is_some_and(|(k, v)| keys.contains(k) && !v.is_empty())
+        })
+}
+
+/// Inspect each listed managed container when its list entry omits `Config` (real Docker
+/// `/containers/json` omits `Config.Env` and `Config.Entrypoint`).
+async fn inspect_managed_containers(state: &WorkerState) -> Result<Vec<Value>, DockerError> {
+    let filters = json!({
+        "label": [format!("{MANAGED_LABEL}=true")]
+    });
+    let listed = state
+        .docker
+        .list_containers_with_filters(true, Some(&filters))
+        .await;
+    state.record_docker_result(&listed);
+    let listed = listed?;
+    let mut full = Vec::with_capacity(listed.len());
+    for entry in listed {
+        if entry.get("Config").and_then(Value::as_object).is_some() {
+            full.push(entry);
+            continue;
+        }
+        let id = guards::id_of(&entry);
+        if id.is_empty() {
+            continue;
+        }
+        let res = state.docker.inspect_container(id).await;
+        state.record_docker_result(&res);
+        match res {
+            Ok(inspected) => full.push(inspected),
+            Err(DockerError::NotFound(_)) => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(full)
+}
+
+/// Decide the mode when `CASHPILOT_EARNER_SECRETS` is unset, from the worker's managed
+/// containers. Never panics or errors: when Docker cannot answer, the marker is NOT written
+/// and the mode stays as it was (`"env"` until resolved).
+pub async fn resolve_for_state(state: &WorkerState) -> &'static str {
+    if decided(state) {
+        return effective_mode(state);
+    }
+    let containers = match inspect_managed_containers(state).await {
+        Ok(c) => c,
+        Err(err) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not list the earners to choose where their credentials go: {err}"
+            );
+            return effective_mode(state);
+        }
+    };
+    if decided(state) {
+        return effective_mode(state);
+    }
+    let legacy = containers.iter().any(|attrs| {
+        let slug = guards::label(attrs, LABEL_SERVICE).unwrap_or("");
+        in_config(attrs, guards::service_data(state, slug))
+    });
+    if legacy {
+        let switched = {
+            let mut resolved = state
+                .earner_secrets_resolved
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if decided(state) {
+                true
+            } else {
+                *resolved = Some(MODE_ENV_VALUE.to_owned());
+                false
+            }
+        };
+        return if switched {
+            effective_mode(state)
+        } else {
+            MODE_ENV_VALUE
+        };
+    }
+    if let Err(err) = remember(&state.data_dir) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: Could not record the earner credentials mode in {} ({err}). Make /data \
+             writable: until then this worker would go back to keeping credentials in Docker's \
+             config once it has earners.",
+            marker_path(&state.data_dir).display()
+        );
+    }
+    *state
+        .earner_secrets_resolved
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(MODE_FILE.to_owned());
+    MODE_FILE
+}
+
+/// Log only fixed mode/origin literals (never a raw env value or secret).
+pub fn log_resolved_mode(state: &WorkerState, mode: &str) {
+    let _ = writeln!(
+        std::io::stderr(),
+        "INFO: Earner credentials: {} ({})",
+        if mode == MODE_FILE {
+            "in a file"
+        } else {
+            "in Docker's config"
+        },
+        if source(state) == SOURCE_SETTING {
+            MODE_ENV
+        } else {
+            "chosen by the worker"
+        }
+    );
+}
+
+#[derive(Debug)]
+pub enum SwitchError {
+    Refused(String),
+    Io(std::io::Error),
+    Docker(DockerError),
+}
+
+/// One-click switch to `file` mode on an upgraded worker (`POST /api/earner-secrets`).
+pub fn switch_to_file(state: &WorkerState) -> Result<(), SwitchError> {
+    if let Some(chosen) = explicit_setting(state) {
+        if chosen == MODE_FILE {
+            return Ok(());
+        }
+        let raw = state
+            .earner_secrets_setting
+            .as_deref()
+            .unwrap_or(&state.earner_secrets_mode)
+            .trim();
+        return Err(SwitchError::Refused(format!(
+            "This worker has {MODE_ENV}={raw}. Remove that setting and recreate the worker's \
+             container (docker compose up -d), or set it to file, then try again."
+        )));
+    }
+    if !shim_available(&state.shim_binary) {
+        return Err(SwitchError::Refused(format!(
+            "This worker image has no {}, so it cannot keep credentials in a file. Update the \
+             worker first.",
+            state.shim_binary.display()
+        )));
+    }
+    remember(&state.data_dir).map_err(SwitchError::Io)?;
+    *state
+        .earner_secrets_resolved
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(MODE_FILE.to_owned());
+    Ok(())
+}
+
+/// Report this worker's mode, origin, and the earners that still keep a credential in
+/// Docker's config (`orchestrator.earner_secrets_report`).
+pub async fn report(state: &WorkerState) -> Result<Value, DockerError> {
+    let containers = inspect_managed_containers(state).await?;
+    let mut running: BTreeSet<String> = BTreeSet::new();
+    let mut stopped: BTreeSet<String> = BTreeSet::new();
+    let mut copies: BTreeSet<String> = BTreeSet::new();
+    let mut has_stopped: BTreeSet<String> = BTreeSet::new();
+
+    for attrs in &containers {
+        let slug = guards::label(attrs, LABEL_SERVICE).unwrap_or("");
+        let proxied = guards::label(attrs, LABEL_PROXY).is_some_and(|p| !p.is_empty());
+        let status = guards::status_of(attrs);
+        if !proxied && status != "running" && !slug.is_empty() {
+            has_stopped.insert(slug.to_owned());
+        }
+        if !in_config(attrs, guards::service_data(state, slug)) {
+            continue;
+        }
+        if proxied {
+            copies.insert(guards::name_of(attrs));
+        } else if status == "running" {
+            running.insert(slug.to_owned());
+        } else {
+            stopped.insert(slug.to_owned());
+        }
+    }
+
+    let movable: Vec<String> = running.difference(&has_stopped).cloned().collect();
+    let movable_set: BTreeSet<&str> = movable.iter().map(String::as_str).collect();
+    let in_config_stopped: Vec<String> = stopped
+        .union(&running)
+        .filter(|s| !movable_set.contains(s.as_str()))
+        .cloned()
+        .collect();
+    let in_config_copies: Vec<String> = copies.into_iter().collect();
+
+    Ok(json!({
+        "mode": if shim_available(&state.shim_binary) { effective_mode(state) } else { "unavailable" },
+        "source": source(state),
+        "in_config": movable,
+        "in_config_stopped": in_config_stopped,
+        "in_config_copies": in_config_copies,
+    }))
 }
 
 pub fn default_shim_path() -> PathBuf {
