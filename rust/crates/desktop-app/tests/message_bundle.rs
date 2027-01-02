@@ -181,7 +181,18 @@ fn windows_setup_warnings_are_translated_in_all_twenty_languages() {
 fn product_name_exceptions_only_apply_once_to_the_named_windows_items() {
     let firewall: BTreeMap<&str, &str> =
         serde_json::from_str(include_str!("firewall_rule_names.json")).unwrap();
+    // People read "CashPilot Club"; the older texts still say "CashPilotClub".
     let name = Regex::new(r"(^|[^A-Za-z])Cash ?Pilot").unwrap();
+    let says_old_name = |text: &str| {
+        name.find_iter(text).any(|found| {
+            let rest = &text[found.end()..];
+            !rest.starts_with("Club") && !rest.starts_with(" Club")
+        })
+    };
+    assert!(!says_old_name(
+        "CashPilot Club is closing. Open CashPilotClub."
+    ));
+    assert!(says_old_name("CashPilot is closing") && says_old_name("the CashPilot Desktop data"));
     for (code, messages) in table() {
         let exceptions = BTreeMap::from([
             ("go.app.firewall.cleanupPending", firewall[code.as_str()]),
@@ -198,12 +209,7 @@ fn product_name_exceptions_only_apply_once_to_the_named_windows_items() {
             } else {
                 message.clone()
             };
-            for found in name.find_iter(&remaining) {
-                assert!(
-                    remaining[found.end()..].starts_with("Club"),
-                    "{code}: {key}"
-                );
-            }
+            assert!(!says_old_name(&remaining), "{code}: {key}");
         }
     }
 }

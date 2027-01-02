@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "Bu hizmetin çalışıp çalışmadığını anlayamadık, bu yüzden burada hiçbir şey değerlendirilmiyor.",
   "go.health.notRunning": "Çalışmıyor, bu yüzden değerlendirilecek bir şey yok.",
   "go.health.restarting": "Sürekli yeniden başlıyor, bu yüzden kazanacak kadar uzun süre hiç çalışmıyor.",
-  "go.health.exit.login": "Son çalışması, sağlayıcı oturum açmayı reddettiği için durdu. Kayıtlı e-postayı ve parolayı kontrol edin.",
+  "go.health.exit.login": "Son çalışma günlüğüne göre sağlayıcı oturum açmayı reddetti. Kayıtlı e-postayı ve parolayı kontrol edin.",
   "go.health.exit.rateLimited": "Sağlayıcı çok fazla deneme olduğu için oturum açmalarını şimdilik reddediyor. Yeniden denemeden önce kayıtlı girişi kontrol edin.",
-  "go.health.exit.network": "Son çalışması, sağlayıcının sunucularına ulaşamadığı için durdu.",
+  "go.health.exit.network": "Son çalışma günlüğüne göre sağlayıcının sunucularına ulaşılamadı.",
   "go.health.exit.other": "Son çalışması bir hatayla durdu. Hangisi olduğunu günlükleri gösterir.",
   "go.health.running.login": "Çalışırken, sağlayıcının oturum açmayı reddettiğini yazdı. Kayıtlı e-postayı ve parolayı kontrol edin.",
   "go.health.running.rateLimited": "Çalışırken, sağlayıcının çok fazla deneme olduğu için oturum açmalarını şimdilik reddettiğini yazdı. Yeniden denemeden önce kayıtlı girişi kontrol edin.",
@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Sonlandırıldı",
   "app.row.discontinued_title": "Bu hizmet sonlandırıldı ve artık kazanç sağlamıyor. Hazır olduğunuzda kaldırabilirsiniz; geçmiş kazançlar saklanır.",
   "services.lastKnown": "bilinen son, {date}",
-  "services.noneKnown": "Bilinen bir bakiye yok."
+  "services.noneKnown": "Bilinen bir bakiye yok.",
+  "deploy_consent.mystnodes.title": "Geri yüklenen MystNodes kimliği Docker’da kullanılsın mı?",
+  "deploy_consent.mystnodes.stop": "mysterium-data bulundu. Başka bir bilgisayarda olsa bile önce eski düğümü durdurun. İki düğüm asla aynı kimliği kullanmamalıdır.",
+  "deploy_consent.mystnodes.go": "Eski düğüm durduruldu. Docker kullan",
+  "deploy_consent.mystnodes.offline": "CashPilot Club, Docker’da geri yüklenmiş bir MystNodes kimliği olup olmadığını denetleyemedi. İptal edip Docker’ı başlatarak yeniden deneyin. Yeni bir düğüm yeni bir kimlik alır. Yalnızca eski bir düğümü geri yüklemiyorsanız devam edin.",
+  "deploy_consent.mystnodes.start": "Yeni düğüm başlat"
 }

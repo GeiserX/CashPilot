@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "Chúng tôi không thể biết dịch vụ này có đang chạy không, nên không đánh giá gì ở đây.",
   "go.health.notRunning": "Nó không chạy, nên không có gì để đánh giá.",
   "go.health.restarting": "Nó liên tục khởi động lại, nên không bao giờ chạy đủ lâu để kiếm tiền.",
-  "go.health.exit.login": "Lần chạy cuối dừng lại vì nhà cung cấp từ chối đăng nhập. Hãy kiểm tra email và mật khẩu đã lưu.",
+  "go.health.exit.login": "Nhật ký lần chạy cuối cho biết nhà cung cấp đã từ chối đăng nhập. Hãy kiểm tra email và mật khẩu đã lưu.",
   "go.health.exit.rateLimited": "Nhà cung cấp tạm thời từ chối đăng nhập vì có quá nhiều lần thử. Hãy kiểm tra thông tin đăng nhập đã lưu trước khi thử lại.",
-  "go.health.exit.network": "Lần chạy cuối dừng lại vì không kết nối được tới máy chủ của nhà cung cấp.",
+  "go.health.exit.network": "Nhật ký lần chạy cuối cho biết không thể kết nối với máy chủ của nhà cung cấp.",
   "go.health.exit.other": "Lần chạy cuối dừng lại do một lỗi. Nhật ký cho biết lỗi nào.",
   "go.health.running.login": "Trong khi chạy, nó báo rằng nhà cung cấp đã từ chối đăng nhập. Hãy kiểm tra email và mật khẩu đã lưu.",
   "go.health.running.rateLimited": "Trong khi chạy, nó báo rằng nhà cung cấp tạm thời từ chối đăng nhập vì có quá nhiều lần thử. Hãy kiểm tra thông tin đăng nhập đã lưu trước khi thử lại.",
@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Đã ngừng",
   "app.row.discontinued_title": "Dịch vụ này đã ngừng hoạt động và không còn sinh lời. Hãy gỡ khi bạn sẵn sàng; lịch sử thu nhập trước đây vẫn được giữ.",
   "services.lastKnown": "lần cuối biết được, {date}",
-  "services.noneKnown": "Không có số dư nào được biết."
+  "services.noneKnown": "Không có số dư nào được biết.",
+  "deploy_consent.mystnodes.title": "Dùng danh tính MystNodes đã khôi phục trong Docker?",
+  "deploy_consent.mystnodes.stop": "Đã tìm thấy mysterium-data. Hãy dừng nút cũ trước, kể cả trên máy tính khác. Hai nút không được dùng chung một danh tính.",
+  "deploy_consent.mystnodes.go": "Nút cũ đã dừng. Dùng Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club không thể kiểm tra xem Docker có danh tính MystNodes đã khôi phục hay không. Hãy hủy và khởi động Docker để thử lại. Nút mới sẽ nhận danh tính mới. Chỉ tiếp tục nếu bạn không khôi phục nút cũ.",
+  "deploy_consent.mystnodes.start": "Khởi động nút mới"
 }

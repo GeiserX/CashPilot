@@ -346,6 +346,18 @@ pub fn finish_the_uninstall() -> String {
     text("finish_the_uninstall", &[])
 }
 
+pub(crate) fn erased_key_files() -> String {
+    text("erased_key_files", &[])
+}
+
+pub(crate) fn no_keyring() -> String {
+    text("no_keyring", &[])
+}
+
+pub(crate) fn unlock_for_cleanup() -> String {
+    text("unlock_for_cleanup", &[])
+}
+
 pub fn finish_the_restore() -> String {
     text("finish_the_restore", &[])
 }
@@ -668,6 +680,9 @@ mod tests {
             old_vm_folder_only("folder"),
             no_secure_vm(),
             finish_the_uninstall(),
+            erased_key_files(),
+            no_keyring(),
+            unlock_for_cleanup(),
             finish_the_restore(),
             data_folder_unreadable(),
             data_folder_not_written(),
