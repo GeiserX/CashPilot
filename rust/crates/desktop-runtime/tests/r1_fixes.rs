@@ -5196,6 +5196,7 @@ fn r8_file_backed_folder_erases_without_secret_service() {
         &hooks,
     );
     assert_eq!(account_wide.exit_code, 1);
+    assert!(!b.join(".cashpilot-erasing").exists());
     assert!(b.join("config.json").exists(), "kept for the retry");
     assert!(
         account_wide
@@ -5204,6 +5205,119 @@ fn r8_file_backed_folder_erases_without_secret_service() {
             .any(|f| f.contains("could not confirm")),
         "{account_wide:?}"
     );
+}
+
+fn full_cleanup(
+    dir: &Path,
+    keychain: &dyn KeychainBackend,
+) -> cashpilot_desktop_runtime::uninstall::UninstallReport {
+    run_uninstall(
+        dir,
+        &UninstallOptions {
+            delete_data: true,
+            delete_shared_keychain: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        keychain,
+        &DummyHooks {
+            home: dir.parent().unwrap().to_path_buf(),
+        },
+    )
+}
+
+#[test]
+fn full_cleanup_without_keyring_erases_file_keys_even_on_retry() {
+    use cashpilot_desktop_runtime::crypto::MasterKey;
+    use cashpilot_desktop_runtime::keychain::FALLBACK_MASTER_KEY;
+
+    let (_tmp, fresh, retry, _) = r8_two_folders_sharing_one_key();
+    fs::write(retry.join(".cashpilot-erasing"), b"previous cleanup").unwrap();
+    for folder in [fresh, retry] {
+        fs::write(
+            folder.join(FALLBACK_MASTER_KEY),
+            MasterKey::generate().unwrap().to_base64(),
+        )
+        .unwrap();
+        let report = full_cleanup(&folder, &UnavailableKeychain);
+        assert_eq!(report.exit_code, 0, "{report:?}");
+        assert!(!folder.exists());
+        let text = report.lines.join(" ");
+        assert!(
+            text.contains("key files") && text.contains("keyring"),
+            "{text}"
+        );
+        assert!(!text.contains("Removed the shared keychain"), "{text}");
+    }
+}
+
+#[test]
+fn full_cleanup_locked_keyring_stops_before_marking_or_deleting() {
+    use cashpilot_desktop_runtime::crypto::MasterKey;
+    use cashpilot_desktop_runtime::keychain::FALLBACK_MASTER_KEY;
+
+    struct Locked;
+    impl KeychainBackend for Locked {
+        fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".to_owned()))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            panic!("cleanup must not write keys")
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            panic!("a locked keyring must be detected before any deletion")
+        }
+        fn is_always_present(&self) -> bool {
+            false
+        }
+    }
+    let (_tmp, folder, _, unlocked) = r8_two_folders_sharing_one_key();
+    fs::write(
+        folder.join(FALLBACK_MASTER_KEY),
+        MasterKey::generate().unwrap().to_base64(),
+    )
+    .unwrap();
+    let report = full_cleanup(&folder, &Locked);
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(!folder.join(".cashpilot-erasing").exists(), "{report:?}");
+    assert!(folder.join(FALLBACK_MASTER_KEY).exists());
+    assert!(report.failures.join(" ").to_lowercase().contains("unlock"));
+    assert_eq!(full_cleanup(&folder, &unlocked).exit_code, 0);
+    assert!(!folder.exists());
+}
+
+#[test]
+fn file_only_cleanup_resumes_after_the_last_key_file_is_gone() {
+    use cashpilot_desktop_runtime::keychain::FALLBACK_FLEET_KEY;
+
+    let (tmp, folder, _, _) = r8_two_folders_sharing_one_key();
+    let key = folder.join(FALLBACK_FLEET_KEY);
+    fs::write(&key, b"test fixture").unwrap();
+    fs::create_dir(folder.join("logs")).unwrap();
+    let hooks = FailingLogsHooks {
+        inner: DummyHooks {
+            home: tmp.path().to_path_buf(),
+        },
+        fail: AtomicBool::new(true),
+    };
+    let opts = UninstallOptions {
+        delete_data: true,
+        delete_shared_keychain: true,
+        ..UninstallOptions::default()
+    };
+    let first = run_uninstall(&folder, &opts, &NoopHelper, &UnavailableKeychain, &hooks);
+    assert_eq!(first.exit_code, 1);
+    assert!(folder.join(".cashpilot-erasing").is_file());
+    assert!(!first.lines.join(" ").contains("key files"));
+    // Directory iteration order varies. Model an interruption after both files went.
+    for file in [key, folder.join("config.json")] {
+        if file.exists() {
+            fs::remove_file(file).unwrap();
+        }
+    }
+    let retry = full_cleanup(&folder, &UnavailableKeychain);
+    assert_eq!(retry.exit_code, 0, "{retry:?}");
+    assert!(!folder.exists());
 }
 
 struct CountingHelper {
@@ -8605,6 +8719,8 @@ struct R15bHooks {
     before_native: Option<Box<dyn Fn()>>,
     /// Replaces `write_erase_marker`.
     marker_write: Option<MarkerWrite>,
+    /// Runs inside `remove_dir_all`, after the folder is gone.
+    after_remove: Option<Box<dyn Fn()>>,
     vm_dir_calls: Mutex<usize>,
 }
 
@@ -8619,6 +8735,7 @@ impl R15bHooks {
             on_vm_dir: None,
             before_native: None,
             marker_write: None,
+            after_remove: None,
             vm_dir_calls: Mutex::new(0),
         }
     }
@@ -8630,6 +8747,13 @@ impl UninstallHooks for R15bHooks {
             Some(f) => f(path, data),
             None => fs::write(path, data).map_err(|e| (false, e)),
         }
+    }
+    fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
+        self.inner.remove_dir_all(dir)?;
+        if let Some(f) = &self.after_remove {
+            f();
+        }
+        Ok(())
     }
     fn before_native_removal(&self) {
         if let Some(f) = &self.before_native {
@@ -8743,6 +8867,52 @@ fn r15b_rename_of_a_replaced_folder_is_undone_and_nothing_is_deleted() {
         .filter(|n| n.starts_with(".cashpilot-erasing-"))
         .collect();
     assert!(left.is_empty(), "a tombstone was left: {left:?}");
+}
+
+/// #1458: a program that ignores the lock replaces the folder while the erase runs, either
+/// just before the marker is written or between two entries. What the new folder holds
+/// stays. Unix only: on Windows the held lock keeps the folder from being moved.
+#[cfg(unix)]
+#[test]
+fn a_folder_replaced_while_the_erase_runs_is_kept() {
+    for before_marker in [true, false] {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        let parts = ["a", "b", "c", "d"];
+        for part in parts {
+            fs::create_dir_all(app.join(part)).unwrap();
+        }
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let target = app.clone();
+        let replace = move || {
+            if !done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                r15b_replace_installation(&target);
+                for part in parts {
+                    fs::create_dir_all(target.join(part)).unwrap();
+                }
+            }
+        };
+        let mut hooks = R15bHooks::new(tmp.path().join("home"));
+        if before_marker {
+            hooks.marker_write = Some(Box::new(move |path, data| {
+                replace();
+                fs::write(path, data).map_err(|e| (false, e))
+            }));
+        } else {
+            hooks.after_remove = Some(Box::new(replace));
+        }
+        let opts = UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        };
+        let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+        assert_eq!(report.exit_code, 3, "{before_marker}: {report:?}");
+        for part in parts {
+            assert!(app.join(part).is_dir(), "{before_marker}: {part} is gone");
+        }
+        r15b_assert_new_installation_intact(&app);
+    }
 }
 
 /// r15b re-check I10/I11: the locked folder is replaced after native cleanup, before

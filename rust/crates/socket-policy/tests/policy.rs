@@ -1,6 +1,7 @@
 use cashpilot_socket_policy::{
-    Profile, catalog_commands, catalog_commands_from_dir, digest, digest_matches, digest_of,
-    patch_compose, policy, policy_from_dir, read_digest_file, write_digest_file,
+    BROWSER_SECCOMP_PROFILE, BROWSER_VIEWER_COMMAND, Profile, catalog_commands,
+    catalog_commands_from_dir, digest, digest_matches, digest_of, patch_compose, policy,
+    policy_from_dir, read_digest_file, write_digest_file,
 };
 use std::path::PathBuf;
 
@@ -24,6 +25,42 @@ fn embedded_policy_matches_shipped_digest_and_compose_block() {
         catalog_commands().unwrap(),
         catalog_commands_from_dir(&repo_root().join("services")).unwrap()
     );
+}
+
+/// The proxy image carries the policy. A file that sets one too would run the proxy on old
+/// rules, or stop it: it refuses every SOCKGUARD_* setting that changes its policy.
+fn overrides_the_policy(text: &str) -> bool {
+    let signs = [
+        cashpilot_socket_policy::BEGIN_MARKER,
+        "CASHPILOT_PROXY_POLICY",
+        "SOCKGUARD_",
+    ];
+    signs.iter().any(|sign| text.contains(sign))
+}
+
+#[test]
+fn no_install_file_overrides_the_policy_of_the_image() {
+    for file in [
+        "docker-compose.yml",
+        "docker-compose.build.yml",
+        "docker-compose.worker.yml",
+        "contrib/app-stores/casaos/CashPilot/docker-compose.yml",
+        "contrib/app-stores/runtipi/cashpilot/docker-compose.yml",
+        "unraid/cashpilot-socket-proxy.xml",
+        "unraid/cashpilot-worker.xml",
+    ] {
+        let text = std::fs::read_to_string(repo_root().join(file)).unwrap();
+        assert!(text.contains("cashpilot-socket-proxy"), "{file}");
+        assert!(!overrides_the_policy(&text), "{file}");
+        // The check sees each way a file did it up to 3.x.
+        for old in [
+            cashpilot_socket_policy::BEGIN_MARKER,
+            "      - CASHPILOT_PROXY_POLICY=fd72eb5362d16ee2\n",
+            "      - SOCKGUARD_LOG_LEVEL=debug\n",
+        ] {
+            assert!(overrides_the_policy(&format!("{text}{old}")), "{old}");
+        }
+    }
 }
 
 #[test]
@@ -51,6 +88,25 @@ fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
         "HA profile must not expose GPU render nodes"
     );
     assert!(ha.contains("    allowed_bind_mounts: []\n"));
+}
+
+#[test]
+fn browser_constants_are_ready_but_no_policy_grants_them() {
+    // Whitespace or a single quote would change the string inside the YAML quotes.
+    assert!(
+        !BROWSER_SECCOMP_PROFILE
+            .chars()
+            .any(|c| c.is_whitespace() || c == '\'')
+    );
+    let profile: serde_json::Value = serde_json::from_str(BROWSER_SECCOMP_PROFILE).unwrap();
+    assert_eq!(profile["defaultAction"], "SCMP_ACT_ERRNO");
+
+    for shipped in [Profile::Default, Profile::Ha] {
+        let rendered = policy(shipped).unwrap();
+        assert!(!rendered.contains(BROWSER_VIEWER_COMMAND[0]));
+        assert!(!rendered.contains("allowed_seccomp_profiles"));
+        assert!(rendered.contains("    deny_unconfined_seccomp: true\n"));
+    }
 }
 
 #[test]

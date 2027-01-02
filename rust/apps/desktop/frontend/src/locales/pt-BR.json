@@ -1405,9 +1405,9 @@
   "go.health.stateUnknown": "Não conseguimos saber se este serviço está em execução, então nada aqui é avaliado.",
   "go.health.notRunning": "Ele não está em execução, então não há nada para avaliar.",
   "go.health.restarting": "Ele fica reiniciando, então nunca roda tempo suficiente para ganhar.",
-  "go.health.exit.login": "A última execução parou porque o provedor recusou o login. Confira o e-mail e a senha salvos.",
+  "go.health.exit.login": "O registro da última execução indica que o provedor recusou o login. Confira o e-mail e a senha salvos.",
   "go.health.exit.rateLimited": "O provedor está recusando os logins por enquanto porque houve tentativas demais. Confira o login salvo antes que ele tente de novo.",
-  "go.health.exit.network": "A última execução parou porque não conseguiu alcançar os servidores do provedor.",
+  "go.health.exit.network": "O registro da última execução indica que não foi possível acessar os servidores do provedor.",
   "go.health.exit.other": "A última execução parou com um erro. Os logs mostram qual.",
   "go.health.running.login": "Durante a execução, ele informou que o provedor recusou o login. Confira o e-mail e a senha salvos.",
   "go.health.running.rateLimited": "Durante a execução, ele informou que o provedor está recusando os logins por enquanto porque houve tentativas demais. Confira o login salvo antes que ele tente de novo.",
@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Descontinuado",
   "app.row.discontinued_title": "Este serviço foi descontinuado e não gera mais ganhos. Remova quando quiser; o histórico de ganhos é mantido.",
   "services.lastKnown": "último conhecido, {date}",
-  "services.noneKnown": "Nenhum saldo é conhecido."
+  "services.noneKnown": "Nenhum saldo é conhecido.",
+  "deploy_consent.mystnodes.title": "Usar a identidade restaurada do MystNodes no Docker?",
+  "deploy_consent.mystnodes.stop": "Encontramos mysterium-data. Pare o nó antigo primeiro, mesmo em outro computador. Dois nós nunca devem usar a mesma identidade.",
+  "deploy_consent.mystnodes.go": "O nó antigo está parado. Usar Docker",
+  "deploy_consent.mystnodes.offline": "O CashPilot Club não conseguiu verificar se há uma identidade do MystNodes restaurada no Docker. Cancele e inicie o Docker para tentar de novo. Um novo nó recebe uma nova identidade. Continue apenas se não estiver restaurando um nó antigo.",
+  "deploy_consent.mystnodes.start": "Iniciar um novo nó"
 }

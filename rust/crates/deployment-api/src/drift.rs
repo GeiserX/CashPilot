@@ -508,23 +508,14 @@ fn gpu_spec_of(docker_conf: &Map<String, Value>) -> Option<GpuGrant> {
     })
 }
 
-/// `arch.family(machine)`.
-fn arch_family(machine: Option<&str>) -> Option<&'static str> {
-    let raw = py_strip(machine.filter(|m| !m.is_empty())?).to_lowercase();
-    match raw.as_str() {
-        "x86_64" | "amd64" => Some("amd64"),
-        "aarch64" | "arm64" | "arm64-v8a" | "armv8l" => Some("arm64"),
-        "armv7l" | "armv6l" | "armhf" | "armeabi-v7a" | "arm" => Some("arm"),
-        _ => None,
-    }
-}
-
 /// `arch.image_for(docker_conf, machine)`: the raw `image`, or a stripped per-arch override.
 fn image_for(docker_conf: &Map<String, Value>, worker_arch: Option<&str>) -> Option<Value> {
     let image = docker_conf.get("image").cloned();
     let (Some(by_arch), Some(fam)) = (
         docker_conf.get("image_by_arch").and_then(Value::as_object),
-        arch_family(worker_arch),
+        worker_arch
+            .map(py_strip)
+            .and_then(cashpilot_catalog::arch_family),
     ) else {
         return image;
     };

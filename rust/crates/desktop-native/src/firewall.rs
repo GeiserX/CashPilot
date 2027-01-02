@@ -266,6 +266,9 @@ pub fn windows_remote_addresses(s: &str) -> Option<Vec<String>> {
 #[serde(rename_all = "camelCase")]
 pub struct AdminStep {
     pub needed: bool,
+    /// The Docker engine, volume and catalog image the user agreed to use.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub volume_id: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -287,6 +290,7 @@ impl AdminStep {
             self.needed
                 && a.needed
                 && self.kind == a.kind
+                && self.volume_id == a.volume_id
                 && self.rule_name == a.rule_name
                 && self.remove_rule_name == a.remove_rule_name
                 && self.replace_rule == a.replace_rule

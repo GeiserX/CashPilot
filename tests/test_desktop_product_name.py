@@ -1,4 +1,4 @@
-"""Every text that a user of the Desktop reads says CashPilotClub.
+"""Every text that a user of the Desktop reads says CashPilot Club.
 
 Program files, folders, scheduled tasks, firewall rules, containers and package ids keep the
 old name, because upgrades and running installations find them by it. ALLOWED is the whole
@@ -15,7 +15,7 @@ RUST = Path(__file__).resolve().parent.parent / "rust"
 DESKTOP = RUST / "apps/desktop"
 
 # "joinCashPilot" and "notCashPilot" are names in the code, so a letter before it is no text.
-OLD_NAME = re.compile(r"(?<![A-Za-z])Cash ?Pilot(?!Club)")
+OLD_NAME = re.compile(r"(?<![A-Za-z])Cash ?Pilot(?! ?Club)")
 
 # What a text may hold, and why. Each one is cut out before the text is searched.
 ALLOWED = {
@@ -284,7 +284,7 @@ const Z: &str = "last \
     assert [text for _, text in texts] == [r"one \"two\"", 'three "four"', "five", "also in the product", "last line"]
     assert texts[0][0] == 3 and modules == ["other"]
     assert old_name("CashPilot is closing") and old_name("the CashPilot Desktop data") and old_name("Cash Pilot")
-    assert not old_name("CashPilotClub is closing") and not old_name(r"C:\ProgramData\CashPilot")
+    assert not old_name("CashPilot Club is closing") and not old_name(r"C:\ProgramData\CashPilot")
 
 
 def test_the_reader_of_rust_skips_only_what_is_built_for_tests_alone():
@@ -332,9 +332,8 @@ a("x // one"); b('/* two */'); c(`three // ${f("}", { g: `// four ${1}` })} // f
 def test_every_language_says_the_new_name():
     files = sorted((DESKTOP / "frontend/src/locales").glob("*.json"))
     tables = [(file.stem, json.loads(file.read_text(encoding="utf-8"))) for file in files]
-    for name in ("desktop-app/locales/desktop_messages.json", "desktop-runtime/locales/takeover_messages.json"):
-        tables += json.loads((RUST / "crates" / name).read_text(encoding="utf-8")).items()
-    assert len(tables) == 60
+    tables += json.loads((RUST / "crates/desktop-runtime/locales/takeover_messages.json").read_text("utf-8")).items()
+    assert len(tables) == 40
     texts = [(language, key, text) for language, table in tables for key, text in table.items()]
     assert [place for *place, text in texts if old_name_in_message(*place, text)] == []
     named = {(language, key) for language, key, text in texts if OLD_NAME.search(text)}

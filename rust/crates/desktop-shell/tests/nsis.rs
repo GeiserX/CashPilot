@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use cashpilot_desktop_shell::nsis::{
-    HEADER, LOCALES_PATH, OUTPUT_PATH, generate_from_json, lang_name, nsis_string,
+    HEADER, OUTPUT_PATH, generate_from_json, lang_name, nsis_string, render,
 };
 
 fn workspace() -> &'static Path {
@@ -13,8 +13,7 @@ fn workspace() -> &'static Path {
 }
 
 fn generated() -> String {
-    let json = std::fs::read_to_string(workspace().join(LOCALES_PATH)).unwrap();
-    generate_from_json(&json).unwrap()
+    render(None).unwrap()
 }
 
 /// The text under the generator's own header comment.
@@ -79,7 +78,12 @@ fn nsis_string_matches_go() {
 fn a_missing_message_falls_back_to_english() {
     let json =
         r#"{"en":{"installer.closing":"Closing {dir}","other":"x"},"es":{"installer.closing":""}}"#;
-    let text = generate_from_json(json).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("custom.json");
+    assert!(render(Some(&file)).is_err());
+    std::fs::write(&file, json).unwrap();
+    let text = render(Some(&file)).unwrap();
+    assert_eq!(text, generate_from_json(json).unwrap());
     assert!(text.contains("LangString CLOSING ${LANG_SPANISH} \"Closing $INSTDIR\"\n"));
     assert!(text.contains("LangString CLOSING ${LANG_KOREAN} \"Closing $INSTDIR\"\n"));
     assert!(!text.contains("OTHER"));
@@ -283,14 +287,14 @@ fn the_generator_paths_do_not_depend_on_the_current_folder() {
     assert!(find_workspace(&std::env::temp_dir()).is_none());
     let a = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
     let opts = parse_args(&[], ws).unwrap();
-    assert_eq!(opts.locales, ws.join(LOCALES_PATH));
+    assert!(opts.locales.is_none());
     assert_eq!(opts.out, ws.join(OUTPUT_PATH));
-    assert!(opts.locales.is_file() && opts.out.is_file());
+    assert!(opts.out.is_file());
     assert!(!opts.check);
     assert!(parse_args(&a(&["--check"]), ws).unwrap().check);
     assert!(parse_args(&a(&["-check"]), ws).unwrap().check);
     let custom = parse_args(&a(&["-locales", "l.json", "--out=o.nsh"]), ws).unwrap();
-    assert_eq!(custom.locales, std::path::PathBuf::from("l.json"));
+    assert_eq!(custom.locales.as_deref(), Some(Path::new("l.json")));
     assert_eq!(custom.out, std::path::PathBuf::from("o.nsh"));
     for bad in [&["-x"][..], &["---check"], &["-out"], &["stray"]] {
         assert!(parse_args(&a(bad), ws).is_err(), "{bad:?}");

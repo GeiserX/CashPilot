@@ -138,7 +138,7 @@ pub(crate) async fn remove(session: &EngineSession, tag: &str) -> Result<(), Str
         return Ok(());
     }
     if let Some(id) = find(session, tag).await?.as_ref().and_then(engine::hex_id) {
-        let _ = engine::stop(session, id, 2).await;
+        let _ = engine::stop(session, id, engine::TUNNEL_STOP).await;
         engine::delete(session, id, true).await?;
     }
     let net = engine::send(
@@ -185,7 +185,7 @@ pub(crate) async fn up(
             return Err(ts("go.runtime.proxy.stagedInTheWay", &[("name", &name)]));
         }
         let id = engine::hex_id(&old).ok_or("invalid Docker container ID")?;
-        let _ = engine::stop(session, id, 2).await;
+        let _ = engine::stop(session, id, engine::TUNNEL_STOP).await;
         engine::delete(session, id, true)
             .await
             .map_err(|e| failed(&e))?;
@@ -228,7 +228,7 @@ pub(crate) async fn up(
     };
     let done = run.await;
     if done.is_err() {
-        let _ = engine::stop(session, &id, 2).await;
+        let _ = engine::stop(session, &id, engine::TUNNEL_STOP).await;
         let _ = engine::delete(session, &id, true).await;
     }
     done

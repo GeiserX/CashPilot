@@ -125,6 +125,7 @@ Check older Compose or Unraid installs, TrueNAS, Cosmos and manual `docker run` 
 The UI hashes passwords with bcrypt and stores signed session tokens in
 HTTP-only cookies. The viewer, writer and owner roles grant increasing
 permissions. Container management requires a writer or owner.
+Owners add, change and delete accounts under **Settings → Users**.
 `CASHPILOT_ADMIN_API_KEY` grants owner API access.
 `CASHPILOT_READONLY_API_KEY` permits reporting GET requests only.
 
@@ -134,8 +135,10 @@ returns it once. After confirmation, heartbeats and commands use that
 worker's key. Keep the shared enrollment credential (`CASHPILOT_API_KEY`)
 separate from the admin key. Prefer [one-time enrollment](docs/fleet.md#add-a-server-with-a-one-time-token).
 
-No in-app password recovery; a reset requires access to the server, by design.
-Run the [recovery commands](docs/faq.md#forgot-password) in the UI container.
+The login page has no password recovery, by design. Since 4.1, an owner can
+reset another account's password under **Settings**, **Users**. When no owner
+can sign in, a reset requires access to the server: run the
+[recovery commands](docs/faq.md#forgot-password) in the UI container.
 
 | Task | 4.0 | 3.x |
 |---|---|---|

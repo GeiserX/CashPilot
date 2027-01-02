@@ -29,6 +29,7 @@ import {
   POWERSHELL_PATH,
   adminConsentScreen,
   adminConsentText,
+  cancelledText,
   deployErrorText,
   deployNotice,
   missingFieldsNotice,
@@ -112,6 +113,39 @@ const hg = {
   },
 };
 const hgFields = serviceFormFields(hg, {});
+
+// A restored node must never fall through to a fresh native install.
+{
+  const restore = { needed: true, kind: "mystnodes-volume", volumeId: "fixture" };
+  const html = adminConsentScreen("MystNodes", restore);
+  check("the question names the volume and Docker", html.includes("mysterium-data") && html.includes("Docker") && !html.includes("PowerShell"));
+  check("the old node must be stopped before sharing its identity", html.includes("Two nodes") && html.includes("old node is stopped"));
+  const cancel = calls({ adminStep: async () => restore, consent: false });
+  const result = await runCheckedDeploy(fields, empty, true, BUSY, cancel);
+  check("cancel starts neither runtime", result.kind === "cancelled" && cancel.log.join() === "adminStep,askConsent:mystnodes-volume");
+  check("cancel mentions no Windows prompt", cancelledText(result.stepKind) === "Nothing was deployed.");
+  let given;
+  const yes = calls({ adminStep: async () => restore, deploy: async (approval) => { given = approval; return DEPLOYED; } });
+  await runCheckedDeploy(fields, empty, true, BUSY, yes);
+  check("only the approved restore reaches the deploy", given === restore);
+}
+
+// A computer without Docker can still run a new node after explicit consent.
+{
+  const offline = { needed: true, kind: "mystnodes-offline" };
+  const html = adminConsentScreen("MystNodes", offline);
+  check("Docker unavailable warns of a new identity", html.includes("could not check Docker") && html.includes("new identity") && !html.includes("PowerShell"));
+  const windows = adminConsentScreen("MystNodes", { ...step, ...offline });
+  check("Windows still explains the exact firewall change", windows.includes("new identity") && windows.includes("PowerShell") && windows.includes(step.ruleName));
+  const cancel = calls({ adminStep: async () => offline, consent: false });
+  const result = await runCheckedDeploy(fields, empty, true, BUSY, cancel);
+  check("cancel starts no program", result.kind === "cancelled" && cancel.log.join() === "adminStep,askConsent:mystnodes-offline");
+  check("cancel leaves no Windows warning", cancelledText(result.stepKind) === "Nothing was deployed.");
+  let given;
+  const yes = calls({ adminStep: async () => offline, deploy: async (approval) => { given = approval; return DEPLOYED; } });
+  await runCheckedDeploy(fields, empty, true, BUSY, yes);
+  check("the new node needs its own approval", given === offline);
+}
 
 // RULE 1
 {

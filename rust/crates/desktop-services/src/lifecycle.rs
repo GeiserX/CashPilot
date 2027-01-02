@@ -36,6 +36,8 @@ pub struct RemovalRequest {
 /// Options for `ServiceManager::deploy` (S04, S05).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct DeployOptions {
+    /// A restored MystNodes volume confirmed by the user. Never an image override.
+    pub restored_volume: Option<String>,
     pub image: Option<String>,
     pub instances: Option<u32>,
     /// The proxy whose route the user confirmed to leave.

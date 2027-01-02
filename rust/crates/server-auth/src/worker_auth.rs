@@ -1,4 +1,9 @@
 //! Real store-backed authentication for worker/fleet endpoints (8080 and 8443 TLS).
+use std::{
+    collections::BTreeSet,
+    sync::{Mutex, PoisonError},
+};
+
 use cashpilot_config::secrets::Secret;
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -58,6 +63,29 @@ pub enum WorkerPrincipal {
     },
 }
 
+/// The log line for a worker whose stored key does not decrypt, or `None` when its key
+/// reads or the line was already written. A key that reads again arms the line again.
+fn unreadable_key_line(client_id: &str, readable: bool) -> Option<String> {
+    static REPORTED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    let mut reported = REPORTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if readable {
+        reported.remove(client_id);
+        return None;
+    }
+    reported.insert(client_id.to_owned()).then(|| {
+        format!(
+            "ERROR: The stored key of worker {client_id:?} cannot be decrypted. The \
+             credential-encryption key (CASHPILOT_ENCRYPTION_KEY / /data/.fernet_key) is not the \
+             one it was encrypted with. This is NOT CASHPILOT_SECRET_KEY, which only signs \
+             sessions. Restore the original key to recover every stored credential. Until then \
+             this worker gets 401 for about 10 heartbeats, then it discards its key and enrolls \
+             again on its own. To fix it now, delete /data/.worker_key on that host and restart \
+             its container. If a one-time token enrolled it, that does not work: remove it on the \
+             fleet page and add it again with a new token."
+        )
+    })
+}
+
 /// Authenticate a worker request's `Authorization: Bearer <token>` against:
 /// 1. Per-worker encrypted keys in `workers.api_key_enc` (decrypted via `store.fernet()`),
 /// 2. The shared fleet key,
@@ -106,6 +134,9 @@ pub fn authenticate_worker_headers(
                 }
             };
             let decrypted = fernet.decrypt_value(&enc).ok();
+            if let Some(line) = unreadable_key_line(&client_id, decrypted.is_some()) {
+                eprintln!("{line}");
+            }
             if let Some(plain) = decrypted
                 && ct_eq_secret(token, &plain)
             {
@@ -161,5 +192,53 @@ pub fn authenticate_worker_headers(
     match (enrolling, unreadable) {
         (None, Some(e)) => Err(e),
         (found, _) => Ok(found),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::{HeaderMap, header::AUTHORIZATION};
+    use cashpilot_store_server::OpenOptions;
+
+    #[test]
+    fn a_worker_key_that_does_not_decrypt_is_reported_once_with_the_fix() {
+        let line = unreadable_key_line("text", false).unwrap();
+        for part in [
+            r#"worker "text""#,
+            "CASHPILOT_ENCRYPTION_KEY",
+            ".fernet_key",
+            "NOT CASHPILOT_SECRET_KEY",
+            "Restore the original key",
+            "401",
+            "/data/.worker_key",
+            "one-time token",
+            "new token",
+        ] {
+            assert!(line.contains(part), "{part}: {line}");
+        }
+
+        // A request reports the worker with the bad key only, and only the first request.
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let good = store.fernet().encrypt_value("good-worker-key").unwrap();
+        store.with_connection(|c| {
+            c.execute(
+                "INSERT INTO workers (client_id, name, api_key_enc, key_confirmed) \
+                 VALUES ('bad-key', 'a', 'enc:not-a-token', 1), ('good-key', 'b', ?1, 1)",
+                [good],
+            )
+            .unwrap()
+        });
+        let mut headers = HeaderMap::new();
+        headers.insert(AUTHORIZATION, "Bearer good-worker-key".parse().unwrap());
+        authenticate_worker_headers(&headers, &store, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(unreadable_key_line("bad-key", false), None);
+        assert!(unreadable_key_line("good-key", false).is_some());
+        // Restored and lost again: reported again.
+        assert_eq!(unreadable_key_line("bad-key", true), None);
+        assert!(unreadable_key_line("bad-key", false).is_some());
     }
 }

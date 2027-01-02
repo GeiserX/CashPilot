@@ -18,6 +18,7 @@ use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret,
     read_secret, write_secret,
 };
+use cashpilot_fleet::refusal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
@@ -811,8 +812,13 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
                 .to_owned(),
         };
     }
+    let says = |sentence: &str| lower.contains(&sentence.to_ascii_lowercase());
+    // The last two are the words of a 3.x server.
     if code == 401
-        && (lower.contains("per-worker key") || lower.contains("enrollment was never completed"))
+        && (says(refusal::WORKER_KEY)
+            || says(refusal::ENROLLMENT)
+            || says("per-worker key")
+            || says("enrollment was never completed"))
     {
         return FailureExplanation {
             code: "already-joined".to_owned(),
@@ -827,7 +833,7 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
             message: "The server refused the fleet key.".to_owned(),
         };
     }
-    if code == 503 && lower.contains("fleet key not configured") {
+    if code == 503 && says(refusal::NO_FLEET_KEY) {
         return FailureExplanation {
             code: "no-fleet-key".to_owned(),
             message: "The server has no CASHPILOT_API_KEY configured.".to_owned(),
@@ -1030,6 +1036,51 @@ mod tests {
         let payload = HeartbeatPayload::default();
         let sent = sender.send_heartbeat(url, "k", &payload, CancellationToken::new());
         sent.await.err().unwrap()
+    }
+
+    /// What the app says about an answer of the server with this status and `detail`.
+    fn said(code: u16, detail: &str) -> FailureExplanation {
+        let body = serde_json::json!({ "detail": detail }).to_string();
+        let answer = TransportError::Status {
+            code,
+            body,
+            is_json: true,
+        };
+        explain_error(&answer, "nas:8080", "office")
+    }
+
+    /// A computer that left a server keeps its row there. The server then refuses the right fleet
+    /// key, and only the removal of the row helps.
+    #[test]
+    fn a_computer_whose_row_is_still_there_hears_to_remove_it() {
+        for detail in [
+            refusal::WORKER_KEY,
+            refusal::ENROLLMENT,
+            // 4.0
+            "Invalid or missing per-worker API key",
+            "Enrollment never completed; worker shared key is no longer accepted",
+            // 3.x
+            "Invalid or missing per-worker key",
+            "Enrollment was never completed for this worker and the shared key is no longer \
+             accepted for it.",
+        ] {
+            let said = said(401, detail);
+            assert_eq!(said.code, "already-joined", "{detail}");
+            assert_eq!(
+                said.message,
+                "office is already enrolled on that server; remove it there before joining again."
+            );
+        }
+    }
+
+    #[test]
+    fn the_other_refusals_keep_their_own_reason() {
+        let wrong_key = said(401, "Invalid API key");
+        assert_eq!(wrong_key.code, "key-refused");
+        assert_eq!(wrong_key.message, "The server refused the fleet key.");
+        for detail in [refusal::NO_FLEET_KEY, "Fleet key not configured"] {
+            assert_eq!(said(503, detail).code, "no-fleet-key");
+        }
     }
 
     /// The same address is a public computer first and one at home after that.

@@ -6,7 +6,7 @@ use crate::{
     Env, ServerSettings, Source, WorkerSettings,
     grammar::{self, Finding, Level, Reads, Shown, shown_path},
     schema::{self, Kind, Status},
-    secrets::{Reader, Resolved},
+    secrets::{Reader, Resolved, same_keys},
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -272,6 +272,36 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
                 "CASHPILOT_CAPTCHA_SECRET_KEY: expected a secret key, because CASHPILOT_CAPTCHA_PROVIDER is set (from the environment)",
             );
         }
+    }
+    for name in ["CASHPILOT_ADMIN_API_KEY", "CASHPILOT_READONLY_API_KEY"] {
+        resolved.push((name, secrets.plain(schema::key(name))));
+    }
+    let access_keys = [
+        "CASHPILOT_READONLY_API_KEY",
+        "CASHPILOT_ADMIN_API_KEY",
+        "CASHPILOT_API_KEY",
+    ]
+    .map(|name| {
+        let found = resolved.iter().find(|(key, _)| *key == name);
+        (name, found.and_then(|(_, key)| key.secret.as_ref()))
+    });
+    for (first, second) in same_keys(&access_keys) {
+        findings.push(Finding {
+            key: first.into(),
+            level: Level::Refuse,
+            message: crate::shown!(
+                "{} and {} have the same value, so the server cannot tell who is calling; give each key its own value",
+                first,
+                second
+            ),
+        });
+    }
+    if loaded.settings.as_ref().is_some_and(|s| s.metrics_enabled) && secrets.metrics_open() {
+        findings.push(Finding {
+            key: "CASHPILOT_METRICS_ENABLED".into(),
+            level: Level::Warn,
+            message: "CASHPILOT_METRICS_ENABLED: /metrics is on and needs no login, so anyone who can reach this port sees your earnings and health data. Set CASHPILOT_METRICS_TOKEN to require a token, or keep the port behind a reverse proxy with a login".into(),
+        });
     }
     let report = finish(
         Role::Server,

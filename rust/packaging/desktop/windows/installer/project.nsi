@@ -113,7 +113,7 @@ UninstPage custom un.OptionsPage un.OptionsPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 
 # Every language NSIS has of the 20 the app ships, and the installer's own strings
-# in each, from rust/crates/desktop-app/locales/desktop_messages.json
+# in each, from the messages compiled into the Desktop app
 # (cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n). NSIS picks the
 # Windows display language, and English when it has no match.
 !include "${__FILEDIR__}\i18n.nsh"
@@ -314,6 +314,12 @@ Var HelperOff
         !insertmacro LookIfFree "${PRODUCT_EXECUTABLE}"
     ${EndIf}
     ${If} $4 != "free"
+        # 4 may be a helper that was still ending. Ten seconds later it can be gone, and then
+        # another program holds the file.
+        ${If} $6 == 4
+            !insertmacro StopInstalledCopies
+            StrCpy $6 $0
+        ${EndIf}
         !insertmacro HelperAsBefore
         ${If} $6 == 0
             !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
