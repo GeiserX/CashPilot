@@ -19,7 +19,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::json;
 
 use super::{ANSWER_WAIT, LOOK_WAIT, REFUSAL, in_words, locale, problem, say, too_old};
-use crate::worker_proxy::{open_worker_stream, proxy_to_worker, try_worker};
+use crate::worker_proxy::{WorkerStream, open_worker_stream, proxy_to_worker, try_worker};
 
 pub(super) struct Ways<N> {
     pub store: Arc<ServerStore>,
@@ -118,6 +118,52 @@ where
     }
 }
 
+impl<N> Ways<N> {
+    /// Asks for the viewer. Without encryption only at one of the addresses in `near`.
+    async fn open(
+        &self,
+        worker_id: i64,
+        id: &InstanceId,
+        near: &HashSet<IpAddr>,
+        headers: &[(String, String)],
+    ) -> Result<WorkerStream, StreamError> {
+        open_worker_stream(
+            &self.store,
+            worker_id,
+            &format!("/api/desktops/{id}/stream"),
+            "websocket",
+            headers,
+            &locale(),
+            // The address it connects to, so a name that changed in between does not pass.
+            |address| near.contains(&address.ip()),
+        )
+        .await
+        .map_err(|err| match err.status {
+            StatusCode::FORBIDDEN => {
+                StreamError::Unavailable(say("api.browser_pair_first", json!({})))
+            }
+            _ => refused(problem(err)),
+        })
+    }
+
+    /// Asks a worker beside us whether it takes us for a neighbour too: it knows more about its
+    /// network. Without a WebSocket key it opens nothing and answers something else than 403.
+    async fn takes_us(
+        &self,
+        worker_id: i64,
+        id: &InstanceId,
+        near: &HashSet<IpAddr>,
+    ) -> Result<(), StreamError> {
+        let pair_first = say("api.browser_pair_first", json!({}));
+        match self.open(worker_id, id, near, &[]).await {
+            Err(StreamError::Unavailable(why)) if why == pair_first => {
+                Err(StreamError::Unavailable(why))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 fn refused(err: RuntimeError) -> StreamError {
     match err {
         RuntimeError::NotFound(why) => StreamError::NotFound(why.text),
@@ -135,8 +181,12 @@ where
 {
     async fn check(&self, worker_id: i64, id: &InstanceId) -> Result<(), StreamError> {
         let look = async {
-            self.way(worker_id).await?;
-            self.running(worker_id, id).await
+            let near = self.way(worker_id).await?;
+            self.running(worker_id, id).await?;
+            if near.is_empty() {
+                return Ok(());
+            }
+            self.takes_us(worker_id, id, &near).await
         };
         tokio::time::timeout(LOOK_WAIT, look)
             .await
@@ -158,18 +208,7 @@ where
             ("sec-websocket-version".to_owned(), "13".to_owned()),
             ("sec-websocket-key".to_owned(), STANDARD.encode(key)),
         ];
-        let stream = open_worker_stream(
-            &self.store,
-            worker_id,
-            &format!("/api/desktops/{id}/stream"),
-            "websocket",
-            &headers,
-            &locale(),
-            // The address it connects to, so a name that changed in between does not pass.
-            |address| near.contains(&address.ip()),
-        )
-        .await
-        .map_err(|err| refused(problem(err)))?;
+        let stream = self.open(worker_id, id, &near, &headers).await?;
         Ok(WorkerSocket::from_upgraded(stream).await)
     }
 
@@ -437,6 +476,28 @@ mod tests {
         let refusal = json!({ "detail": say("api.browser_pair_first", json!({})) });
         assert_eq!(setup.ticket(false, Role::Writer).await, (502, refusal));
         assert_eq!(*setup.looked.lock().unwrap(), 0);
+    }
+
+    /// It knows more about its network than we do, such as a bridge with a real network card.
+    #[tokio::test]
+    async fn no_ticket_when_the_worker_does_not_take_us_for_a_neighbour() {
+        let setup = Setup::new().await;
+        let app = Router::new()
+            .route("/api/desktops/default", get(async || Json(running())))
+            .route(
+                "/api/desktops/default/stream",
+                get(async || StatusCode::FORBIDDEN),
+            );
+        let listener = TcpListener::bind((lan_ip(), 0)).await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        setup.store.with_connection(|db| {
+            db.execute("UPDATE workers SET url = ?1", [url]).unwrap();
+        });
+        let why = say("api.browser_pair_first", json!({}));
+        let refusal = json!({ "detail": why });
+        assert_eq!(setup.ticket(true, Role::Writer).await, (502, refusal));
+        assert!(setup.refused(true).await.contains(&why));
     }
 
     #[tokio::test]
