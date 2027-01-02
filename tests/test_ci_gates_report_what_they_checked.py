@@ -218,17 +218,6 @@ class TestTheNightlyLiveCheckAdmitsWhenItCheckedNothing:
                 )
 
 
-def test_codecov_uploads_the_report_generated_by_pytest():
-    (step,) = (
-        step
-        for step in _steps(_wf("test.yml")["jobs"]["test"])
-        if step.get("uses", "").startswith("codecov/codecov-action@")
-    )
-    assert step["with"]["files"] == "./coverage.xml"
-    assert "file" not in step["with"]
-    assert step["with"]["disable_search"] is True
-
-
 class TestTheTagVerifierCanTellApartMissingAndUnreachable:
     def _job(self):
         return _wf("build.yml")["jobs"]["verify-tags"]

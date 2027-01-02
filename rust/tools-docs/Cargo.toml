@@ -1,0 +1,11 @@
+[package]
+name = "cashpilot-tools-docs"
+description = "Checks that the documentation and install guides match what CashPilot Club ships"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex = "1"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }

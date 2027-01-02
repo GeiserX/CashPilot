@@ -862,7 +862,13 @@ def test_the_required_check_starts_the_browser_image_on_amd64_and_arm64(tmp_path
     assert gate["if"] == "always()"
     assert {"browser-image-changed", "browser-image"} <= set(gate["needs"])
     script = gate["steps"][0]["run"]
-    good = {"CHECKS": "success", "SHARDS": "success", "INSTALL_FILES": "success", "BROWSER_LOOKED": "success"}
+    good = {
+        "CHECKS": "success",
+        "SHARDS": "success",
+        "INSTALL_FILES": "success",
+        "DOCS": "success",
+        "BROWSER_LOOKED": "success",
+    }
     for looked, changed, browser, passes in [
         ("success", "true", "success", True),
         ("success", "false", "skipped", True),
