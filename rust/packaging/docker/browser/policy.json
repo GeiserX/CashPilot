@@ -1,6 +1,7 @@
 {
   "AudioCaptureAllowed": false,
   "AutofillSettings": [{ "url_pattern": "*", "blocked_types": ["all"] }],
+  "BackgroundModeEnabled": false,
   "BatterySaverModeAvailability": 0,
   "BrowserSignin": 0,
   "DefaultClipboardSetting": 2,

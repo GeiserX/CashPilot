@@ -99,8 +99,21 @@ async fn create(
     docker.made += 1;
     let id = format!("{:064x}", docker.made);
     let mut host = config["HostConfig"].take();
-    host["MaskedPaths"] = json!(["/proc/kcore"]);
-    host["ReadonlyPaths"] = json!(["/proc/sys"]);
+    // As Docker fills them in. A list without one of these counts as a broken fence.
+    host["MaskedPaths"] = json!([
+        "/proc/kcore",
+        "/proc/keys",
+        "/proc/sched_debug",
+        "/proc/timer_list",
+        "/sys/firmware",
+    ]);
+    host["ReadonlyPaths"] = json!([
+        "/proc/bus",
+        "/proc/fs",
+        "/proc/irq",
+        "/proc/sys",
+        "/proc/sysrq-trigger",
+    ]);
     let network = host["NetworkMode"].as_str().unwrap_or("bridge").to_owned();
     docker.log.push(format!("create {name}"));
     docker.containers.insert(

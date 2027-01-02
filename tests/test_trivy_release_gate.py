@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 
@@ -874,30 +873,115 @@ def test_the_required_check_starts_the_browser_image_on_amd64_and_arm64(tmp_path
     ]:
         env = {**good, "BROWSER_LOOKED": looked, "BROWSER_CHANGED": changed, "BROWSER": browser}
         assert (run(tmp_path, script, **env).returncode == 0) is passes, (looked, changed, browser)
+    for job in good:
+        for result in ("failure", "cancelled", "skipped"):
+            env = {**good, "BROWSER_CHANGED": "false", "BROWSER": "skipped", job: result}
+            assert run(tmp_path, script, **env).returncode != 0, (job, result)
 
 
 def test_a_change_to_the_browser_image_is_seen(tmp_path):
     look = next(
         step["run"] for step in workflow("test")["jobs"]["browser-image-changed"]["steps"] if step.get("id") == "diff"
     )
-    stub(tmp_path, "git", 'printf "%s" "$FILES"')
     out = tmp_path / "output"
-    for event, files, changed in [
-        ("pull_request", "rust/packaging/docker/browser/Dockerfile", "true"),
-        ("pull_request", "", "false"),
-        ("push", "rust/packaging/docker/browser/Dockerfile", "false"),
-    ]:
+    repo = tmp_path / "repo"
+
+    def git(*args):
+        who = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "-C", repo, *who, *args], check=True, capture_output=True)
+
+    def seen(path, event="pull_request"):
+        """What the step says about a commit that changes only `path`."""
+        target = repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(target.read_text() + "x" if target.exists() else "x")
+        git("add", "-A")
+        git("commit", "-m", path)
         out.write_text("")
-        assert run(tmp_path, look, EVENT=event, FILES=files, GITHUB_OUTPUT=str(out)).returncode == 0
-        assert out.read_text() == f"changed={changed}\n"
+        result = run(tmp_path, f'cd "$CHECKOUT"\n{look}', EVENT=event, CHECKOUT=str(repo), GITHUB_OUTPUT=str(out))
+        assert result.returncode == 0, result.stderr
+        return out.read_text()
+
+    repo.mkdir()
+    git("init")
+    git("commit", "--allow-empty", "-m", "base")
+    # What the image is built from, started with and scanned with.
+    for path in [
+        "rust/packaging/docker/browser/Dockerfile",
+        "rust/crates/viewer-frames/src/lib.rs",
+        "rust/crates/browser-runtime/src/lib.rs",
+        "rust/crates/desktop-instances/src/lib.rs",
+        "rust/crates/socket-policy/src/lib.rs",
+        "rust/Cargo.toml",
+        "rust/Cargo.lock",
+        ".github/trivy/scan.sh",
+        ".trivyignore",
+        ".github/workflows/test.yml",
+        ".github/workflows/browser-image.yml",
+    ]:
+        assert (ROOT / path).exists(), path
+        assert seen(path) == "changed=true\n", path
+    assert seen("README.md") == "changed=false\n"
+    assert seen("rust/packaging/docker/browser/Dockerfile", event="push") == "changed=false\n"
     stub(tmp_path, "git", "exit 128")
     assert run(tmp_path, look, EVENT="pull_request", GITHUB_OUTPUT=str(out)).returncode != 0
-    paths = re.findall(r"(?:rust|\.github)/[\w./-]+|\.trivyignore", look)
-    for path in paths:
-        assert (ROOT / path).exists(), path
-    # What the job builds from and scans with.
-    for needed in ["rust/Cargo.toml", "rust/Cargo.lock", ".github/trivy", ".trivyignore"]:
-        assert needed in paths, needed
+
+
+def test_the_browser_health_check_reads_options_and_not_addresses(tmp_path):
+    proc = tmp_path / "proc"
+    (proc / "net").mkdir(parents=True)
+    (proc / "net" / "tcp").write_text("")
+    (proc / "net" / "tcp6").write_text("")
+    text = (ROOT / "rust/packaging/docker/browser/check.sh").read_text()
+    script = tmp_path / "check.sh"
+    script.write_text(text.replace("/proc/", f"{proc}/"))
+
+    def line(*processes):
+        for old in proc.glob("[0-9]*"):
+            (old / "cmdline").unlink(missing_ok=True)
+            (old / "status").unlink(missing_ok=True)
+            old.rmdir()
+        for number, (cmdline, status) in enumerate(processes, 1):
+            one = proc / str(number)
+            one.mkdir()
+            if cmdline is not None:
+                (one / "cmdline").write_bytes(cmdline)
+            (one / "status").write_text(status)
+        result = subprocess.run(["sh", str(script)], capture_output=True, text=True, timeout=60)
+        # The worker refuses a health answer with anything else in it, and Docker keeps both streams.
+        assert result.stderr == ""
+        return dict(word.split("=") for word in result.stdout.split()[1:])
+
+    def chrome(*options):
+        return b"\0".join(o.encode() for o in ("/usr/bin/google-chrome-stable", *options)) + b"\0", ""
+
+    # A page process writes its options as one text, with spaces.
+    page = b"/opt/google/chrome/chrome --type=renderer --lang=en-US"
+    safe = "NSpid:\t9\t1\nSeccomp:\t2\nSeccomp_filters:\t3\n"
+    address = "https://example.com/?--no-sandbox&--remote-debugging-port=1&--type=renderer"
+    good = {"browser": "1", "renderers": "1", "unsandboxed": "0", "debugging": "0"}
+
+    def counts(*processes):
+        answer = line(*processes)
+        return {name: answer[name] for name in good}
+
+    assert counts(chrome("--no-first-run"), (page, safe)) == good
+    assert counts(chrome("--no-first-run", "--", address), (page, safe)) == good
+    # A process that ended between the list and the read.
+    assert counts((None, ""), chrome("--no-first-run"), (page, safe)) == good
+    for option in (
+        "--no-sandbox",
+        "--no-sandbox=1",  # Chrome takes a value too.
+        "--disable-seccomp-filter-sandbox",
+        "--disable-seccomp-filter-sandbox=1",
+        "--disable-namespace-sandbox",
+        "--disable-namespace-sandbox=1",
+    ):
+        assert counts(chrome(option, "--", address), (page, safe)) == {**good, "unsandboxed": "1"}, option
+        assert counts(chrome("--a", option), (page, safe)) == {**good, "unsandboxed": "1"}, option
+    for option in ("--remote-debugging-port=9222", "--remote-debugging-pipe"):
+        assert counts(chrome(option), (page, safe)) == {**good, "debugging": "1"}, option
+    assert counts(chrome("--a"), (page, safe.replace("filters:\t3", "filters:\t1"))) == {**good, "unsandboxed": "1"}
 
 
 @pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])

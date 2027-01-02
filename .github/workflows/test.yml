@@ -455,7 +455,10 @@ jobs:
         run: |
           echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES"
           echo "browser image: changed=$BROWSER_CHANGED, $BROWSER"
-          [ "$CHECKS" = success ] && [ "$SHARDS" = success ] && [ "$INSTALL_FILES" = success ]
+          # One on each line: with `&&` between them, only the last one could fail the step.
+          [ "$CHECKS" = success ]
+          [ "$SHARDS" = success ]
+          [ "$INSTALL_FILES" = success ]
           [ "$BROWSER_LOOKED" = success ]
           # It is skipped only when nothing about the image changed.
           if [ "$BROWSER_CHANGED" = false ]; then

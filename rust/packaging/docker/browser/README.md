@@ -20,12 +20,15 @@ on a Unix socket that only this relay uses. No network port is open, and the hea
 Run these in the repository's root, on a machine of the platform you build for. Emulation cannot run
 Chrome's sandbox.
 
-You need Linux on that platform, Docker 23 or newer with its socket at `/var/run/docker.sock` (or set
-`DOCKER_SOCKET`), your user in the `docker` group, 2 GB of free memory, 5 GB of disk, `curl`, `jq` and
-Rust with the musl target (`rustup target add "$target"`). The check takes under a minute.
+You need Linux on that platform, Docker 23 or newer with its socket at `/var/run/docker.sock`, your user in
+the `docker` group, 2 GB of free memory, 5 GB of disk, `curl`, `jq` and Rust with `rustup`. For a
+socket somewhere else, set both `DOCKER_SOCKET=/path/to/docker.sock` and
+`DOCKER_HOST=unix:///path/to/docker.sock`: the build reads only the second. The check takes under a
+minute.
 
 ```bash
 arch=amd64 target=x86_64-unknown-linux-musl   # or: arch=arm64 target=aarch64-unknown-linux-musl
+rustup target add "$target"
 cargo build --manifest-path rust/Cargo.toml --release -p cashpilot-viewer-frames \
   --bin cashpilot-vnc-stdio --target "$target"
 install -D "rust/target/$target/release/cashpilot-vnc-stdio" "rust/packaging/docker/bin/$arch/cashpilot-vnc-stdio"
