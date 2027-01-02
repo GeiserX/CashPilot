@@ -153,24 +153,33 @@ pub struct UpdateDesktop {
     pub route: Option<Route>,
 }
 
-fn known_route<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Route, D::Error> {
-    match Route::deserialize(deserializer)? {
-        Route::Unknown => Err(serde::de::Error::custom(
-            "this version does not know the route",
-        )),
-        route => Ok(route),
+/// A [`Route`] in a request. `Route` itself is also read from answers, so it ignores what it does
+/// not know.
+#[derive(Deserialize)]
+#[serde(tag = "via", rename_all = "snake_case", deny_unknown_fields)]
+enum AskedRoute {
+    // Without the braces serde ignores the other fields.
+    Fenced {},
+    Proxy { proxy_id: i64 },
+}
+
+impl From<AskedRoute> for Route {
+    fn from(asked: AskedRoute) -> Self {
+        match asked {
+            AskedRoute::Fenced {} => Self::Fenced,
+            AskedRoute::Proxy { proxy_id } => Self::Proxy { proxy_id },
+        }
     }
+}
+
+fn known_route<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Route, D::Error> {
+    AskedRoute::deserialize(deserializer).map(Route::from)
 }
 
 fn known_route_or_none<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Route>, D::Error> {
-    match Option::deserialize(deserializer)? {
-        Some(Route::Unknown) => Err(serde::de::Error::custom(
-            "this version does not know the route",
-        )),
-        route => Ok(route),
-    }
+    Option::<AskedRoute>::deserialize(deserializer).map(|asked| asked.map(Route::from))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
