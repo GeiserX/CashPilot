@@ -20,6 +20,9 @@ on:
       - "scripts/cashpilot-vm"
       - "tests/e2e/fleet_*.py"
       - "tests/e2e/browser_view.py"
+      - "tests/e2e/browser_beside.py"
+      # The way back runs the commands of this guide.
+      - "UPGRADING.md"
       - ".github/workflows/rust.yml"
       - ".github/workflows/**"
   push:

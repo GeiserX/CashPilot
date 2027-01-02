@@ -61,6 +61,12 @@ def test_a_pull_request_runs_it_only_for_fleet_code(tmp_path, changed, runs):
     assert _decide(tmp_path / "repo", "pull_request", changed) == f"changed={str(runs).lower()}"
 
 
+def test_a_change_of_the_guide_alone_starts_the_workflow():
+    text = (ROOT / ".github/workflows/rust.yml").read_text(encoding="utf-8")
+    # YAML reads the key `on` as true.
+    assert "UPGRADING.md" in yaml.safe_load(text)[True]["pull_request"]["paths"]
+
+
 def test_one_fleet_file_among_docs_is_enough(tmp_path):
     files = ("docs/fleet-transport.md", "rust/apps/worker/src/main.rs")
     assert _decide(tmp_path / "repo", "pull_request", *files) == "changed=true"
