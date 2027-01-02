@@ -49,11 +49,11 @@
         </div>
         <div class="detail-item">
           <div class="detail-label">Minimum Payout</div>
-          <div class="detail-value">{{ service.payment.minimum_payout if service.payment else 'N/A' }}</div>
+          <div class="detail-value">{{ service.payment.minimum_payout if service.payment and service.payment.minimum_payout else 'N/A' }}</div>
         </div>
         <div class="detail-item">
           <div class="detail-label">Payout Frequency</div>
-          <div class="detail-value">{{ service.payment.frequency if service.payment else 'N/A' }}</div>
+          <div class="detail-value">{{ service.payment.frequency if service.payment and service.payment.frequency else 'N/A' }}</div>
         </div>
         {% if service.payout_verified %}
         <div class="detail-item">

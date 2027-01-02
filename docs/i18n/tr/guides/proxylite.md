@@ -1,5 +1,5 @@
 ---
-source_hash: 2613f24ce585
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,9 +17,11 @@ ProxyLite, doğrulanmış kuruluşlarla bant genişliği paylaşarak internet tr
 
 | Ölçüt | Değer |
 |--------|-------|
-| Asgari ödeme | $5 |
+| Asgari ödeme | 1.000 jeton (10 RUB); Belarus kartları 30.000 jeton (300 RUB) |
 | Ödeme sıklığı | Talep üzerine |
-| Ödeme yöntemleri | Kripto, PayPal |
+| Ödeme yöntemleri | Sberbank, telefon yüklemesi (Rusya ve belirli BDT ülkeleri), YooMoney, Visa/Mastercard/Belcard (BY) |
+
+> Kurulumdan önce para çekme seçeneklerini kontrol edin. Hesabımızda (2026-12-31 tarihinde kontrol edildi, 100 jeton = 1 RUB) yalnızca dört seçenek görünüyordu: Sberbank (en az 1.000 jeton / 10 RUB, %0 ücret, sadece Rusya Federasyonu vatandaşları), Rusya, Belarus, Kazakistan ve belirli BDT ülkeleri için telefon yüklemesi (en az 1.000 jeton / 10 RUB; bazı BDT ülkelerinde 3.000 jeton / 30 RUB, %0 ücret), YooMoney (en az 1.000 jeton / 10 RUB, %0 ücret, tüm ülkelerin vatandaşlarına açık) ve Belarus Visa/MasterCard/Belcard kartları (en az 30.000 jeton / 300 RUB, %0 ücret veya BNB ve BSB dışındaki bankalar için 1,5 BYN, BYN'ye çevrilir). ProxyLite ana sayfasında hâlâ PayPal, kripto (Bitcoin) ve Payeer yer alıyor ve SSS bölümünde QIWI geçiyor, ancak bunların hiçbiri hesabımızda görünmedi.
 
 > Konut IP'leri daha fazla kazandırır. VPS/veri merkezi bağlantıları daha düşük ücretlerle kabul edilir.
 

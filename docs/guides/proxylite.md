@@ -14,9 +14,11 @@ ProxyLite monetizes your internet traffic by sharing bandwidth with verified org
 
 | Metric | Value |
 |--------|-------|
-| Minimum payout | $5 |
+| Minimum payout | 1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB) |
 | Payout frequency | On request |
-| Payment methods | Crypto, Paypal |
+| Payment methods | Sberbank, phone top-ups (Russia and selected CIS countries), YooMoney, Visa/MasterCard/Belcard (Belarus) |
+
+> Check Withdrawals before deploying. Our account (checked 2026-12-31, 100 coins = 1 RUB) showed only four options: Sberbank (1,000 coins / 10 RUB min, 0% fee, Russian Federation citizens only), phone top-ups for Russia, Belarus, Kazakhstan and selected CIS countries (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB in some CIS countries, 0% fee), YooMoney (1,000 coins / 10 RUB min, 0% fee, available for citizens of all countries), and Belarusian Visa/MasterCard/Belcard cards (30,000 coins / 300 RUB min, 0% fee or 1.5 BYN for banks other than BNB and BSB, converted to BYN). ProxyLite's public homepage still advertises PayPal, crypto (Bitcoin) and Payeer, and its FAQ mentions QIWI, but none of those appeared in our account.
 
 > Residential IPs earn more. VPS/datacenter connections accepted at lower rates.
 

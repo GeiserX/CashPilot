@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "विक्रेता CLI MIT लाइसेंस घोषित करता है।"
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite सत्यापित संगठनों के साथ बैंडविड्थ शेयर करके आपके इंटरनेट ट्रैफ़िक से कमाई कराता है। आवासीय और VPS/डेटासेंटर दोनों कनेक्शन पर काम करता है। सरल सेटअप, जिसमें डैशबोर्ड से सिर्फ़ एक यूज़र ID चाहिए। जीवन भर 15% का अच्छा रेफ़रल कमीशन देता है।\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite सत्यापित संगठनों के साथ बैंडविड्थ शेयर करके आपके इंटरनेट ट्रैफ़िक से कमाई कराता है। आवासीय और VPS/डेटासेंटर दोनों कनेक्शन पर काम करता है। सरल सेटअप, जिसमें डैशबोर्ड से सिर्फ़ एक यूज़र ID चाहिए। जीवन भर 15% का अच्छा रेफ़रल कमीशन देता है। शुरू करने से पहले निकासी के विकल्प जाँचें। हमारे खाते (2026-12-31 को जाँचा गया) में केवल Sberbank (न्यूनतम 1,000 कॉइन / 10 RUB, केवल रूसी संघ के नागरिकों के लिए), रूस और चुनिंदा सीआईएस देशों में मोबाइल रिचार्ज (न्यूनतम 1,000 कॉइन / 10 RUB; कुछ सीआईएस देशों में 3,000 कॉइन / 30 RUB), YooMoney (न्यूनतम 1,000 कॉइन / 10 RUB, सभी देशों के लिए) और बेलारूसी कार्ड (न्यूनतम 30,000 कॉइन / 300 RUB) ही दिखे। ProxyLite का सार्वजनिक होमपेज अभी भी PayPal, क्रिप्टो और Payeer दिखाता है, लेकिन हमारे खाते में ये उपलब्ध नहीं थे।\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "बैंडविड्थ शेयरिंग - जीवन भर 15% रेफ़रल, VPS पर काम करता है"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "आवासीय IP ज़्यादा कमाते हैं। VPS/डेटासेंटर कनेक्शन कम दरों पर स्वीकार।"
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1,000 कॉइन (10 RUB); बेलारूसी कार्ड 30,000 कॉइन (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "अभी तय नहीं: CashPilotClub ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
-  source: "35306ed1b582"
+  text: "बैलेंस ProxyLite के पास रहता है; अनुरोध पर निकाला जाता है (2026-12-31 को जाँचा गया)।"
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "उनकी कमाई का 15% जीवन भर"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "ProxyLite की मोबाइल ऐप नीति उसे ट्रैफ़िक लॉग, डिवाइस पहचानकर्ता और जन्म तिथि जैसी खाता जानकारी इकट्ठा करने की छूट देती है।"
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "न्यूनतम $5, क्रिप्टो या PayPal से।"
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite एक Docker इमेज proxylite/proxyservice प्रकाशित करता है, और डेटासेंटर कनेक्शन कम दर पर स्वीकार करता है।"
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite अपने संचालक के रूप में पंजीकृत एकल स्वामित्व व्यवसायी Ilya Petrov का नाम देता है। शर्तें 2022 की हैं।"
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "ProxyLite की वेबसाइट के अनुसार यह सेवा 2021 से चल रही है।"
   source: "7faf2830e26d"
 proxyrack.description:

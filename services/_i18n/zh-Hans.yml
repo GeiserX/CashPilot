@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "卖方 CLI 声明采用 MIT 许可证。"
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite 通过与经过验证的机构共享带宽，让你的网络流量变现。住宅网络和 VPS/数据中心网络均可使用。设置简单，只需仪表板中的用户 ID。提供丰厚的 15% 终身推荐佣金。\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite 通过与经过验证的机构共享带宽，让你的网络流量变现。住宅网络和 VPS/数据中心网络均可使用。设置简单，只需仪表板中的用户 ID。提供丰厚的 15% 终身推荐佣金。 部署前请检查提现选项。我们的账户（2026-12-31 核实）仅显示 Sberbank（最低 1,000 币 / 10 RUB，仅限俄罗斯联邦公民）、俄罗斯和部分独联体国家的手机充值（最低 1,000 币 / 10 RUB；部分独联体国家为 3,000 币 / 30 RUB）、YooMoney（最低 1,000 币 / 10 RUB，所有国家可用）以及白俄罗斯银行卡（最低 30,000 币 / 300 RUB）。ProxyLite 公开主页仍宣传 PayPal、加密货币和 Payeer，但我们的账户中并未提供。\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "带宽共享 - 15% 终身推荐佣金，可在 VPS 上运行"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "住宅 IP 收益更高。接受 VPS/数据中心网络，但费率较低。"
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1,000 币（10 RUB）；白俄罗斯银行卡 30,000 币（300 RUB）"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "35306ed1b582"
+  text: "余额由 ProxyLite 保管；按需提现（2026-12-31 核实）。"
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "终身获得其收益的 15%"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "ProxyLite 的移动应用政策允许它收集流量日志、设备标识符以及出生日期等账户信息。"
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "最低 $5，通过加密货币或 PayPal 付款。"
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite 发布了 Docker 镜像 proxylite/proxyservice，并以较低费率接受数据中心网络。"
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite 写明其运营者是注册个体经营者 Ilya Petrov。条款可追溯到 2022 年。"
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "ProxyLite 的网站称该服务始于 2021 年。"
   source: "7faf2830e26d"
 proxyrack.description:

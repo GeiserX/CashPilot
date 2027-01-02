@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI สำหรับผู้ขายระบุสัญญาอนุญาต MIT"
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite สร้างรายได้จากทราฟฟิกอินเทอร์เน็ตโดยแชร์แบนด์วิดท์กับองค์กรที่ผ่านการตรวจสอบ ใช้ได้ทั้งการเชื่อมต่อแบบที่อยู่อาศัยและ VPS/ศูนย์ข้อมูล ตั้งค่าง่าย ต้องการเพียง ID ผู้ใช้จากแดชบอร์ด มีค่าคอมมิชชันการแนะนำตลอดชีพ 15%\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite สร้างรายได้จากทราฟฟิกอินเทอร์เน็ตโดยแชร์แบนด์วิดท์กับองค์กรที่ผ่านการตรวจสอบ ใช้ได้ทั้งการเชื่อมต่อแบบที่อยู่อาศัยและ VPS/ศูนย์ข้อมูล ตั้งค่าง่าย ต้องการเพียง ID ผู้ใช้จากแดชบอร์ด มีค่าคอมมิชชันการแนะนำตลอดชีพ 15% ตรวจสอบตัวเลือกการถอนเงินก่อนติดตั้ง บัญชีของเรา (ตรวจสอบเมื่อ 2026-12-31) แสดงเฉพาะ Sberbank (ขั้นต่ำ 1,000 เหรียญ / 10 RUB เฉพาะพลเมืองสหพันธรัฐรัสเซีย) การเติมเงินมือถือในรัสเซียและบางประเทศในกลุ่ม CIS (ขั้นต่ำ 1,000 เหรียญ / 10 RUB; 3,000 เหรียญ / 30 RUB ในบางประเทศกลุ่ม CIS) YooMoney (ขั้นต่ำ 1,000 เหรียญ / 10 RUB ทุกประเทศ) และบัตรเบลารุส (ขั้นต่ำ 30,000 เหรียญ / 300 RUB) หน้าแรกสาธารณะของ ProxyLite ยังโฆษณา PayPal คริปโต และ Payeer แต่บัญชีของเราไม่มีตัวเลือกเหล่านี้\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "แชร์แบนด์วิดท์ - ค่าแนะนำตลอดชีพ 15% ใช้บน VPS ได้"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "IP ที่อยู่อาศัยได้มากกว่า รับการเชื่อมต่อ VPS/ศูนย์ข้อมูลในอัตราที่ต่ำกว่า"
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1,000 เหรียญ (10 RUB); บัตรเบลารุส 30,000 เหรียญ (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "ยังไม่ได้ระบุ: CashPilotClub ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
-  source: "35306ed1b582"
+  text: "ProxyLite เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ (ตรวจสอบเมื่อ 2026-12-31)"
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% ของรายได้ของผู้ที่ได้รับการแนะนำตลอดชีพ"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "นโยบายแอปมือถือของ ProxyLite อนุญาตให้เก็บรวบรวมบันทึกทราฟฟิก ตัวระบุอุปกรณ์ และรายละเอียดบัญชี เช่น วันเกิด"
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "ขั้นต่ำ $5 ผ่านคริปโตหรือ PayPal"
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite เผยแพร่อิมเมจ Docker คือ proxylite/proxyservice และรับการเชื่อมต่อจากศูนย์ข้อมูลในอัตราที่ต่ำกว่า"
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite ระบุผู้ประกอบการเจ้าของคนเดียวที่จดทะเบียนชื่อ Ilya Petrov เป็นผู้ดำเนินการ ข้อกำหนดลงวันที่ปี 2022"
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "เว็บไซต์ของ ProxyLite ระบุว่าบริการเริ่มตั้งแต่ปี 2021"
   source: "7faf2830e26d"
 proxyrack.description:

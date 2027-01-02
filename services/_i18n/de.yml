@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "Die Verkäufer-CLI gibt die MIT-Lizenz an."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite macht deinen Internetverkehr zu Geld, indem es Bandbreite mit geprüften Organisationen teilt. Funktioniert sowohl mit privaten Anschlüssen als auch mit VPS-/Rechenzentrumsanschlüssen. Einfache Einrichtung, nur eine User-ID aus dem Dashboard ist nötig. Bietet eine großzügige lebenslange Empfehlungsprovision von 15%.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite macht deinen Internetverkehr zu Geld, indem es Bandbreite mit geprüften Organisationen teilt. Funktioniert sowohl mit privaten Anschlüssen als auch mit VPS-/Rechenzentrumsanschlüssen. Einfache Einrichtung, nur eine User-ID aus dem Dashboard ist nötig. Bietet eine großzügige lebenslange Empfehlungsprovision von 15%. Prüfe vor dem Start die Auszahlungsoptionen. Unser Konto (geprüft am 2026-12-31) zeigte nur Sberbank (mind. 1.000 Coins / 10 RUB, nur Bürger der Russischen Föderation), Handyguthaben in Russland und ausgewählten GUS-Staaten (mind. 1.000 Coins / 10 RUB; 3.000 Coins / 30 RUB in einigen GUS-Staaten), YooMoney (mind. 1.000 Coins / 10 RUB, alle Länder) und belarussische Karten (mind. 30.000 Coins / 300 RUB). Die öffentliche ProxyLite-Startseite wirbt weiterhin mit PayPal, Krypto und Payeer, aber unser Konto bot sie nicht an.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Bandbreite teilen - 15% lebenslange Empfehlungsprovision, funktioniert auf VPS"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Residential-IPs verdienen mehr. VPS-/Rechenzentrumsanschlüsse werden zu niedrigeren Sätzen akzeptiert."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1.000 Coins (10 RUB); belarussische Karten 30.000 Coins (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Noch nicht ermittelt: CashPilotClub hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
-  source: "35306ed1b582"
+  text: "Das Guthaben hält ProxyLite; Abhebung auf Anfrage (geprüft am 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% ihrer Einnahmen, lebenslang"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "Die Richtlinie für die mobile App von ProxyLite erlaubt es, Traffic-Protokolle, Gerätekennungen und Kontoangaben wie das Geburtsdatum zu erfassen."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Ein Minimum von $5, per Krypto oder PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite veröffentlicht ein Docker-Image, proxylite/proxyservice, und akzeptiert Rechenzentrumsanschlüsse zu einem niedrigeren Satz."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite nennt den eingetragenen Einzelunternehmer Ilya Petrov als Betreiber. Die Nutzungsbedingungen stammen aus dem Jahr 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Laut der Website von ProxyLite gibt es den Dienst seit 2021."
   source: "7faf2830e26d"
 proxyrack.description:

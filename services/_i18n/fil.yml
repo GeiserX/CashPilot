@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "Idinedeklara ng seller CLI ang MIT license."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "Pinagkakakitaan ng ProxyLite ang iyong internet traffic sa pag-share ng bandwidth sa mga verified na organisasyon. Gumagana ito sa parehong residential at VPS/datacenter na koneksyon. Simpleng setup na user ID lang mula sa dashboard ang kailangan. Nag-aalok ng mapagbigay na 15% na lifetime referral commission.\n"
-  source: "9d0fe8c60b32"
+  text: "Pinagkakakitaan ng ProxyLite ang iyong internet traffic sa pag-share ng bandwidth sa mga verified na organisasyon. Gumagana ito sa parehong residential at VPS/datacenter na koneksyon. Simpleng setup na user ID lang mula sa dashboard ang kailangan. Nag-aalok ng mapagbigay na 15% na lifetime referral commission. Suriin ang Withdrawals bago mag-deploy. Ipinakita lamang sa aming account (sinuri noong 2026-12-31) ang Sberbank (1,000 coins / 10 RUB min, mga mamamayan lamang ng Russian Federation), load sa telepono sa Russia at ilang bansa sa CIS (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB sa ilang bansa sa CIS), YooMoney (1,000 coins / 10 RUB min, lahat ng bansa) at mga card mula sa Belarus (30,000 coins / 300 RUB min). Ipinapatalastas pa rin ng pampublikong homepage ng ProxyLite ang PayPal, crypto at Payeer, ngunit wala ang mga ito sa aming account.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Bandwidth sharing - 15% lifetime referral, gumagana sa VPS"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Mas malaki ang kita ng mga residential IP. Tinatanggap ang mga VPS/datacenter na koneksyon sa mas mababang rate."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
-  source: "35306ed1b582"
+  text: "Hawak ng ProxyLite ang balanse; iwi-withdraw kapag hiniling (nasuri noong 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% ng kanilang kita habambuhay"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "Pinapayagan ng patakaran ng mobile app ng ProxyLite na mangolekta ito ng traffic logs, mga device identifier at mga detalye ng account gaya ng petsa ng kapanganakan."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "$5 na minimum, sa crypto o PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "Naglalathala ang ProxyLite ng Docker image, proxylite/proxyservice, at tumatanggap ng mga datacentre connection sa mas mababang rate."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "Pinapangalanan ng ProxyLite ang rehistradong sole proprietor na si Ilya Petrov bilang operator nito. Mula pa noong 2022 ang mga termino."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Ayon sa website ng ProxyLite, nagsimula ang serbisyo noong 2021."
   source: "7faf2830e26d"
 proxyrack.description:

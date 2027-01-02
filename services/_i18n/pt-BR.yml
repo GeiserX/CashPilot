@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "A CLI de vendedor declara a licença MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "O ProxyLite monetiza o seu tráfego de internet compartilhando largura de banda com organizações verificadas. Funciona tanto em conexões residenciais quanto em VPS/data center. Configuração simples, que exige apenas um ID de usuário do painel. Oferece uma comissão de indicação generosa de 15% para sempre.\n"
-  source: "9d0fe8c60b32"
+  text: "O ProxyLite monetiza o seu tráfego de internet compartilhando largura de banda com organizações verificadas. Funciona tanto em conexões residenciais quanto em VPS/data center. Configuração simples, que exige apenas um ID de usuário do painel. Oferece uma comissão de indicação generosa de 15% para sempre. Confira as opções de saque antes de instalar. Nossa conta (verificada em 2026-12-31) mostrou apenas Sberbank (mín. 1.000 moedas / 10 RUB, apenas cidadãos da Federação Russa), recarga de celular na Rússia e em alguns países da CEI (mín. 1.000 moedas / 10 RUB; 3.000 moedas / 30 RUB em alguns países da CEI), YooMoney (mín. 1.000 moedas / 10 RUB, todos os países) e cartões bielorrussos (mín. 30.000 moedas / 300 RUB). A página inicial pública do ProxyLite ainda anuncia PayPal, criptomoedas e Payeer, mas nossa conta não oferecia essas opções.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Compartilhamento de banda - indicação de 15% para sempre, funciona em VPS"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "IPs residenciais ganham mais. Conexões de VPS/data center são aceitas com taxas mais baixas."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1.000 moedas (10 RUB); cartões bielorrussos 30.000 moedas (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Ainda não determinado: o CashPilotClub ainda não verificou onde este serviço guarda os seus ganhos."
-  source: "35306ed1b582"
+  text: "Saldo mantido pelo ProxyLite; sacado sob solicitação (verificado em 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% dos ganhos deles para sempre"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "A política do app móvel do ProxyLite permite que ele colete logs de tráfego, identificadores de dispositivo e dados da conta, como a data de nascimento."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Mínimo de $5, por cripto ou PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "O ProxyLite publica uma imagem Docker, proxylite/proxyservice, e aceita conexões de data center com uma taxa mais baixa."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "O ProxyLite identifica o empresário individual registrado Ilya Petrov como seu operador. Os termos datam de 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "O site do ProxyLite situa o início do serviço em 2021."
   source: "7faf2830e26d"
 proxyrack.description:

@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI sprzedawcy deklaruje licencję MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite zarabia na Twoim ruchu internetowym, udostępniając przepustowość zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na VPS oraz w centrach danych. Prosta konfiguracja, wymaga tylko ID użytkownika z panelu. Oferuje hojną dożywotnią prowizję 15% za polecenia.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite zarabia na Twoim ruchu internetowym, udostępniając przepustowość zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na VPS oraz w centrach danych. Prosta konfiguracja, wymaga tylko ID użytkownika z panelu. Oferuje hojną dożywotnią prowizję 15% za polecenia. Przed wdrożeniem sprawdź opcje wypłaty. Na naszym koncie (sprawdzonym 2026-12-31) dostępne były wyłącznie Sberbank (min. 1 000 monet / 10 RUB, tylko dla obywateli Federacji Rosyjskiej), doładowania telefonu w Rosji i wybranych krajach WNP (min. 1 000 monet / 10 RUB; 3 000 monet / 30 RUB w niektórych krajach WNP), YooMoney (min. 1 000 monet / 10 RUB, wszystkie kraje) oraz białoruskie karty (min. 30 000 monet / 300 RUB). Publiczna strona główna ProxyLite nadal reklamuje PayPal, kryptowaluty i Payeer, ale nasze konto ich nie oferowało.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Udostępnianie przepustowości - 15% dożywotnio za polecenia, działa na VPS"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "IP domowe zarabiają więcej. Łącza VPS i z centrów danych są akceptowane po niższych stawkach."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1 000 monet (10 RUB); białoruskie karty 30 000 monet (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Jeszcze nieustalone: CashPilotClub nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
-  source: "35306ed1b582"
+  text: "Saldo przechowuje ProxyLite; wypłacane na żądanie (sprawdzono 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% ich zarobków dożywotnio"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "Polityka aplikacji mobilnej ProxyLite pozwala mu zbierać logi ruchu, identyfikatory urządzeń i dane konta, takie jak data urodzenia."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Minimum $5, w kryptowalutach lub przez PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite publikuje obraz Docker, proxylite/proxyservice, i akceptuje łącza z centrów danych po niższej stawce."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite podaje jako operatora zarejestrowanego jednoosobowego przedsiębiorcę Ilyę Petrova. Regulamin pochodzi z 2022 roku."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Strona ProxyLite datuje usługę na 2021 rok."
   source: "7faf2830e26d"
 proxyrack.description:

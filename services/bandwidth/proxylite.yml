@@ -9,6 +9,7 @@ description: >
   organizations. Works on both residential and VPS/datacenter connections. Simple
   setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime
   referral commission.
+  Check Withdrawals before deploying. Our account (checked 2026-12-31) showed only Sberbank (1,000 coins / 10 RUB min, RF citizens only), phone top-ups in Russia and selected CIS countries (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB in some CIS countries), YooMoney (1,000 coins / 10 RUB min, all countries) and Belarusian cards (30,000 coins / 300 RUB min). ProxyLite's public homepage still advertises PayPal, crypto and Payeer, but our account did not offer them.
 short_description: Bandwidth sharing - 15% lifetime referral, works on VPS
 
 referral:
@@ -48,8 +49,9 @@ requirements:
   min_storage: ""
 
 payment:
-  methods: [crypto, paypal]
-  minimum_payout: "$5"
+  # Checked 2026-12-31 in our live ProxyLite account (100 coins = 1 RUB).
+  methods: [sberbank, phone_top_up, yoomoney, belarusian_cards]
+  minimum_payout: "1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)"
   currency: USD
   frequency: "On request"
 
@@ -63,7 +65,7 @@ earnings:
 cashout:
   method: redirect
   dashboard_url: "https://proxylite.ru/dashboard"
-  min_amount: 5.0
+  min_amount: null
   currency: USD
 
 platforms: [docker, windows, linux]
@@ -73,8 +75,8 @@ collector:
   notes: "Check earnings in the ProxyLite dashboard (lk.proxylite.ru). Login uses Google/VK OAuth only and there is no API, so CashPilotClub has no collector."
 
 payout:
-  model: unknown
-  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
+  model: internal
+  notes: "Balance held by ProxyLite; withdrawn on request (checked 2026-12-31)."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -135,11 +137,6 @@ rating:
     source: https://proxylite.ru/privacy_policy.php?lang=en
     checked_on: "2026-12-03"
   pros:
-  - text: A $5 minimum, by crypto or PayPal.
-    criterion: payout_terms
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml
-    checked_on: "2026-11-04"
   - text: ProxyLite publishes a Docker image, proxylite/proxyservice, and accepts datacentre connections
       at a lower rate.
     criterion: terms_fit

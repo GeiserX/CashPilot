@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI продавца заявляет лицензию MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite монетизирует ваш интернет-трафик, делясь им с проверенными организациями. Работает и на домашних подключениях, и на VPS или в дата-центрах. Простая настройка: нужен только ID пользователя из панели. Предлагает щедрую пожизненную реферальную комиссию 15%.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite монетизирует ваш интернет-трафик, делясь им с проверенными организациями. Работает и на домашних подключениях, и на VPS или в дата-центрах. Простая настройка: нужен только ID пользователя из панели. Предлагает щедрую пожизненную реферальную комиссию 15%. Перед запуском проверьте способы вывода. В нашем аккаунте (проверено 2026-12-31) отображались только Sberbank (от 1 000 монет / 10 RUB, только для граждан РФ), пополнение телефона в России и отдельных странах СНГ (от 1 000 монет / 10 RUB; 3 000 монет / 30 RUB для части стран СНГ), YooMoney (от 1 000 монет / 10 RUB, для всех стран) и белорусские карты (от 30 000 монет / 300 RUB). На публичной главной странице ProxyLite по-прежнему указаны PayPal, криптовалюта и Payeer, но в нашем аккаунте их не было.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Обмен трафиком — пожизненная реферальная комиссия 15%, работает на VPS"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Домашние IP зарабатывают больше. Подключения VPS и дата-центров принимаются по более низким ставкам."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1 000 монет (10 RUB); белорусские карты — 30 000 монет (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "По запросу"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "35306ed1b582"
+  text: "Баланс хранится у ProxyLite; выводится по запросу (проверено 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% их заработка пожизненно"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "Политика мобильного приложения ProxyLite позволяет ему собирать логи трафика, идентификаторы устройств и данные аккаунта, например дату рождения."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Минимум $5, в криптовалюте или через PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite публикует Docker-образ, proxylite/proxyservice, и принимает подключения из дата-центров по более низкой ставке."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite называет своим оператором зарегистрированного индивидуального предпринимателя Илью Петрова. Условия датированы 2022 годом."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Согласно сайту ProxyLite, сервис работает с 2021 года."
   source: "7faf2830e26d"
 proxyrack.description:

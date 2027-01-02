@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "판매자 CLI는 MIT 라이선스를 명시합니다."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite는 인증된 기관과 대역폭을 공유하여 인터넷 트래픽으로 수익을 냅니다. 가정용과 VPS/데이터 센터 연결 모두에서 작동합니다. 대시보드의 사용자 ID만 있으면 되는 간단한 설정입니다. 평생 15%라는 넉넉한 추천 수수료를 제공합니다.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite는 인증된 기관과 대역폭을 공유하여 인터넷 트래픽으로 수익을 냅니다. 가정용과 VPS/데이터 센터 연결 모두에서 작동합니다. 대시보드의 사용자 ID만 있으면 되는 간단한 설정입니다. 평생 15%라는 넉넉한 추천 수수료를 제공합니다. 배포 전에 출금 옵션을 확인하세요. 당사 계정(2026-12-31 확인)에서는 Sberbank(최소 1,000코인 / 10 RUB, 러시아 연방 시민 전용), 러시아 및 일부 CIS 국가 휴대폰 충전(최소 1,000코인 / 10 RUB, 일부 CIS 국가는 3,000코인 / 30 RUB), YooMoney(최소 1,000코인 / 10 RUB, 모든 국가 지원), 벨라루스 카드(최소 30,000코인 / 300 RUB)만 표시되었습니다. ProxyLite 공개 홈페이지에는 여전히 PayPal, 암호화폐, Payeer가 안내되어 있지만 당사 계정에서는 제공되지 않았습니다.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "대역폭 공유 - 평생 15% 추천 보상, VPS에서 작동"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "가정용 IP가 더 많이 법니다. VPS/데이터 센터 연결은 더 낮은 요율로 허용됩니다."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1,000코인(10 RUB); 벨라루스 카드 30,000코인(300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "35306ed1b582"
+  text: "잔액은 ProxyLite가 보유하며, 요청 시 출금합니다(2026-12-31 확인)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "추천한 사용자 수익의 15%, 평생"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "ProxyLite의 모바일 앱 정책에 따르면 트래픽 로그, 기기 식별자, 생년월일 같은 계정 정보를 수집할 수 있습니다."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "최소 $5이며, 암호화폐나 PayPal로 지급합니다."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite는 Docker 이미지 proxylite/proxyservice를 공개하고, 데이터 센터 연결을 더 낮은 요율로 허용합니다."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite는 등록된 개인사업자 Ilya Petrov를 운영자로 명시합니다. 약관은 2022년에 작성되었습니다."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "ProxyLite 웹사이트에 따르면 서비스는 2021년에 시작되었습니다."
   source: "7faf2830e26d"
 proxyrack.description:

@@ -3128,8 +3128,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "De verkopers-CLI vermeldt de MIT-licentie."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite laat je geld verdienen aan je internetverkeer door bandbreedte te delen met geverifieerde organisaties. Werkt op zowel residentiële als VPS-/datacenterverbindingen. Eenvoudige installatie waarvoor alleen een gebruikers-ID uit het dashboard nodig is. Biedt een royale levenslange verwijzingscommissie van 15%.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite laat je geld verdienen aan je internetverkeer door bandbreedte te delen met geverifieerde organisaties. Werkt op zowel residentiële als VPS-/datacenterverbindingen. Eenvoudige installatie waarvoor alleen een gebruikers-ID uit het dashboard nodig is. Biedt een royale levenslange verwijzingscommissie van 15%. Controleer de uitbetalingsopties vóór installatie. Ons account (gecontroleerd op 2026-12-31) toonde alleen Sberbank (min. 1.000 munten / 10 RUB, alleen burgers van de Russische Federatie), beltegoed in Rusland en enkele GOS-landen (min. 1.000 munten / 10 RUB; 3.000 munten / 30 RUB in sommige GOS-landen), YooMoney (min. 1.000 munten / 10 RUB, alle landen) en Belarussische kaarten (min. 30.000 munten / 300 RUB). De openbare startpagina van ProxyLite adverteert nog steeds met PayPal, crypto en Payeer, maar ons account bood die niet aan.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Bandbreedte delen - levenslang 15% voor doorverwijzingen, werkt op VPS"
   source: "25e7184f582e"
@@ -3142,12 +3142,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Residentiële IP-adressen verdienen meer. VPS-/datacenterverbindingen worden geaccepteerd tegen lagere tarieven."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1.000 munten (10 RUB); Belarussische kaarten 30.000 munten (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Nog niet vastgesteld: CashPilotClub heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
-  source: "35306ed1b582"
+  text: "Het saldo wordt door ProxyLite aangehouden; opgenomen op aanvraag (gecontroleerd op 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "Levenslang 15% van hun inkomsten"
   source: "3168431b6644"
@@ -3170,15 +3173,12 @@ proxylite.rating.cons.3.text:
   text: "Het beleid van de mobiele app van ProxyLite staat toe dat het verkeerslogboeken, apparaat-ID's en accountgegevens zoals de geboortedatum verzamelt."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Een minimum van $5, via crypto of PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite publiceert een Docker-image, proxylite/proxyservice, en accepteert datacenterverbindingen tegen een lager tarief."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite noemt de geregistreerde zelfstandige ondernemer Ilya Petrov als exploitant. De voorwaarden dateren uit 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Volgens de website van ProxyLite bestaat de dienst sinds 2021."
   source: "7faf2830e26d"
 proxyrack.description:
