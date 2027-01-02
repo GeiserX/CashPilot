@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 socket2 = "0.6"
-tokio = { version = "1", features = ["net", "time"] }
+tokio = { version = "1", features = ["net", "rt", "time"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

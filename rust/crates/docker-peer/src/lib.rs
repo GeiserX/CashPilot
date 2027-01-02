@@ -5,6 +5,7 @@
 //! this machine. Each of them asks here for itself. Any doubt means no.
 #![forbid(unsafe_code)]
 
+use std::future::Future;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
@@ -17,24 +18,44 @@ use tokio::time::timeout;
 /// Docker's own resolver, in every container on a network that a user or Compose made.
 const DOCKER_DNS: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 11)), 53);
 const DNS_WAIT: Duration = Duration::from_secs(2);
+/// For one whole look, with every question in it.
+const LOOK_WAIT: Duration = Duration::from_secs(3);
+/// How many names of one address are followed.
+const MAX_NAMES: usize = 8;
 const A: u16 = 1;
 const PTR: u16 = 12;
 
 /// True when `peer` is another container on a bridge network of this container.
 ///
 /// The bridge's gateway is not one: Docker shows it as the sender of whatever came in through a
-/// published port, so it can stand for any machine.
+/// published port, so it can stand for any machine. Of a network without the default route only
+/// the usual first address is known here, and a container that has it is refused too.
 ///
-/// One case is not seen: a Docker bridge that the owner gave a real network card as a port. Its
-/// containers look the same from the inside, and its traffic also leaves this machine.
+/// From the inside, two more networks look like a bridge of this machine: an overlay network, and
+/// a bridge with a real network card as a port. The server has no Docker and keeps to this check.
+/// The worker also asks Docker about its network. What nobody sees is a card that the owner added
+/// by hand to a bridge that Docker made.
+///
+/// The worker decides: the server sends no picture and no typed character before the worker's
+/// 101. And a worker gets into the server's list only with an enrolment token, the fleet key or
+/// its own key.
 pub async fn is_container_on_our_network(peer: IpAddr) -> bool {
     let IpAddr::V4(peer) = peer.to_canonical() else {
         return false;
     };
-    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
-    let (resolv_conf, routes) = (read("/etc/resolv.conf"), read("/proc/net/route"));
-    shares_a_bridge(peer, &resolv_conf, &routes, is_bridge_link)
-        && docker_names(DOCKER_DNS, peer).await
+    // The kernel can take a moment while Docker changes its networks.
+    let bridge = tokio::task::spawn_blocking(move || {
+        let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+        let (resolv_conf, routes) = (read("/etc/resolv.conf"), read("/proc/net/route"));
+        shares_a_bridge(peer, &resolv_conf, &routes, is_bridge_link)
+    });
+    let look = async { bridge.await.unwrap_or(false) && docker_names(DOCKER_DNS, peer).await };
+    in_time(look).await
+}
+
+/// The answer of `look`, and no when it takes too long.
+pub async fn in_time(look: impl Future<Output = bool>) -> bool {
+    timeout(LOOK_WAIT, look).await.unwrap_or(false)
 }
 
 /// Both halves are needed. Inside an LXC container, `eth0` is a `veth` on the LAN. A container
@@ -58,6 +79,7 @@ fn asks_only(resolv_conf: &str, resolver: IpAddr) -> bool {
 }
 
 /// `routes` is `/proc/net/route`. The address must be directly reachable, and not a gateway.
+/// Every route to it must lead to a bridge, because the kernel takes the narrowest one.
 fn on_a_bridge(peer: Ipv4Addr, routes: &str, bridge_link: impl Fn(&str) -> bool) -> bool {
     let peer = u32::from(peer);
     let mut direct = false;
@@ -75,12 +97,14 @@ fn on_a_bridge(peer: Ipv4Addr, routes: &str, bridge_link: impl Fn(&str) -> bool)
         if gateway == peer || (mask != 0 && peer == network.wrapping_add(1)) {
             return false;
         }
-        direct |= gateway == 0
-            && mask != 0
-            && peer & mask == network
-            && peer != network
-            && peer != network | !mask
-            && bridge_link(fields[0]);
+        if mask == 0 || peer & mask != network {
+            continue;
+        }
+        let itself = peer != network && peer != network | !mask;
+        if gateway != 0 || !itself || !bridge_link(fields[0]) {
+            return false;
+        }
+        direct = true;
     }
     direct
 }
@@ -91,8 +115,10 @@ fn is_bridge_link(name: &str) -> bool {
     let index = std::fs::read_to_string(Path::new("/sys/class/net").join(name).join("ifindex"));
     index
         .ok()
-        .and_then(|index| ask_kernel(index.trim().parse().ok()?))
-        .and_then(|link| link_kind(&link))
+        .and_then(|index| {
+            let index = index.trim().parse().ok()?;
+            link_kind(&ask_kernel(index)?, index)
+        })
         .is_some_and(|kind| kind == "veth")
 }
 
@@ -129,10 +155,14 @@ fn ask_kernel(index: i32) -> Option<Vec<u8>> {
     Some(answer)
 }
 
-/// What kind of link the kernel's answer describes. `None` for an error and for a real card.
-fn link_kind(answer: &[u8]) -> Option<String> {
+/// What kind of link the kernel's answer describes. `None` for an error, for another interface
+/// than `index`, and for a real card.
+fn link_kind(answer: &[u8], index: i32) -> Option<String> {
+    let len = u32::from_ne_bytes(answer.get(..4)?.try_into().ok()?);
+    let answer = answer.get(..usize::try_from(len).ok()?)?;
     let kind: [u8; 2] = answer.get(4..6)?.try_into().ok()?;
-    if u16::from_ne_bytes(kind) != RTM_NEWLINK {
+    let about = answer.get(20..24)?.try_into().ok()?;
+    if u16::from_ne_bytes(kind) != RTM_NEWLINK || i32::from_ne_bytes(about) != index {
         return None;
     }
     let info = attribute(answer.get(LINK_START..)?, IFLA_LINKINFO)?;
@@ -161,7 +191,8 @@ async fn docker_names(resolver: SocketAddr, peer: Ipv4Addr) -> bool {
     let Some(answer) = ask(resolver, &format!("{d}.{c}.{b}.{a}.in-addr.arpa"), PTR).await else {
         return false;
     };
-    for Record { data, .. } in answer.records.iter().filter(|r| r.kind == PTR) {
+    let names = answer.records.iter().filter(|r| r.kind == PTR);
+    for Record { data, .. } in names.take(MAX_NAMES) {
         if let Some((name, _)) = read_name(&answer.message, *data)
             && let Some(back) = ask(resolver, &name, A).await
             && back.records.iter().any(|r| {
@@ -311,6 +342,29 @@ eth1\t0000050A\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
         );
     }
 
+    /// eth0 is a bridge with `192.168.0.0/16`. The second route is part of it.
+    #[test]
+    fn a_narrower_way_out_of_the_bridge_counts() {
+        let near = |second: &str| {
+            let first = "eth0\t0000A8C0\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0";
+            let routes = format!("head\n{first}\n{second}");
+            on_a_bridge(ip("192.168.10.7"), &routes, |name| name != "eth1")
+        };
+        assert!(near(""));
+        assert!(
+            !near("eth1\t000AA8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0"),
+            "a macvlan"
+        );
+        assert!(
+            !near("eth0\t000AA8C0\t0900A8C0\t0003\t0\t0\t0\t00FFFFFF\t0\t0\t0"),
+            "a gateway"
+        );
+        assert!(
+            near("eth1\t0014A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0"),
+            "elsewhere"
+        );
+    }
+
     /// The link is a `veth`, and its other end is on the LAN's bridge of the LXC host.
     #[test]
     fn the_hosts_network_inside_an_lxc_container_is_the_lan() {
@@ -340,7 +394,10 @@ eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
         let answer = |message: u16, attributes: &[u8]| {
             let mut out = vec![0; LINK_START];
             out[4..6].copy_from_slice(&message.to_ne_bytes());
+            out[20..24].copy_from_slice(&7i32.to_ne_bytes());
             out.extend(attributes);
+            let len = out.len() as u32;
+            out[..4].copy_from_slice(&len.to_ne_bytes());
             out
         };
         let name = packed(3, b"eth0\0");
@@ -348,14 +405,18 @@ eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
             let text = format!("{kind}\0");
             let info = packed(IFLA_LINKINFO | 0x8000, &packed(1, text.as_bytes()));
             let all = [name.clone(), info].concat();
-            assert_eq!(link_kind(&answer(16, &all)).as_deref(), Some(kind));
-            assert_eq!(link_kind(&answer(2, &all)), None, "an error");
+            assert_eq!(link_kind(&answer(16, &all), 7).as_deref(), Some(kind));
+            assert_eq!(link_kind(&answer(2, &all), 7), None, "an error");
             let cut = answer(16, &all[..all.len() - 8]);
-            assert_eq!(link_kind(&cut), None, "cut off");
+            assert_eq!(link_kind(&cut, 7), None, "cut off");
+            assert_eq!(link_kind(&answer(16, &all), 8), None, "another one");
+            let mut short = answer(16, &all);
+            short.truncate(short.len() - 1);
+            assert_eq!(link_kind(&short, 7), None, "less than it says");
         }
-        assert_eq!(link_kind(&answer(16, &name)), None, "a real card");
-        assert_eq!(link_kind(&answer(16, &[0; 8])), None, "nonsense");
-        assert_eq!(link_kind(&[]), None);
+        assert_eq!(link_kind(&answer(16, &name), 7), None, "a real card");
+        assert_eq!(link_kind(&answer(16, &[0; 8]), 7), None, "nonsense");
+        assert_eq!(link_kind(&[], 7), None);
     }
 
     /// Against the kernel this test runs on. Number 1 is the loopback interface everywhere.
@@ -367,7 +428,7 @@ eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
         assert_eq!(name, Some(b"lo\0".as_slice()));
         assert!(!is_bridge_link("lo"));
         assert!(!is_bridge_link("no-such-link"));
-        assert_eq!(link_kind(&ask_kernel(i32::MAX).unwrap()), None);
+        assert_eq!(link_kind(&ask_kernel(i32::MAX).unwrap(), i32::MAX), None);
     }
 
     #[test]
@@ -433,6 +494,33 @@ eth0\t0001A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
         assert!(!docker_names(dns, ip("172.20.0.5")).await, "no name");
         let dns = resolver(ip("172.20.0.4")).await;
         assert!(docker_names(dns, ip("172.20.0.4")).await);
+    }
+
+    /// It gives the address 20 names and never says where they lead.
+    #[tokio::test]
+    async fn many_names_do_not_add_up() {
+        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let dns = socket.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut buf = [0; 512];
+            loop {
+                let (len, from) = socket.recv_from(&mut buf).await.unwrap();
+                let (_, end) = read_name(&buf[..len], 12).unwrap();
+                if buf[end..end + 2] != PTR.to_be_bytes() {
+                    continue;
+                }
+                let mut reply = buf[..end + 4].to_vec();
+                (reply[2], reply[7]) = (0x81, 20);
+                for _ in 0..20 {
+                    reply.extend_from_slice(&[0xc0, 12, 0, 12, 0, 1, 0, 0, 2, 88, 0, 3]);
+                    reply.extend_from_slice(b"\x01a\0");
+                }
+                socket.send_to(&reply, from).await.unwrap();
+            }
+        });
+        let look = in_time(docker_names(dns, ip("172.20.0.3")));
+        let near = timeout(2 * LOOK_WAIT, look).await;
+        assert_eq!(near, Ok(false), "a limit for all names together");
     }
 
     #[test]

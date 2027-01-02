@@ -7,7 +7,7 @@ set -euo pipefail
 [[ $OSTYPE == linux* && $# == 1 && -x $1 ]] || { echo 'Usage on Linux: ./docker-peer.sh <peer>' >&2; exit 2; }
 program=$(realpath "$1")
 image=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
-name=cashpilot-peer-test fails=0
+name=cashpilot-peer-test fails=0 part=0
 
 cleanup() {
     docker rm -f "$name" "$name-first" >/dev/null 2>&1 || true
@@ -18,7 +18,9 @@ trap cleanup EXIT
 docker pull -q "$image" >/dev/null
 for kind in bridge macvlan ipvlan; do
     # Without a parent, a macvlan and an ipvlan get a dummy card: nothing reaches a real LAN.
-    docker network create -d "$kind" "$name-$kind" >/dev/null
+    # The addresses are from the range for tests: a host can have all of Docker's own in use.
+    part=$((part + 1))
+    docker network create -d "$kind" --subnet "198.18.$part.0/24" "$name-$kind" >/dev/null
     # The first address counts as the gateway and is refused for that, so it goes to another one.
     docker run -d --name "$name-first" --network "$name-$kind" "$image" sleep 60 >/dev/null
     docker run -d --name "$name" --network "$name-$kind" "$image" sleep 60 >/dev/null

@@ -735,6 +735,9 @@ jobs:
         run: |
           cargo build --locked --release -p cashpilot-docker-peer --example peer
           bash packaging/docker/docker-peer.sh target/release/examples/peer
+      - name: Check that the worker of a default compose install takes its server for a neighbour
+        timeout-minutes: 5
+        run: python3 -B ../tests/e2e/browser_beside.py target/release
       - name: Check that a default compose install of both images is ready
         timeout-minutes: 3
         run: |
