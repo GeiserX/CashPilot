@@ -289,3 +289,40 @@ async fn btc_tariff_break_even_answers_in_usd() {
         json!({"currency": "USD", "price_per_kwh": 0.7078})
     );
 }
+
+#[tokio::test]
+async fn expanded_iso4217_fiat_tariff_break_even_answers_in_local_currency() {
+    let result = economics(json!({
+        "rates_usd": {"KWD": 3.25},
+        "config": {
+            "power_currency": "KWD",
+            "power_price_per_kwh": "0.050",
+            "worker_1_watts": "100"
+        },
+        "workers": [
+            {"id": 1, "name": "rig", "status": "online", "containers": [{"slug": "a"}]}
+        ],
+        "earned": {"a": 51.67}
+    }))
+    .await;
+    assert_eq!(result["tariff_currency"], "KWD");
+    assert_eq!(
+        result["machines"][0]["break_even_tariff"]["currency"],
+        "KWD"
+    );
+
+    let metal = economics(json!({
+        "rates_usd": {"XAU": 2500.0},
+        "config": {
+            "power_currency": "XAU",
+            "power_price_per_kwh": "0.0001",
+            "worker_1_watts": "100"
+        },
+        "workers": [
+            {"id": 1, "name": "rig", "status": "online", "containers": [{"slug": "a"}]}
+        ],
+        "earned": {"a": 51.67}
+    }))
+    .await;
+    assert_eq!(metal["machines"][0]["break_even_tariff"]["currency"], "USD");
+}

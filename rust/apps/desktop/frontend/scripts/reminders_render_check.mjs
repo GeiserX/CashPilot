@@ -114,6 +114,14 @@ check("a cash-out row shows the balance", html.includes("Cash out your Repocket 
 check("a cash-out row says Requested", html.includes(">Requested</button>"), html);
 check("a cash-out row has no due date", !html.includes("by "), html);
 
+const jpyCash = { ...cash, balance: 1500, currency: "JPY" };
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [jpyCash], muted: [] });
+check("a JPY cash-out row uses 0 decimals", html.includes("Cash out your Repocket balance: 1500 JPY"), html);
+
+const kwdCash = { ...cash, balance: 1.234, currency: "KWD" };
+html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [kwdCash], muted: [] });
+check("a KWD cash-out row uses 3 decimals", html.includes("Cash out your Repocket balance: 1.234 KWD"), html);
+
 // Catalog text is escaped.
 html = renderReminders({ joined: false, serverUrl: "", unknown: false, items: [{ ...grass, title: "<img src=x onerror=alert(1)>" }], muted: [] });
 check("catalog text is escaped", !html.includes("<img") && html.includes("&lt;img"), html);

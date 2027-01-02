@@ -2465,3 +2465,174 @@ async fn s7d_daily_fiat_rejects_malformed_rates_and_maps_404() {
         Err(cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError::UnknownFiat)
     );
 }
+
+#[tokio::test]
+async fn frankfurter_v2_live_refresh_uses_explicit_date_filters_non_fiat_and_rejects_future_or_stale()
+ {
+    use axum::http::Uri;
+    use cashpilot_server_jobs::jobs::exchange_rates::{
+        LiveRates, OVERRIDE_CRYPTO_KEY, OVERRIDE_FIAT_KEY,
+    };
+    use std::sync::{Arc, Mutex};
+
+    let seen_query: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let seen_q = Arc::clone(&seen_query);
+    // 1_766_000_000 -> 2025-12-17 UTC.
+    let t = 1_766_000_000.0;
+    let mock = spawn_mock(
+        Router::new()
+            .route("/api/v3/simple/price", get(|| async { Json(json!({})) }))
+            .route(
+                "/v2/rates",
+                get(move |uri: Uri| {
+                    let seen_q = Arc::clone(&seen_q);
+                    async move {
+                        *seen_q.lock().unwrap() = uri.query().map(str::to_owned);
+                        Json(json!([
+                            {"date":"2025-12-17","base":"USD","quote":"EUR","rate":0.92},
+                            {"date":"2025-12-15","base":"USD","quote":"JPY","rate":155.0},
+                            {"date":"2025-12-07","base":"USD","quote":"KWD","rate":0.31},
+                            {"date":"2025-12-17","base":"USD","quote":"BTC","rate":0.00001},
+                            {"date":"2025-12-17","base":"USD","quote":"ETH","rate":0.0003},
+                            {"date":"2025-12-17","base":"USD","quote":"XAU","rate":0.0004},
+                            {"date":"2025-12-17","base":"USD","quote":"XAG","rate":0.03},
+                            {"date":"2025-12-17","base":"USD","quote":"CMD","rate":1.0},
+                            {"date":"2025-12-17","base":"USD","quote":"CNH","rate":7.2},
+                            {"date":"2025-12-17","base":"USD","quote":"XDR","rate":0.75},
+                            {"date":"2025-12-18","base":"USD","quote":"GBP","rate":0.79},
+                            {"date":"2025-12-06","base":"USD","quote":"CHF","rate":0.88}
+                        ]))
+                    }
+                }),
+            ),
+    )
+    .await;
+
+    let rates = LiveRates::new();
+    rates
+        .refresh_at(
+            &HttpClient::default(),
+            &EndpointOverrides::new()
+                .with_base(OVERRIDE_CRYPTO_KEY, &mock)
+                .with_base(OVERRIDE_FIAT_KEY, &mock),
+            t,
+        )
+        .await;
+
+    assert_eq!(
+        seen_query.lock().unwrap().as_deref(),
+        Some("base=USD&date=2025-12-17")
+    );
+    let snap = rates.cache_snapshot();
+    assert_eq!(snap.fiat.get("USD"), Some(&1.0));
+    assert_eq!(snap.fiat.get("EUR"), Some(&0.92));
+    assert_eq!(snap.fiat.get("JPY"), Some(&155.0));
+    assert_eq!(snap.fiat.get("KWD"), Some(&0.31));
+    for forbidden in [
+        "BTC", "ETH", "XAU", "XAG", "CMD", "CNH", "XDR", "GBP", "CHF",
+    ] {
+        assert!(
+            !snap.fiat.contains_key(forbidden),
+            "{forbidden} must never enter server fiat cache"
+        );
+    }
+
+    // Future-only or stale-only payload keeps last known fiat rates and clock untouched.
+    let bad_mock = spawn_mock(
+        Router::new()
+            .route("/api/v3/simple/price", get(|| async { Json(json!({})) }))
+            .route(
+                "/v2/rates",
+                get(|| async {
+                    Json(json!([
+                        {"date":"2025-12-18","base":"USD","quote":"EUR","rate":0.50},
+                        {"date":"2025-11-01","base":"USD","quote":"JPY","rate":100.0}
+                    ]))
+                }),
+            ),
+    )
+    .await;
+    rates
+        .refresh_at(
+            &HttpClient::default(),
+            &EndpointOverrides::new()
+                .with_base(OVERRIDE_CRYPTO_KEY, &bad_mock)
+                .with_base(OVERRIDE_FIAT_KEY, &bad_mock),
+            t + 900.0,
+        )
+        .await;
+    let preserved = rates.cache_snapshot();
+    assert_eq!(preserved.fiat, snap.fiat);
+    assert_eq!(preserved.fiat_last_fetch, t);
+}
+
+#[tokio::test]
+async fn frankfurter_v2_daily_rates_maps_404_and_422_and_rejects_future_or_stale() {
+    use cashpilot_server_jobs::jobs::exchange_rates::DailyFiatError::{Unavailable, UnknownFiat};
+    let mock = spawn_mock(Router::new().route(
+        "/v2/rates",
+        get(|uri: axum::http::Uri| async move {
+            let q = uri.query().unwrap_or_default();
+            if q.contains("quotes=ZZZ") {
+                return (
+                    axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({"status":422,"message":"invalid currency: ZZZ"})),
+                )
+                    .into_response();
+            }
+            if q.contains("quotes=YYY") {
+                return (axum::http::StatusCode::NOT_FOUND, Json(json!({}))).into_response();
+            }
+            if q.contains("quotes=XPF") {
+                return Json(json!([
+                    {"date":"2025-12-31","base":"USD","quote":"XPF","rate":101.62}
+                ]))
+                .into_response();
+            }
+            if q.contains("quotes=FUT") {
+                return Json(json!([
+                    {"date":"2026-01-02","base":"USD","quote":"FUT","rate":1.23}
+                ]))
+                .into_response();
+            }
+            if q.contains("quotes=OLD") {
+                return Json(json!([
+                    {"date":"2025-12-20","base":"USD","quote":"OLD","rate":1.23}
+                ]))
+                .into_response();
+            }
+            (axum::http::StatusCode::BAD_REQUEST, Json(json!({}))).into_response()
+        }),
+    ))
+    .await;
+
+    let rates = cashpilot_server_jobs::LiveRates::with_provider(
+        HttpClient::default(),
+        EndpointOverrides::new().with_base("exchange_rates_fiat", mock),
+    );
+    let jan1 = NaiveDate::from_ymd_opt(2026, 1, 1)
+        .unwrap()
+        .signed_duration_since(NaiveDate::from_ymd_opt(1970, 1, 1).unwrap())
+        .num_days();
+
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("ZZZ", jan1, jan1).await,
+        Err(UnknownFiat)
+    );
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("YYY", jan1, jan1).await,
+        Err(UnknownFiat)
+    );
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("XPF", jan1, jan1).await,
+        Ok([(jan1 - 1, 101.62)].into_iter().collect())
+    );
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("FUT", jan1, jan1).await,
+        Err(Unavailable)
+    );
+    assert_eq!(
+        rates.fetch_daily_fiat_on_demand("OLD", jan1, jan1).await,
+        Err(Unavailable)
+    );
+}

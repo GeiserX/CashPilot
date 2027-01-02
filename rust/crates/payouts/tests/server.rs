@@ -795,3 +795,29 @@ fn discontinued_balances_allocates_once_and_prefers_recorded_rate() {
     assert!((after_15[0] - 6.0).abs() < 1e-12);
     assert_eq!(after_15[1], 0.0);
 }
+
+#[test]
+fn format_amount_uses_iso4217_fiat_decimals() {
+    let fx = Rates {
+        fiat_per_usd: &[
+            ("EUR", 0.8),
+            ("JPY", 150.0),
+            ("KRW", 1350.0),
+            ("KWD", 0.31),
+            ("BHD", 0.376),
+        ],
+        usd_per_token: &[("BTC", 95000.0)],
+    };
+    for (value, unit, expected) in [
+        (1500.0, "JPY", "1500"),
+        (1234.6, "JPY", "1235"),
+        (1000.0, "KRW", "1000"),
+        (1.234, "KWD", "1.234"),
+        (1.2, "BHD", "1.200"),
+        (12.3456, "EUR", "12.35"),
+        (12.3456, "USD", "12.35"),
+        (12.3456, "", "12.35"),
+    ] {
+        assert_eq!(fx.format_amount(value, unit), expected, "{value} {unit}");
+    }
+}

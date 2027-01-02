@@ -280,3 +280,150 @@ async fn daily_rates_come_whole_or_not_at_all() {
     src.down.store(true, Ordering::SeqCst);
     assert_eq!(ask("EUR").await, Err(Unavailable));
 }
+
+#[test]
+fn default_frankfurter_url_points_to_frankfurter_dev() {
+    assert_eq!(
+        cashpilot_desktop_earnings::exchange::DEFAULT_FRANKFURTER_URL,
+        "https://api.frankfurter.dev"
+    );
+}
+
+#[tokio::test]
+async fn v2_refresh_uses_explicit_date_filters_non_fiat_and_rejects_future_or_stale_quotes() {
+    let (ex, src, _) = service();
+    // NOW_MS is 2026-11-02T12:00:00Z.
+    // Valid fiat: EUR (same day), JPY (carry-forward 2 days), KWD (carry-forward 10 days).
+    // Must be excluded: crypto (BTC, ETH), metals (XAU, XAG), non-ISO/SDR (CMD, CNH, GGP, IMP, JEP, XDR),
+    // future-dated fiat (GBP on 2026-11-03), and >10-day-old fiat (CHF on 2026-10-22).
+    let mixed = r#"[
+        {"date":"2026-11-02","base":"USD","quote":"EUR","rate":0.9},
+        {"date":"2026-10-31","base":"USD","quote":"JPY","rate":150.0},
+        {"date":"2026-10-23","base":"USD","quote":"KWD","rate":0.31},
+        {"date":"2026-11-02","base":"USD","quote":"BTC","rate":0.00002},
+        {"date":"2026-11-02","base":"USD","quote":"ETH","rate":0.0003},
+        {"date":"2026-11-02","base":"USD","quote":"XAU","rate":0.0004},
+        {"date":"2026-11-02","base":"USD","quote":"XAG","rate":0.03},
+        {"date":"2026-11-02","base":"USD","quote":"CMD","rate":1.0},
+        {"date":"2026-11-02","base":"USD","quote":"CNH","rate":7.2},
+        {"date":"2026-11-02","base":"USD","quote":"GGP","rate":0.8},
+        {"date":"2026-11-02","base":"USD","quote":"IMP","rate":0.8},
+        {"date":"2026-11-02","base":"USD","quote":"JEP","rate":0.8},
+        {"date":"2026-11-02","base":"USD","quote":"XDR","rate":0.75},
+        {"date":"2026-11-03","base":"USD","quote":"GBP","rate":0.8},
+        {"date":"2026-10-22","base":"USD","quote":"CHF","rate":0.88}
+    ]"#;
+    *src.fr_body.lock().unwrap() = Some(mixed);
+    ex.refresh().await.unwrap();
+    assert_eq!(
+        *src.last_url.lock().unwrap(),
+        "http://fr/v2/rates?base=USD&date=2026-11-02"
+    );
+    let snap = ex.snapshot();
+    assert_eq!(snap.fiat.get("USD"), Some(&1.0));
+    assert_eq!(snap.fiat.get("EUR"), Some(&0.9));
+    assert_eq!(snap.fiat.get("JPY"), Some(&150.0));
+    assert_eq!(snap.fiat.get("KWD"), Some(&0.31));
+    for forbidden in [
+        "BTC", "ETH", "XAU", "XAG", "CMD", "CNH", "GGP", "IMP", "JEP", "XDR", "GBP", "CHF",
+    ] {
+        assert!(
+            !snap.fiat.contains_key(forbidden),
+            "{forbidden} must never enter fiat cache"
+        );
+    }
+
+    // A response whose only fiat quotes are future-dated or too old must fail and keep last known rates.
+    for bad in [
+        r#"[{"date":"2026-11-03","base":"USD","quote":"EUR","rate":0.5}]"#,
+        r#"[{"date":"2026-10-22","base":"USD","quote":"EUR","rate":0.5}]"#,
+        r#"[{"date":"2026-11-02","base":"USD","quote":"BTC","rate":0.00002}]"#,
+    ] {
+        *src.fr_body.lock().unwrap() = Some(bad);
+        assert!(ex.refresh().await.is_err(), "{bad} must fail");
+        assert_eq!(ex.snapshot().fiat.get("EUR"), Some(&0.9));
+    }
+}
+
+#[tokio::test]
+async fn v2_daily_rates_maps_422_and_enforces_quote_date_window() {
+    use DailyRatesError::{Unavailable, UnknownFiat};
+    struct StatusSource {
+        status: u16,
+        body: &'static str,
+        last_url: Mutex<String>,
+    }
+    impl RateSource for StatusSource {
+        fn get(&self, url: String) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
+            *self.last_url.lock().unwrap() = url;
+            let answer = Ok((self.status, self.body.as_bytes().to_vec()));
+            Box::pin(async move { answer })
+        }
+    }
+
+    // 422 from Frankfurter v2 maps to UnknownFiat.
+    let src422 = Arc::new(StatusSource {
+        status: 422,
+        body: r#"{"status":422,"message":"invalid currency: ZZZ"}"#,
+        last_url: Mutex::new(String::new()),
+    });
+    let clock = Arc::new(ManualClock::new(NOW_MS));
+    let ex422 = Exchange::new(src422.clone() as Arc<_>, clock.clone() as Arc<_>)
+        .with_base_urls("http://cg", "http://fr");
+    let jan1_2026 = 20_454; // 2026-01-01
+    assert_eq!(
+        ex422
+            .fetch_daily_fiat_rates("ZZZ", jan1_2026, jan1_2026)
+            .await,
+        Err(UnknownFiat)
+    );
+    assert_eq!(
+        *src422.last_url.lock().unwrap(),
+        "http://fr/v2/rates?base=USD&quotes=ZZZ&date=2026-01-01"
+    );
+
+    // Jan 1 holiday carry-forward (2025-12-31) is accepted; next-day quote (2026-01-02) is rejected.
+    let src_ok = Arc::new(StatusSource {
+        status: 200,
+        body: r#"[{"date":"2025-12-31","base":"USD","quote":"XPF","rate":101.62}]"#,
+        last_url: Mutex::new(String::new()),
+    });
+    let ex_ok = Exchange::new(src_ok as Arc<_>, clock.clone() as Arc<_>)
+        .with_base_urls("http://cg", "http://fr");
+    assert_eq!(
+        ex_ok
+            .fetch_daily_fiat_rates("XPF", jan1_2026, jan1_2026)
+            .await,
+        Ok(BTreeMap::from([(jan1_2026 - 1, 101.62)]))
+    );
+
+    let src_future = Arc::new(StatusSource {
+        status: 200,
+        body: r#"[{"date":"2026-01-02","base":"USD","quote":"XPF","rate":101.67}]"#,
+        last_url: Mutex::new(String::new()),
+    });
+    let ex_future = Exchange::new(src_future as Arc<_>, clock.clone() as Arc<_>)
+        .with_base_urls("http://cg", "http://fr");
+    assert_eq!(
+        ex_future
+            .fetch_daily_fiat_rates("XPF", jan1_2026, jan1_2026)
+            .await,
+        Err(Unavailable)
+    );
+
+    // Too-old carry-forward (>10 days, e.g. 2025-12-31 returned for 2026-06-01) is rejected.
+    let june1_2026 = 20_605; // 2026-06-01
+    let src_stale = Arc::new(StatusSource {
+        status: 200,
+        body: r#"[{"date":"2025-12-31","base":"USD","quote":"BGN","rate":1.6634}]"#,
+        last_url: Mutex::new(String::new()),
+    });
+    let ex_stale = Exchange::new(src_stale as Arc<_>, clock as Arc<_>)
+        .with_base_urls("http://cg", "http://fr");
+    assert_eq!(
+        ex_stale
+            .fetch_daily_fiat_rates("BGN", june1_2026, june1_2026)
+            .await,
+        Err(Unavailable)
+    );
+}

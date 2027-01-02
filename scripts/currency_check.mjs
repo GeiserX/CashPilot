@@ -106,5 +106,41 @@ for (const [label, usd, disp, fiat, want] of wholeCases) {
   console.log(`${label} got=${got.padEnd(8)} expected=${want.padEnd(8)} ${ok?'ok':'MISMATCH'}`);
 }
 
+// ISO-4217 currency-specific decimals (JPY: 0, KWD: 3, EUR/USD: 2) and non-USD fiat conversion.
+const isoCases = [
+  ['USD -> JPY (0 decimals)             ', 10, 'USD', 'JPY', {USD:1, JPY:150}, {USD:2, JPY:0}, money(1500, 'JPY', 0)],
+  ['USD -> KWD (3 decimals)             ', 10, 'USD', 'KWD', {USD:1, KWD:0.31}, {USD:2, KWD:3}, money(3.1, 'KWD', 3)],
+  ['USD -> EUR (2 decimals)             ', 10, 'USD', 'EUR', {USD:1, EUR:0.9}, {USD:2, EUR:2}, money(9, 'EUR', 2)],
+  ['USD -> JPY without fiat_decimals    ', 10, 'USD', 'JPY', {USD:1, JPY:150}, undefined, money(1500, 'JPY', 0)],
+  ['USD -> KWD without fiat_decimals    ', 10, 'USD', 'KWD', {USD:1, KWD:0.31}, undefined, money(3.1, 'KWD', 3)],
+  ['EUR native -> USD dashboard         ', 80, 'EUR', 'USD', {USD:1, EUR:0.8}, {USD:2, EUR:2}, money(100, 'USD', 2)],
+  ['JPY native -> USD dashboard         ', 1500, 'JPY', 'USD', {USD:1, JPY:150}, {USD:2, JPY:0}, money(10, 'USD', 2)],
+];
+for (const [label, amt, native, disp, fiat, fiat_decimals, want] of isoCases) {
+  const rates = fiat_decimals ? {fiat, fiat_decimals, crypto_usd: {}} : {fiat, crypto_usd: {}};
+  const f = new Function('_displayCurrency','_exchangeRates',
+    `${fns}; return {eff: effectiveDisplayCurrency, fmt: formatCurrency};`)(disp, rates);
+  const got = f.fmt(amt, native);
+  const ok = got === want && f.eff(native) === disp;
+  if (!ok) bad++;
+  console.log(`${label} got=${got.padEnd(12)} expected=${want.padEnd(12)} eff=${f.eff(native)} ${ok?'ok':'MISMATCH'}`);
+}
+
+const amountCases = [
+  ['formatAmount JPY (0 decimals)       ', 1500, 'JPY', '1500'],
+  ['formatAmount KWD (3 decimals)       ', 1.234, 'KWD', '1.234'],
+  ['formatAmount BHD (3 decimals)       ', 1.2, 'BHD', '1.200'],
+  ['formatAmount EUR (2 decimals)       ', 12.5, 'EUR', '12.50'],
+  ['formatAmount KRW (0 decimals)       ', 1000, 'KRW', '1000'],
+];
+for (const [label, amt, cur, want] of amountCases) {
+  const fmtAmt = new Function('_displayCurrency','_exchangeRates',
+    `${fns}; return formatAmount;`)('USD', {fiat: {USD:1, EUR:0.9, JPY:150, KWD:0.31, BHD:0.376, KRW:1350}, crypto_usd: {}});
+  const got = fmtAmt(amt, cur);
+  const ok = got === want;
+  if (!ok) bad++;
+  console.log(`${label} got=${got.padEnd(12)} expected=${want.padEnd(12)} ${ok?'ok':'MISMATCH'}`);
+}
+
 console.log(bad ? '\nRESULT: FAIL' : '\nRESULT: PASS');
 process.exit(bad ? 1 : 0);

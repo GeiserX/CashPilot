@@ -3040,3 +3040,32 @@ async fn leaving_a_route_covers_that_route_only() {
         .unwrap();
     assert_eq!(refusal(&app, "pawns", Some(4)), Some("proxied_only"));
 }
+
+#[test]
+fn supported_currencies_covers_all_155_iso4217_fiat_plus_myst_and_excludes_crypto_and_metals() {
+    use cashpilot_desktop_app::{is_supported_currency, supported_currencies};
+
+    let list = supported_currencies();
+    assert_eq!(list.len(), 156, "155 ISO-4217 fiat currencies plus MYST");
+    for allowed in [
+        "USD", "EUR", "JPY", "KWD", "BHD", "XOF", "XPF", "ZWG", "MYST",
+    ] {
+        assert!(
+            is_supported_currency(allowed),
+            "{allowed} must be supported"
+        );
+        assert!(
+            list.iter().any(|c| c == allowed),
+            "{allowed} must appear in supported_currencies()"
+        );
+    }
+    for rejected in [
+        "BTC", "ETH", "ADA", "XAU", "XAG", "XPD", "XPT", "CMD", "CNH", "GGP", "IMP", "JEP", "XDR",
+        "BGN",
+    ] {
+        assert!(
+            !is_supported_currency(rejected),
+            "{rejected} must not be a supported display currency"
+        );
+    }
+}

@@ -508,3 +508,73 @@ async fn rates_none_configuration_works_across_all_surfaces() {
     assert_eq!(fx["crypto_usd"], json!({}));
     assert_eq!(fx["stale"], json!(true));
 }
+
+#[tokio::test]
+async fn exchange_rates_v2_exposes_fiat_decimals_dates_source_and_filters_non_fiat() {
+    let _guard = serial().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let rates = LiveRates::new();
+    let app = build_app(Arc::clone(&store), Some(rates.clone()));
+
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let today_clone = today.clone();
+    let mock = spawn_mock(
+        Router::new()
+            .route(
+                "/api/v3/simple/price",
+                get(|| async { Json(json!({ "mysterium": { "usd": 0.25 } })) }),
+            )
+            .route(
+                "/v2/rates",
+                get(move || {
+                    let day = today_clone.clone();
+                    async move {
+                        Json(json!([
+                            {"date": day, "base": "USD", "quote": "EUR", "rate": 0.90},
+                            {"date": day, "base": "USD", "quote": "JPY", "rate": 150.0},
+                            {"date": day, "base": "USD", "quote": "KWD", "rate": 0.31},
+                            {"date": day, "base": "USD", "quote": "BTC", "rate": 0.00002},
+                            {"date": day, "base": "USD", "quote": "XAU", "rate": 0.0004},
+                            {"date": day, "base": "USD", "quote": "XDR", "rate": 0.75}
+                        ]))
+                    }
+                }),
+            ),
+    )
+    .await;
+    rates
+        .refresh(
+            &HttpClient::default(),
+            &EndpointOverrides::new()
+                .with_base("exchange_rates", &mock)
+                .with_base("exchange_rates_fiat", &mock),
+        )
+        .await;
+
+    let (status, fx) = authed_json(&app, Method::GET, "/api/exchange-rates", None).await;
+    assert_eq!(status, StatusCode::OK);
+    // Existing keys preserved.
+    assert_eq!(fx["fiat"]["USD"].as_f64(), Some(1.0));
+    assert_eq!(fx["fiat"]["EUR"].as_f64(), Some(0.90));
+    assert_eq!(fx["fiat"]["JPY"].as_f64(), Some(150.0));
+    assert_eq!(fx["fiat"]["KWD"].as_f64(), Some(0.31));
+    assert!(fx["fiat"].get("BTC").is_none());
+    assert!(fx["fiat"].get("XAU").is_none());
+    assert!(fx["fiat"].get("XDR").is_none());
+    assert_eq!(fx["crypto_usd"]["MYST"].as_f64(), Some(0.25));
+    assert_eq!(fx["stale"], json!(false));
+    assert_eq!(fx["fiat_stale"], json!(false));
+    assert_eq!(fx["crypto_stale"], json!(false));
+    // New additive v2 keys.
+    assert_eq!(fx["fiat_source"], json!("frankfurter_v2"));
+    assert_eq!(fx["fiat_decimals"]["USD"], json!(2));
+    assert_eq!(fx["fiat_decimals"]["EUR"], json!(2));
+    assert_eq!(fx["fiat_decimals"]["JPY"], json!(0));
+    assert_eq!(fx["fiat_decimals"]["KWD"], json!(3));
+    assert_eq!(fx["fiat_dates"]["EUR"], json!(today));
+    assert_eq!(fx["fiat_dates"]["JPY"], json!(today));
+    assert_eq!(fx["fiat_dates"]["KWD"], json!(today));
+}
