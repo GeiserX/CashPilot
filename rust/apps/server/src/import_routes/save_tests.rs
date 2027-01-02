@@ -101,15 +101,20 @@ impl Env {
             .with_connection(|db| db.execute_batch(text))
             .unwrap();
     }
-    /// The database as it is on the disk, with its write-ahead log.
+    /// Every file of the data folder, so the database with its write-ahead log too. Only the two
+    /// files that Windows keeps locked while the store is open are left out.
     fn on_disk(&self) -> Vec<u8> {
-        let mut all = vec![];
+        let (mut all, mut database) = (vec![], false);
         for entry in std::fs::read_dir(self.dir.path()).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_file() {
-                all.extend(std::fs::read(path).unwrap());
+            let entry = entry.unwrap();
+            let name = entry.file_name();
+            if name == ".migrate.lock" || name == "cashpilot.db-shm" || entry.path().is_dir() {
+                continue;
             }
+            database |= name == "cashpilot.db";
+            all.extend(std::fs::read(entry.path()).unwrap());
         }
+        assert!(database, "the database was not read");
         all
     }
 }
@@ -240,7 +245,13 @@ async fn saved_rows_are_encrypted_and_set_only_the_linked_logins() {
         json!({"HONEYGAIN_EMAIL": "hg@example.com", "HONEYGAIN_PASSWORD": TYPED})
     );
     assert_eq!(env.draft("earnapp"), json!({"EARNAPP_UUID": DEVICE}));
-    without_secrets(&env.on_disk());
+    let on_disk = env.on_disk();
+    let saved = b"honeygain_password";
+    assert!(
+        on_disk.windows(saved.len()).any(|w| w == saved),
+        "the saved rows are not in what was read"
+    );
+    without_secrets(&on_disk);
 
     assert_eq!(env.config("honeygain_password").as_deref(), Some(TYPED));
     assert_eq!(
