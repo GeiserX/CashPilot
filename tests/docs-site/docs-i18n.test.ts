@@ -76,6 +76,14 @@ test('the heading ids are those of the built page', () => {
   ]);
 });
 
+test('a tag is no part of a heading id, and a tag in code is', () => {
+  const ids = (heading: string) => headingIds(`## ${heading}`)[0];
+  expect(ids('The <b>bold</b> one')).toBe('the-bold-one');
+  expect(ids('The `<b>` tag')).toBe('the-b-tag');
+  expect(ids('Less < more')).toBe('less-more');
+  expect(ids('A <scr<b>ipt> here')).toBe('a-ipt-here');
+});
+
 test('the front matter is no part of the page', () => {
   expect(splitFront(GERMAN)[0]).toBe('source_hash: 0123456789ab\n');
   expect(splitFront('# A\n---\nb\n---\n')).toEqual(['', '# A\n---\nb\n---\n']);
