@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "이 날짜 범위에는 {currency}의 ECB 일일 환율이 없습니다. USD로 내보내거나 지원되는 통화를 선택하십시오.",
-    "source": "35ddd230e4ec"
+    "text": "이 날짜 범위에는 {currency}의 일일 환율이 없습니다. USD로 내보내거나 지원되는 통화를 선택하십시오.",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "해당 머신이 없습니다",

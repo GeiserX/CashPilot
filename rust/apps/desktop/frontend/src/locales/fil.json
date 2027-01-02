@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "Hindi maaaring nasa hinaharap ang petsa ng pagtatapos (UTC).",
   "go.app.incomeExport.startAfterEnd": "Dapat nauna o kapareho ng petsa ng pagtatapos ang petsa ng pagsisimula.",
   "go.app.incomeExport.currencyInvalid": "Dapat may tatlong malaking titik ang pera, gaya ng USD.",
-  "go.app.incomeExport.unknownFiat": "Walang pang-araw-araw na ECB rate para sa {currency} sa saklaw na ito. I-export sa USD o pumili ng sinusuportahang pera.",
+  "go.app.incomeExport.unknownFiat": "Walang pang-araw-araw na exchange rate para sa {currency} sa saklaw na ito. I-export sa USD o pumili ng sinusuportahang pera.",
   "go.app.incomeExport.ratesFailed": "Hindi makuha ang mga pang-araw-araw na palitan. Subukan muli o i-export sa USD.",
   "go.app.incomeExport.saveTitle": "I-save ang CSV ng kita",
   "go.app.incomeExport.filter": "Mga CSV file ({patterns})",

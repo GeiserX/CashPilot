@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Een lege waardering betekent dat de koers niet beschikbaar was. Het bedrag in de
 
 Leest meer dan één bron hetzelfde account, dan kan de CSV die inkomsten meer dan één keer tellen.
 
-De USD-koers komt van de latere meting of van het uitbetalingsrecord. Vult CashPilotClub de prijs van een meting achteraf in, dan gebruikt het de prijs van CoinGecko om 00:00 UTC op die dag. CashPilotClub gebruikt de recentste referentiekoers van de ECB op of vóór de dag van de rij om USD om te rekenen naar je gekozen valuta. Dat dekt weekenden, feestdagen en dagen waarop de ECB haar koers nog niet heeft gepubliceerd. [Dagkoersen van Frankfurter](https://frankfurter.dev/v1/)
+De USD-koers komt van de latere meting of van het uitbetalingsrecord. Vult CashPilotClub de prijs van een meting achteraf in, dan gebruikt het de prijs van CoinGecko om 00:00 UTC op die dag. Om USD om te rekenen naar je gekozen valuta gebruikt CashPilot Club de recentste dagkoers op of vóór de dag van de rij van Frankfurter v2: referentiekoersen van de ECB overal waar de ECB de valuta en periode dekt, en de samengestelde institutionele koersen van Frankfurter voor andere gangbare ISO-4217-fiatvaluta. Dat dekt weekenden, feestdagen en dagen waarop een aanbieder zijn koers nog niet heeft gepubliceerd. [Dagkoersen van Frankfurter](https://frankfurter.dev/)
 
-Frankfurter vermeldt deze valuta voor de export. [Ondersteunde valuta](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR en ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD en ZAR.
+CashPilot Club ondersteunt alle 155 gangbare ISO-4217-fiatvaluta die Frankfurter v2 aanbiedt (met uitzondering van cryptotokens, metalen en IMF SDR). [Ondersteunde valuta](https://api.frankfurter.dev/v2/currencies)
 
 Kies USD als je valuta niet in die lijst staat of Frankfurter niet beschikbaar is.
 

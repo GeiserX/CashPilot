@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "Aucun taux journalier de la BCE pour {currency} sur cette plage de dates. Exportez en USD ou choisissez une devise prise en charge.",
-    "source": "35ddd230e4ec"
+    "text": "Aucun taux de change journalier pour {currency} sur cette plage de dates. Exportez en USD ou choisissez une devise prise en charge.",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "Machine introuvable",

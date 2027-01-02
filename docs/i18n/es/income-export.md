@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Una valoración en blanco significa que el tipo de cambio no estaba disponible. 
 
 Si más de una fuente lee la misma cuenta, el CSV puede contar esos ingresos más de una vez.
 
-El tipo en USD viene de la lectura posterior o del registro del pago. Cuando CashPilotClub completa a posteriori el precio de una lectura, usa el precio de CoinGecko a las 00:00 UTC de ese día. Para convertir de USD a la moneda que elegiste, CashPilotClub usa el tipo de referencia del BCE más reciente en el día de la fila o antes. Esto cubre los fines de semana, los festivos y los días en que el BCE aún no ha publicado su tipo. [Tipos diarios de Frankfurter](https://frankfurter.dev/v1/)
+El tipo en USD viene de la lectura posterior o del registro del pago. Cuando CashPilotClub completa a posteriori el precio de una lectura, usa el precio de CoinGecko a las 00:00 UTC de ese día. Para convertir de USD a la moneda que elegiste, CashPilot Club usa el tipo diario más reciente en el día de la fila o antes desde Frankfurter v2: tipos de referencia del BCE siempre que el BCE cubra la moneda y el rango de fechas, y los tipos institucionales combinados de Frankfurter para el resto de monedas fiduciarias ISO-4217 en circulación. Esto cubre los fines de semana, los festivos y los días en que un proveedor aún no ha publicado su tipo. [Tipos diarios de Frankfurter](https://frankfurter.dev/)
 
-Frankfurter ofrece estas monedas para la exportación. [Monedas compatibles](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR e ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD y ZAR.
+CashPilot Club admite las 155 monedas fiduciarias ISO-4217 en circulación que ofrece Frankfurter v2 (excluyendo tokens cripto, metales e IMF SDR). [Monedas compatibles](https://api.frankfurter.dev/v2/currencies)
 
 Elige USD si tu moneda no está en esa lista o si Frankfurter no está disponible.
 

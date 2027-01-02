@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "Não há taxa diária do BCE para {currency} neste intervalo de datas. Exporte em USD ou escolha uma moeda compatível.",
-    "source": "35ddd230e4ec"
+    "text": "Não há taxa de câmbio diária para {currency} neste intervalo de datas. Exporte em USD ou escolha uma moeda compatível.",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "Máquina não encontrada",

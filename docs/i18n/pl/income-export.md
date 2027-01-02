@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Pusta wycena oznacza, że kurs był niedostępny. Kwota w walucie natywnej nadal
 
 Jeśli to samo konto odczytuje więcej niż jedno źródło, CSV może policzyć ten dochód więcej niż raz.
 
-Kurs USD pochodzi z późniejszego odczytu lub z zapisu wypłaty. Gdy CashPilotClub uzupełnia cenę odczytu wstecz, używa ceny CoinGecko z godziny 00:00 UTC tego dnia. Do przeliczenia USD na wybraną walutę CashPilotClub używa najnowszego kursu referencyjnego EBC z dnia wiersza lub wcześniejszego. Obejmuje to weekendy, święta i dni, w których EBC jeszcze nie opublikował kursu. [Dzienne kursy Frankfurter](https://frankfurter.dev/v1/)
+Kurs USD pochodzi z późniejszego odczytu lub z zapisu wypłaty. Gdy CashPilotClub uzupełnia cenę odczytu wstecz, używa ceny CoinGecko z godziny 00:00 UTC tego dnia. Do przeliczenia USD na wybraną walutę CashPilot Club używa najnowszego kursu dziennego z dnia wiersza lub wcześniejszego z Frankfurter v2: kursów referencyjnych EBC wszędzie tam, gdzie EBC obejmuje daną walutę i zakres dat, oraz uśrednionych kursów instytucjonalnych Frankfurter dla pozostałych będących w obiegu walut fiducjarnych ISO-4217. Obejmuje to weekendy, święta i dni, w których dostawca jeszcze nie opublikował kursu. [Dzienne kursy Frankfurter](https://frankfurter.dev/)
 
-Frankfurter udostępnia do eksportu te waluty. [Obsługiwane waluty](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR i ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD i ZAR.
+CashPilot Club obsługuje wszystkie 155 będących w obiegu walut fiducjarnych ISO-4217 oferowanych przez Frankfurter v2 (z wyłączeniem tokenów kryptowalutowych, metali i IMF SDR). [Obsługiwane waluty](https://api.frankfurter.dev/v2/currencies)
 
 Wybierz USD, jeśli twojej waluty nie ma na tej liście albo Frankfurter jest niedostępny.
 

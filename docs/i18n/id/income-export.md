@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Penilaian yang kosong berarti kursnya tidak tersedia. Jumlah aslinya tetap ada. 
 
 Jika lebih dari satu sumber membaca akun yang sama, CSV bisa menghitung penghasilan itu lebih dari sekali.
 
-Kurs USD berasal dari pembacaan yang lebih baru atau dari catatan pembayaran. Saat CashPilotClub mengisi harga sebuah pembacaan secara susulan, CashPilotClub memakai harga CoinGecko pada pukul 00:00 UTC hari itu. CashPilotClub memakai kurs referensi ECB terbaru pada atau sebelum hari baris itu untuk mengonversi USD ke mata uang pilihan Anda. Ini mencakup akhir pekan, hari libur, dan hari ketika ECB belum memublikasikan kursnya. [Kurs harian Frankfurter](https://frankfurter.dev/v1/)
+Kurs USD berasal dari pembacaan yang lebih baru atau dari catatan pembayaran. Saat CashPilotClub mengisi harga sebuah pembacaan secara susulan, CashPilotClub memakai harga CoinGecko pada pukul 00:00 UTC hari itu. Untuk mengonversi USD ke mata uang pilihan Anda, CashPilot Club memakai kurs harian terbaru pada atau sebelum hari baris itu dari Frankfurter v2: kurs referensi ECB selama ECB mencakup mata uang dan rentang tanggal tersebut, serta kurs institusional gabungan Frankfurter untuk mata uang fiat ISO-4217 lain yang beredar. Ini mencakup akhir pekan, hari libur, dan hari ketika penyedia belum memublikasikan kursnya. [Kurs harian Frankfurter](https://frankfurter.dev/)
 
-Frankfurter mencantumkan mata uang berikut untuk ekspor. [Mata uang yang didukung](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR, dan ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD, dan ZAR.
+CashPilot Club mendukung semua 155 mata uang fiat ISO-4217 yang beredar yang ditawarkan oleh Frankfurter v2 (tidak termasuk token kripto, logam, dan IMF SDR). [Mata uang yang didukung](https://api.frankfurter.dev/v2/currencies)
 
 Pilih USD jika mata uang Anda tidak ada di daftar itu atau Frankfurter tidak tersedia.
 

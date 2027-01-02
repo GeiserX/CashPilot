@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "A data final não pode estar no futuro (UTC).",
   "go.app.incomeExport.startAfterEnd": "A data inicial deve ser anterior ou igual à data final.",
   "go.app.incomeExport.currencyInvalid": "A moeda deve ter três letras maiúsculas, como USD.",
-  "go.app.incomeExport.unknownFiat": "Sem taxa diária do BCE para {currency} neste período. Exporte em USD ou escolha uma moeda compatível.",
+  "go.app.incomeExport.unknownFiat": "Sem taxa de câmbio diária para {currency} neste período. Exporte em USD ou escolha uma moeda compatível.",
   "go.app.incomeExport.ratesFailed": "Não foi possível obter as taxas de câmbio diárias. Tente novamente ou exporte em USD.",
   "go.app.incomeExport.saveTitle": "Salvar CSV de rendimentos",
   "go.app.incomeExport.filter": "Arquivos CSV ({patterns})",

@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "Das Enddatum darf nicht in der Zukunft liegen (UTC).",
   "go.app.incomeExport.startAfterEnd": "Das Startdatum muss am oder vor dem Enddatum liegen.",
   "go.app.incomeExport.currencyInvalid": "Die Währung muss aus drei Großbuchstaben bestehen, z. B. USD.",
-  "go.app.incomeExport.unknownFiat": "Kein täglicher EZB-Kurs für {currency} in diesem Zeitraum. In USD exportieren oder eine unterstützte Währung wählen.",
+  "go.app.incomeExport.unknownFiat": "Kein täglicher Wechselkurs für {currency} in diesem Zeitraum. In USD exportieren oder eine unterstützte Währung wählen.",
   "go.app.incomeExport.ratesFailed": "Tägliche Wechselkurse konnten nicht abgerufen werden. Erneut versuchen oder in USD exportieren.",
   "go.app.incomeExport.saveTitle": "Einkommens-CSV speichern",
   "go.app.incomeExport.filter": "CSV-Dateien ({patterns})",

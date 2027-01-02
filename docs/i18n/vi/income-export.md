@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Giá trị quy đổi để trống nghĩa là không có tỷ giá. Số tiền
 
 Nếu có nhiều hơn một nguồn đọc cùng một tài khoản, file CSV có thể tính khoản thu nhập đó nhiều hơn một lần.
 
-Tỷ giá USD đến từ lần đọc sau hoặc từ bản ghi thanh toán. Khi CashPilotClub bổ sung giá cho một lần đọc, nó dùng giá của CoinGecko lúc 00:00 UTC của ngày đó. CashPilotClub dùng tỷ giá tham chiếu gần nhất của ECB vào hoặc trước ngày của hàng để quy đổi USD sang tiền tệ bạn đã chọn. Cách này bao gồm cả cuối tuần, ngày lễ và những ngày ECB chưa công bố tỷ giá. [Tỷ giá hằng ngày của Frankfurter](https://frankfurter.dev/v1/)
+Tỷ giá USD đến từ lần đọc sau hoặc từ bản ghi thanh toán. Khi CashPilotClub bổ sung giá cho một lần đọc, nó dùng giá của CoinGecko lúc 00:00 UTC của ngày đó. Để quy đổi USD sang tiền tệ bạn đã chọn, CashPilot Club dùng tỷ giá hằng ngày gần nhất vào hoặc trước ngày của hàng từ Frankfurter v2: tỷ giá tham chiếu của ECB bất cứ khi nào ECB hỗ trợ tiền tệ và khoảng ngày đó, và tỷ giá tổ chức tổng hợp của Frankfurter cho các tiền tệ pháp định ISO-4217 đang lưu hành khác. Cách này bao gồm cả cuối tuần, ngày lễ và những ngày nhà cung cấp chưa công bố tỷ giá. [Tỷ giá hằng ngày của Frankfurter](https://frankfurter.dev/)
 
-Frankfurter liệt kê các tiền tệ sau cho bản xuất. [Các tiền tệ được hỗ trợ](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR và ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD và ZAR.
+CashPilot Club hỗ trợ tất cả 155 tiền tệ pháp định ISO-4217 đang lưu hành do Frankfurter v2 cung cấp (không bao gồm token tiền mã hóa, kim loại và IMF SDR). [Các tiền tệ được hỗ trợ](https://api.frankfurter.dev/v2/currencies)
 
 Chọn USD nếu tiền tệ của bạn nằm ngoài danh sách đó hoặc Frankfurter không khả dụng.
 

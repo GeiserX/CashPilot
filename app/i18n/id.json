@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "Tidak ada kurs harian ECB untuk {currency} dalam rentang tanggal ini. Ekspor dalam USD atau pilih mata uang yang didukung.",
-    "source": "35ddd230e4ec"
+    "text": "Tidak ada kurs harian untuk {currency} dalam rentang tanggal ini. Ekspor dalam USD atau pilih mata uang yang didukung.",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "Mesin tidak ditemukan",

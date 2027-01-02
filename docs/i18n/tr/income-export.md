@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Boş bir değerleme, kurun mevcut olmadığı anlamına gelir. Yerel tutar yine 
 
 Aynı hesabı birden fazla kaynak okuyorsa CSV o geliri birden fazla kez sayabilir.
 
-USD kuru, sonraki okumadan veya ödeme kaydından gelir. CashPilotClub bir okumanın fiyatını sonradan doldurduğunda, CoinGecko'nun o gün için 00:00 UTC'deki fiyatını kullanır. CashPilotClub, USD'yi seçtiğiniz para birimine dönüştürmek için satırın gününde veya ondan önceki en son ECB referans kurunu kullanır. Bu, hafta sonlarını, tatilleri ve ECB'nin kurunu henüz yayımlamadığı günleri kapsar. [Frankfurter günlük kurları](https://frankfurter.dev/v1/)
+USD kuru, sonraki okumadan veya ödeme kaydından gelir. CashPilotClub bir okumanın fiyatını sonradan doldurduğunda, CoinGecko'nun o gün için 00:00 UTC'deki fiyatını kullanır. USD'yi seçtiğiniz para birimine dönüştürmek için CashPilot Club, Frankfurter v2'den satırın gününde veya ondan önceki en son günlük kuru kullanır: ECB'nin para birimini ve tarih aralığını kapsadığı her yerde ECB referans kurlarını, dolaşımdaki diğer ISO-4217 itibari para birimleri için ise Frankfurter'ın karma kurumsal kurlarını kullanır. Bu, hafta sonlarını, tatilleri ve bir sağlayıcının kurunu henüz yayımlamadığı günleri kapsar. [Frankfurter günlük kurları](https://frankfurter.dev/)
 
-Frankfurter, dışa aktarım için şu para birimlerini listeler. [Desteklenen para birimleri](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR ve ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD ve ZAR.
+CashPilot Club, Frankfurter v2 tarafından sunulan dolaşımdaki 155 ISO-4217 itibari para biriminin tamamını destekler (kripto tokenlar, metaller ve IMF SDR hariç). [Desteklenen para birimleri](https://api.frankfurter.dev/v2/currencies)
 
 Para biriminiz bu listenin dışındaysa veya Frankfurter kullanılamıyorsa USD'yi seçin.
 

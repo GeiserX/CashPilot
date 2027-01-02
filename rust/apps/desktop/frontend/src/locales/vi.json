@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "Ngày kết thúc không thể ở tương lai (UTC).",
   "go.app.incomeExport.startAfterEnd": "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.",
   "go.app.incomeExport.currencyInvalid": "Tiền tệ phải gồm ba chữ in hoa, ví dụ USD.",
-  "go.app.incomeExport.unknownFiat": "Không có tỷ giá ECB hằng ngày cho {currency} trong khoảng thời gian này. Hãy xuất bằng USD hoặc chọn tiền tệ được hỗ trợ.",
+  "go.app.incomeExport.unknownFiat": "Không có tỷ giá hối đoái hằng ngày cho {currency} trong khoảng thời gian này. Hãy xuất bằng USD hoặc chọn tiền tệ được hỗ trợ.",
   "go.app.incomeExport.ratesFailed": "Không thể lấy tỷ giá hối đoái hằng ngày. Thử lại hoặc xuất bằng USD.",
   "go.app.incomeExport.saveTitle": "Lưu CSV thu nhập",
   "go.app.incomeExport.filter": "Tệp CSV ({patterns})",

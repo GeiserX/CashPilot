@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "Data końcowa nie może być w przyszłości (UTC).",
   "go.app.incomeExport.startAfterEnd": "Data początkowa musi być wcześniejsza lub równa dacie końcowej.",
   "go.app.incomeExport.currencyInvalid": "Waluta musi składać się z trzech wielkich liter, np. USD.",
-  "go.app.incomeExport.unknownFiat": "Brak dziennego kursu EBC dla {currency} w tym zakresie. Wyeksportuj w USD lub wybierz obsługiwaną walutę.",
+  "go.app.incomeExport.unknownFiat": "Brak dziennego kursu wymiany dla {currency} w tym zakresie dat. Wyeksportuj w USD lub wybierz obsługiwaną walutę.",
   "go.app.incomeExport.ratesFailed": "Nie udało się pobrać dziennych kursów wymiany. Spróbuj ponownie lub wyeksportuj w USD.",
   "go.app.incomeExport.saveTitle": "Zapisz CSV przychodów",
   "go.app.incomeExport.filter": "Pliki CSV ({patterns})",

@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "วันที่สิ้นสุดต้องไม่อยู่ในอนาคต (UTC)",
   "go.app.incomeExport.startAfterEnd": "วันที่เริ่มต้นต้องอยู่ก่อนหรือตรงกับวันที่สิ้นสุด",
   "go.app.incomeExport.currencyInvalid": "สกุลเงินต้องเป็นตัวอักษรพิมพ์ใหญ่สามตัว เช่น USD",
-  "go.app.incomeExport.unknownFiat": "ไม่มีอัตรา ECB รายวันสำหรับ {currency} ในช่วงวันที่นี้ ส่งออกเป็น USD หรือเลือกสกุลเงินที่รองรับ",
+  "go.app.incomeExport.unknownFiat": "ไม่มีอัตราแลกเปลี่ยนรายวันสำหรับ {currency} ในช่วงวันที่นี้ ส่งออกเป็น USD หรือเลือกสกุลเงินที่รองรับ",
   "go.app.incomeExport.ratesFailed": "ไม่สามารถดึงอัตราแลกเปลี่ยนรายวันได้ ลองอีกครั้งหรือส่งออกเป็น USD",
   "go.app.incomeExport.saveTitle": "บันทึก CSV รายได้",
   "go.app.incomeExport.filter": "ไฟล์ CSV ({patterns})",

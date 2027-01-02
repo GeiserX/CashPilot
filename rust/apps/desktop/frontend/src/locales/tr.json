@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "Bitiş tarihi gelecekte olamaz (UTC).",
   "go.app.incomeExport.startAfterEnd": "Başlangıç tarihi bitiş tarihinden önce veya aynı gün olmalıdır.",
   "go.app.incomeExport.currencyInvalid": "Para birimi USD gibi üç büyük harften oluşmalıdır.",
-  "go.app.incomeExport.unknownFiat": "Bu tarih aralığında {currency} için günlük ECB kuru yok. USD olarak dışa aktarın veya desteklenen bir para birimi seçin.",
+  "go.app.incomeExport.unknownFiat": "Bu tarih aralığında {currency} için günlük döviz kuru yok. USD olarak dışa aktarın veya desteklenen bir para birimi seçin.",
   "go.app.incomeExport.ratesFailed": "Günlük döviz kurları alınamadı. Tekrar deneyin veya USD olarak dışa aktarın.",
   "go.app.incomeExport.saveTitle": "Gelir CSV dosyasını kaydet",
   "go.app.incomeExport.filter": "CSV dosyaları ({patterns})",

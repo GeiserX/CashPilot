@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "此日期范围内没有 {currency} 的每日欧洲央行汇率。请以 USD 导出，或选择受支持的货币。",
-    "source": "35ddd230e4ec"
+    "text": "此日期范围内没有 {currency} 的每日汇率。请以 USD 导出，或选择受支持的货币。",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "没有这台机器",

@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "अंतिम दिनांक भविष्य में नहीं हो सकता (UTC)।",
   "go.app.incomeExport.startAfterEnd": "प्रारंभ दिनांक अंतिम दिनांक से पहले या उसके बराबर होना चाहिए।",
   "go.app.incomeExport.currencyInvalid": "मुद्रा तीन बड़े अक्षरों की होनी चाहिए, जैसे USD।",
-  "go.app.incomeExport.unknownFiat": "इस अवधि में {currency} के लिए दैनिक ECB दर उपलब्ध नहीं है। USD में निर्यात करें या समर्थित मुद्रा चुनें।",
+  "go.app.incomeExport.unknownFiat": "इस अवधि में {currency} के लिए दैनिक विनिमय दर उपलब्ध नहीं है। USD में निर्यात करें या समर्थित मुद्रा चुनें।",
   "go.app.incomeExport.ratesFailed": "दैनिक विनिमय दरें प्राप्त नहीं हो सकीं। पुनः प्रयास करें या USD में निर्यात करें।",
   "go.app.incomeExport.saveTitle": "आय CSV सहेजें",
   "go.app.incomeExport.filter": "CSV फ़ाइलें ({patterns})",

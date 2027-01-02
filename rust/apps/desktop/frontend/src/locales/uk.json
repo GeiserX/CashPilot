@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "Кінцева дата не може бути в майбутньому (UTC).",
   "go.app.incomeExport.startAfterEnd": "Початкова дата має бути не пізніше кінцевої.",
   "go.app.incomeExport.currencyInvalid": "Код валюти має складатися з трьох великих літер, наприклад USD.",
-  "go.app.incomeExport.unknownFiat": "Немає щоденного курсу ЄЦБ для {currency} за цей період. Експортуйте в USD або виберіть підтримувану валюту.",
+  "go.app.incomeExport.unknownFiat": "Немає щоденного обмінного курсу для {currency} за цей період. Експортуйте в USD або виберіть підтримувану валюту.",
   "go.app.incomeExport.ratesFailed": "Не вдалося отримати щоденні курси валют. Спробуйте ще раз або експортуйте в USD.",
   "go.app.incomeExport.saveTitle": "Зберегти CSV доходів",
   "go.app.incomeExport.filter": "Файли CSV ({patterns})",

@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "De einddatum mag niet in de toekomst liggen (UTC).",
   "go.app.incomeExport.startAfterEnd": "De begindatum moet op of vóór de einddatum liggen.",
   "go.app.incomeExport.currencyInvalid": "Valuta moet uit drie hoofdletters bestaan, zoals USD.",
-  "go.app.incomeExport.unknownFiat": "Geen dagelijkse ECB-koers voor {currency} in deze periode. Exporteer in USD of kies een ondersteunde valuta.",
+  "go.app.incomeExport.unknownFiat": "Geen dagelijkse wisselkoers voor {currency} in deze periode. Exporteer in USD of kies een ondersteunde valuta.",
   "go.app.incomeExport.ratesFailed": "Kon de dagelijkse wisselkoersen niet ophalen. Probeer opnieuw of exporteer in USD.",
   "go.app.incomeExport.saveTitle": "Inkomsten-CSV opslaan",
   "go.app.incomeExport.filter": "CSV-bestanden ({patterns})",

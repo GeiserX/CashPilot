@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "Kein täglicher EZB-Kurs für {currency} in diesem Zeitraum. Exportiere in USD oder wähle eine unterstützte Währung.",
-    "source": "35ddd230e4ec"
+    "text": "Kein täglicher Wechselkurs für {currency} in diesem Zeitraum. Exportiere in USD oder wähle eine unterstützte Währung.",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "Dieser Rechner existiert nicht",

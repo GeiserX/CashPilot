@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Uma avaliação em branco significa que a cotação não estava disponível. O v
 
 Se mais de uma fonte lê a mesma conta, o CSV pode contar essa renda mais de uma vez.
 
-A cotação em USD vem da leitura mais recente ou do registro do pagamento. Quando o CashPilotClub preenche retroativamente o preço de uma leitura, ele usa o preço do CoinGecko às 00:00 UTC daquele dia. O CashPilotClub usa a taxa de referência do BCE mais recente na data da linha ou antes dela para converter USD para a moeda selecionada. Isso cobre fins de semana, feriados e dias em que o BCE ainda não publicou a taxa. [Taxas diárias do Frankfurter](https://frankfurter.dev/v1/)
+A cotação em USD vem da leitura mais recente ou do registro do pagamento. Quando o CashPilotClub preenche retroativamente o preço de uma leitura, ele usa o preço do CoinGecko às 00:00 UTC daquele dia. Para converter USD para a moeda selecionada, o CashPilot Club usa a taxa diária mais recente na data da linha ou antes dela no Frankfurter v2: taxas de referência do BCE sempre que o BCE cobrir a moeda e o intervalo de datas, e as taxas institucionais combinadas do Frankfurter para as demais moedas fiduciárias ISO-4217 em circulação. Isso cobre fins de semana, feriados e dias em que um provedor ainda não publicou a taxa. [Taxas diárias do Frankfurter](https://frankfurter.dev/)
 
-O Frankfurter lista estas moedas para a exportação. [Moedas suportadas](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR e ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD e ZAR.
+O CashPilot Club oferece suporte a todas as 155 moedas fiduciárias ISO-4217 em circulação disponibilizadas pelo Frankfurter v2 (excluindo tokens cripto, metais e IMF SDR). [Moedas suportadas](https://api.frankfurter.dev/v2/currencies)
 
 Escolha USD se a sua moeda estiver fora dessa lista ou se o Frankfurter estiver indisponível.
 

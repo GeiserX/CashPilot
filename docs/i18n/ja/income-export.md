@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # 税金用の収入エクスポート { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ CashPilotClub は収益の読み取り値を、記録してから 400 日後に�
 
 複数の出典が同じアカウントを読み取る場合、CSV がその収入を 2 回以上数えることがあります。
 
-USD のレートは、後の読み取り値か支払いの記録から取ります。CashPilotClub が読み取り値の価格を後から補うときは、その日の 00:00 UTC の CoinGecko の価格を使います。USD を選んだ通貨に換算するには、その行の日付以前で最も新しい ECB の参照レートを使います。これで週末、祝日、ECB がまだレートを公表していない日にも対応できます。[Frankfurter の日次レート](https://frankfurter.dev/v1/)
+USD のレートは、後の読み取り値か支払いの記録から取ります。CashPilotClub が読み取り値の価格を後から補うときは、その日の 00:00 UTC の CoinGecko の価格を使います。USD を選んだ通貨に換算するため、CashPilot Club は Frankfurter v2 からその行の日付以前で最も新しい日次レートを使います。ECB が通貨と期間をカバーしている場合は ECB の参照レートを、その他の流通している ISO-4217 法定通貨には Frankfurter の統合機関レートを使います。これで週末、祝日、プロバイダーがまだレートを公表していない日にも対応できます。[Frankfurter の日次レート](https://frankfurter.dev/)
 
-Frankfurter がエクスポート用に提供している通貨は次のとおりです。[対応通貨](https://api.frankfurter.dev/v1/currencies)
-
-- AUD、BRL、CAD、CHF、CNY、CZK、DKK、EUR、GBP、HKD、HUF、IDR、ILS、INR、ISK。
-- JPY、KRW、MXN、MYR、NOK、NZD、PHP、PLN、RON、SEK、SGD、THB、TRY、USD、ZAR。
+CashPilot Club は、Frankfurter v2 が提供する流通中の 155 の ISO-4217 法定通貨すべてに対応しています（暗号資産トークン、貴金属、IMF SDR は除く）。[対応通貨](https://api.frankfurter.dev/v2/currencies)
 
 あなたの通貨がこの一覧にない場合や、Frankfurter が使えない場合は、USD を選んでください。
 

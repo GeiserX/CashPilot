@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "Không có tỷ giá ECB hằng ngày cho {currency} trong khoảng ngày này. Hãy xuất bằng USD hoặc chọn một loại tiền tệ được hỗ trợ.",
-    "source": "35ddd230e4ec"
+    "text": "Không có tỷ giá hối đoái hằng ngày cho {currency} trong khoảng ngày này. Hãy xuất bằng USD hoặc chọn một loại tiền tệ được hỗ trợ.",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "Không có máy này",

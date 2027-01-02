@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "لا يمكن أن يكون تاريخ الانتهاء في المستقبل (UTC).",
   "go.app.incomeExport.startAfterEnd": "يجب أن يكون تاريخ البدء قبل تاريخ الانتهاء أو مساوياً له.",
   "go.app.incomeExport.currencyInvalid": "يجب أن تتكون العملة من ثلاثة أحرف كبيرة مثل USD.",
-  "go.app.incomeExport.unknownFiat": "لا يوجد سعر يومي للبنك المركزي الأوروبي لـ {currency} في هذا النطاق. صدّر بـ USD أو اختر عملة مدعومة.",
+  "go.app.incomeExport.unknownFiat": "لا يوجد سعر صرف يومي لـ {currency} في هذا النطاق. صدّر بـ USD أو اختر عملة مدعومة.",
   "go.app.incomeExport.ratesFailed": "تعذّر الحصول على أسعار الصرف اليومية. حاول مرة أخرى أو صدّر بـ USD.",
   "go.app.incomeExport.saveTitle": "حفظ ملف CSV للدخل",
   "go.app.incomeExport.filter": "ملفات CSV ({patterns})",

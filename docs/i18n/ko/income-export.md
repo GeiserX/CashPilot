@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # 세금 신고용 소득 내보내기 { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ CashPilotClub은 수익 측정값을 기록한 지 400일이 지나면 삭제합
 
 둘 이상의 출처가 같은 계정을 읽으면 CSV가 그 소득을 여러 번 셀 수 있습니다.
 
-USD 환율은 나중 측정값이나 지급 기록에서 가져옵니다. CashPilotClub이 측정값의 가격을 소급해 채울 때는 그날 00:00 UTC의 CoinGecko 가격을 사용합니다. USD를 선택한 통화로 환산할 때 CashPilotClub은 행의 날짜 당일 또는 그 이전의 가장 최근 ECB 기준 환율을 사용합니다. 이는 주말, 공휴일, 그리고 ECB가 아직 환율을 발표하지 않은 날에도 적용됩니다. [Frankfurter 일별 환율](https://frankfurter.dev/v1/)
+USD 환율은 나중 측정값이나 지급 기록에서 가져옵니다. CashPilotClub이 측정값의 가격을 소급해 채울 때는 그날 00:00 UTC의 CoinGecko 가격을 사용합니다. USD를 선택한 통화로 환산할 때 CashPilot Club은 Frankfurter v2에서 행의 날짜 당일 또는 그 이전의 가장 최근 일별 환율을 사용합니다. ECB가 해당 통화와 날짜 범위를 다루는 경우에는 ECB 기준 환율을, 그 밖의 유통 중인 ISO-4217 법정화폐에는 Frankfurter의 통합 기관 환율을 사용합니다. 이는 주말, 공휴일, 그리고 제공자가 아직 환율을 발표하지 않은 날에도 적용됩니다. [Frankfurter 일별 환율](https://frankfurter.dev/)
 
-Frankfurter는 내보내기에 사용할 수 있는 다음 통화를 제공합니다. [지원 통화](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR, ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD, ZAR.
+CashPilot Club은 Frankfurter v2가 제공하는 유통 중인 155개 ISO-4217 법정화폐를 모두 지원합니다(암호화폐 토큰, 금속 및 IMF SDR 제외). [지원 통화](https://api.frankfurter.dev/v2/currencies)
 
 사용하는 통화가 이 목록에 없거나 Frankfurter를 사용할 수 없으면 USD를 선택하십시오.
 

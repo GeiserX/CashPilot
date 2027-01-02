@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # تصدير الدخل للضرائب { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ source_hash: b8e19091a168
 
 إذا قرأ أكثر من مصدر الحساب نفسه، فقد يحتسب ملف CSV ذلك الدخل أكثر من مرة.
 
-يأتي سعر USD من القراءة اللاحقة أو من سجل الدفعة. وعندما يملأ CashPilotClub لاحقًا سعر قراءة ما، يستخدم سعر CoinGecko عند 00:00 UTC لذلك اليوم. ويستخدم CashPilotClub أحدث سعر مرجعي من ECB في يوم الصف أو قبله لتحويل USD إلى عملتك المختارة. ويغطي هذا عطلات نهاية الأسبوع والعطلات الرسمية والأيام التي لم ينشر فيها ECB سعره بعد. [أسعار Frankfurter اليومية](https://frankfurter.dev/v1/)
+يأتي سعر USD من القراءة اللاحقة أو من سجل الدفعة. وعندما يملأ CashPilotClub لاحقًا سعر قراءة ما، يستخدم سعر CoinGecko عند 00:00 UTC لذلك اليوم. لتحويل USD إلى عملتك المختارة، يستخدم CashPilot Club أحدث سعر يومي في يوم الصف أو قبله من Frankfurter v2: الأسعار المرجعية من ECB حيثما يغطي ECB العملة والنطاق الزمني، والأسعار المؤسسية المدمجة من Frankfurter لبقية عملات ISO-4217 الورقية المتداولة. ويغطي هذا عطلات نهاية الأسبوع والعطلات الرسمية والأيام التي لم ينشر فيها أحد المزودين سعره بعد. [أسعار Frankfurter اليومية](https://frankfurter.dev/)
 
-يدرج Frankfurter هذه العملات للتصدير. [العملات المدعومة](https://api.frankfurter.dev/v1/currencies)
-
-- AUD وBRL وCAD وCHF وCNY وCZK وDKK وEUR وGBP وHKD وHUF وIDR وILS وINR وISK.
-- JPY وKRW وMXN وMYR وNOK وNZD وPHP وPLN وRON وSEK وSGD وTHB وTRY وUSD وZAR.
+يدعم CashPilot Club جميع عملات ISO-4217 الورقية المتداولة البالغ عددها 155 عملة والتي يوفرها Frankfurter v2 (باستثناء رموز العملات الرقمية والمعادن وIMF SDR). [العملات المدعومة](https://api.frankfurter.dev/v2/currencies)
 
 اختر USD إذا كانت عملتك خارج تلك القائمة أو كان Frankfurter غير متاح.
 

@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "この期間には {currency} の ECB 日次レートがありません。USD でエクスポートするか、対応している通貨を選んでください。",
-    "source": "35ddd230e4ec"
+    "text": "この期間には {currency} の日次為替レートがありません。USD でエクスポートするか、対応している通貨を選んでください。",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "そのマシンはありません",

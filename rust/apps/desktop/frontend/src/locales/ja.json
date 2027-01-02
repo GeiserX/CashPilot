@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "終了日は未来の日付にできません（UTC）。",
   "go.app.incomeExport.startAfterEnd": "開始日は終了日以前である必要があります。",
   "go.app.incomeExport.currencyInvalid": "通貨は USD のように大文字3文字で指定してください。",
-  "go.app.incomeExport.unknownFiat": "この期間の {currency} の日次ECBレートがありません。USDで書き出すか対応通貨を選んでください。",
+  "go.app.incomeExport.unknownFiat": "この期間の {currency} の日次為替レートがありません。USDで書き出すか対応通貨を選んでください。",
   "go.app.incomeExport.ratesFailed": "日次為替レートを取得できませんでした。再試行するかUSDで書き出してください。",
   "go.app.incomeExport.saveTitle": "収入CSVを保存",
   "go.app.incomeExport.filter": "CSVファイル ({patterns})",

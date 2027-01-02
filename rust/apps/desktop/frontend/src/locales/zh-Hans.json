@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "结束日期不能晚于今天（UTC）。",
   "go.app.incomeExport.startAfterEnd": "开始日期必须早于或等于结束日期。",
   "go.app.incomeExport.currencyInvalid": "货币代码必须为三个大写字母，例如 USD。",
-  "go.app.incomeExport.unknownFiat": "此日期范围内没有 {currency} 的每日欧洲央行汇率。请导出为 USD 或选择支持的货币。",
+  "go.app.incomeExport.unknownFiat": "此日期范围内没有 {currency} 的每日汇率。请导出为 USD 或选择支持的货币。",
   "go.app.incomeExport.ratesFailed": "无法获取每日汇率。请重试或导出为 USD。",
   "go.app.incomeExport.saveTitle": "保存收入 CSV",
   "go.app.incomeExport.filter": "CSV 文件 ({patterns})",

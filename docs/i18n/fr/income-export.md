@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Une valorisation vide signifie que le taux n'était pas disponible. Le montant d
 
 Si plusieurs sources lisent le même compte, le CSV peut compter ce revenu plusieurs fois.
 
-Le taux en USD vient du relevé le plus récent ou de l'enregistrement du paiement. Quand CashPilotClub complète après coup le prix d'un relevé, il utilise le prix de CoinGecko à 00:00 UTC ce jour-là. CashPilotClub utilise le taux de référence de la BCE le plus récent publié le jour de la ligne ou avant pour convertir les USD dans la devise choisie. Cela couvre les week-ends, les jours fériés et les jours où la BCE n'a pas encore publié son taux. [Taux quotidiens de Frankfurter](https://frankfurter.dev/v1/)
+Le taux en USD vient du relevé le plus récent ou de l'enregistrement du paiement. Quand CashPilotClub complète après coup le prix d'un relevé, il utilise le prix de CoinGecko à 00:00 UTC ce jour-là. Pour convertir les USD dans la devise choisie, CashPilot Club utilise le taux quotidien le plus récent publié le jour de la ligne ou avant via Frankfurter v2 : les taux de référence de la BCE partout où la BCE couvre la devise et la période, et les taux institutionnels agrégés de Frankfurter pour les autres devises fiduciaires ISO-4217 en circulation. Cela couvre les week-ends, les jours fériés et les jours où un fournisseur n'a pas encore publié son taux. [Taux quotidiens de Frankfurter](https://frankfurter.dev/)
 
-Frankfurter propose ces devises pour l'export. [Devises prises en charge](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR et ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD et ZAR.
+CashPilot Club prend en charge les 155 devises fiduciaires ISO-4217 en circulation proposées par Frankfurter v2 (hors jetons crypto, métaux et IMF SDR). [Devises prises en charge](https://api.frankfurter.dev/v2/currencies)
 
 Choisissez USD si votre devise ne figure pas dans cette liste ou si Frankfurter n'est pas disponible.
 

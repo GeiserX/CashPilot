@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # 用于报税的收入导出 { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ CashPilotClub 会在记录收益读数 400 天后删除它们。它会保留每�
 
 如果有多个来源读取同一个账户，CSV 可能会把这部分收入计算不止一次。
 
-USD 汇率来自较晚那条读数或付款记录。当 CashPilotClub 为某条读数补填价格时，它使用 CoinGecko 在当天 00:00 UTC 的价格。CashPilotClub 使用该行日期当天或之前最近一次的欧洲央行（ECB）参考汇率，把 USD 换算为你选择的货币。这涵盖周末、节假日以及 ECB 尚未公布汇率的日子。[Frankfurter 每日汇率](https://frankfurter.dev/v1/)
+USD 汇率来自较晚那条读数或付款记录。当 CashPilotClub 为某条读数补填价格时，它使用 CoinGecko 在当天 00:00 UTC 的价格。为了将 USD 换算为你选择的货币，CashPilot Club 使用来自 Frankfurter v2 的该行日期当天或之前最近一次的每日汇率：只要欧洲央行（ECB）覆盖该货币和日期范围，就使用 ECB 参考汇率；对于其他流通中的 ISO-4217 法定货币，则使用 Frankfurter 的综合机构汇率。这涵盖周末、节假日以及提供商尚未公布汇率的日子。[Frankfurter 每日汇率](https://frankfurter.dev/)
 
-Frankfurter 为导出列出了以下货币。[支持的货币](https://api.frankfurter.dev/v1/currencies)
-
-- AUD、BRL、CAD、CHF、CNY、CZK、DKK、EUR、GBP、HKD、HUF、IDR、ILS、INR 和 ISK。
-- JPY、KRW、MXN、MYR、NOK、NZD、PHP、PLN、RON、SEK、SGD、THB、TRY、USD 和 ZAR。
+CashPilot Club 支持 Frankfurter v2 提供的全部 155 种流通中的 ISO-4217 法定货币（不包括加密代币、贵金属和 IMF SDR）。[支持的货币](https://api.frankfurter.dev/v2/currencies)
 
 如果你的货币不在该列表中，或者 Frankfurter 不可用，请选择 USD。
 

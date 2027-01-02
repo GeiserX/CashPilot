@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Ang blangkong pagtaya ay nangangahulugang hindi available ang rate. Nandoon pa r
 
 Kung higit sa isang pinagmulan ang bumabasa sa iisang account, maaaring bilangin ng CSV ang kitang iyon nang higit sa isang beses.
 
-Nagmumula ang USD rate sa mas huling reading o sa talaan ng payout. Kapag pinupunan ng CashPilotClub ang presyo ng isang reading, ginagamit nito ang presyo ng CoinGecko sa 00:00 UTC ng araw na iyon. Ginagamit ng CashPilotClub ang pinakabagong reference rate ng ECB sa araw ng row o bago nito para i-convert ang USD sa napili mong currency. Sakop nito ang mga weekend, holiday at mga araw na hindi pa nailalathala ng ECB ang rate nito. [Araw-araw na rate ng Frankfurter](https://frankfurter.dev/v1/)
+Nagmumula ang USD rate sa mas huling reading o sa talaan ng payout. Kapag pinupunan ng CashPilotClub ang presyo ng isang reading, ginagamit nito ang presyo ng CoinGecko sa 00:00 UTC ng araw na iyon. Para i-convert ang USD sa napili mong currency, ginagamit ng CashPilot Club ang pinakabagong pang-araw-araw na rate sa araw ng row o bago nito mula sa Frankfurter v2: mga reference rate ng ECB saanman sakop ng ECB ang currency at saklaw ng petsa, at ang pinagsamang institutional rate ng Frankfurter para sa iba pang umiikot na ISO-4217 fiat currency. Sakop nito ang mga weekend, holiday at mga araw na hindi pa nailalathala ng isang provider ang rate nito. [Araw-araw na rate ng Frankfurter](https://frankfurter.dev/)
 
-Inililista ng Frankfurter ang mga currency na ito para sa export. [Mga suportadong currency](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR at ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD at ZAR.
+Sinusuportahan ng CashPilot Club ang lahat ng 155 umiikot na ISO-4217 fiat currency na inaalok ng Frankfurter v2 (hindi kasama ang mga crypto token, metal at IMF SDR). [Mga suportadong currency](https://api.frankfurter.dev/v2/currencies)
 
 Piliin ang USD kung wala sa listahang iyon ang iyong currency o kung hindi available ang Frankfurter.
 

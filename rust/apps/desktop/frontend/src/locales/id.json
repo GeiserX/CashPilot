@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "Tanggal akhir tidak boleh di masa depan (UTC).",
   "go.app.incomeExport.startAfterEnd": "Tanggal mulai harus pada atau sebelum tanggal akhir.",
   "go.app.incomeExport.currencyInvalid": "Mata uang harus terdiri dari tiga huruf kapital, seperti USD.",
-  "go.app.incomeExport.unknownFiat": "Tidak ada kurs harian ECB untuk {currency} pada rentang tanggal ini. Ekspor dalam USD atau pilih mata uang yang didukung.",
+  "go.app.incomeExport.unknownFiat": "Tidak ada kurs harian untuk {currency} pada rentang tanggal ini. Ekspor dalam USD atau pilih mata uang yang didukung.",
   "go.app.incomeExport.ratesFailed": "Tidak dapat mengambil kurs harian. Coba lagi atau ekspor dalam USD.",
   "go.app.incomeExport.saveTitle": "Simpan CSV pendapatan",
   "go.app.incomeExport.filter": "File CSV ({patterns})",

@@ -1352,8 +1352,8 @@
     "source": "3e4718961437"
   },
   "api.no_daily_ecb_rate_date": {
-    "text": "Brak dziennego kursu EBC dla {currency} w tym zakresie dat. Wyeksportuj w USD lub wybierz obsługiwaną walutę.",
-    "source": "35ddd230e4ec"
+    "text": "Brak dziennego kursu wymiany dla {currency} w tym zakresie dat. Wyeksportuj w USD lub wybierz obsługiwaną walutę.",
+    "source": "5006c440109e"
   },
   "api.no_such_box": {
     "text": "Nie ma takiej maszyny",

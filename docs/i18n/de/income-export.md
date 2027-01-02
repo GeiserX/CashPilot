@@ -1,5 +1,5 @@
 ---
-source_hash: b8e19091a168
+source_hash: 8828d57ffd74
 ---
 # Einnahmen-Export für die Steuer { #income-export-for-taxes }
 
@@ -51,12 +51,9 @@ Eine leere Bewertung bedeutet, dass der Kurs nicht verfügbar war. Der native Be
 
 Liest mehr als eine Quelle dasselbe Konto, kann die CSV diese Einnahmen mehr als einmal zählen.
 
-Der USD-Kurs stammt aus dem späteren Messwert oder aus dem Auszahlungsdatensatz. Ergänzt CashPilotClub nachträglich den Preis eines Messwerts, verwendet es den Preis von CoinGecko um 00:00 UTC an diesem Tag. Um USD in deine gewählte Währung umzurechnen, verwendet CashPilotClub den jüngsten Referenzkurs der EZB am Tag der Zeile oder davor. Das deckt Wochenenden, Feiertage und Tage ab, an denen die EZB ihren Kurs noch nicht veröffentlicht hat. [Tageskurse von Frankfurter](https://frankfurter.dev/v1/)
+Der USD-Kurs stammt aus dem späteren Messwert oder aus dem Auszahlungsdatensatz. Ergänzt CashPilotClub nachträglich den Preis eines Messwerts, verwendet es den Preis von CoinGecko um 00:00 UTC an diesem Tag. Um USD in deine gewählte Währung umzurechnen, verwendet CashPilot Club den jüngsten Tageskurs am Tag der Zeile oder davor von Frankfurter v2: EZB-Referenzkurse überall dort, wo die EZB die Währung und den Zeitraum abdeckt, und die kombinierten institutionellen Kurse von Frankfurter für andere umlaufende ISO-4217-Fiatwährungen. Das deckt Wochenenden, Feiertage und Tage ab, an denen ein Anbieter seinen Kurs noch nicht veröffentlicht hat. [Tageskurse von Frankfurter](https://frankfurter.dev/)
 
-Frankfurter führt diese Währungen für den Export. [Unterstützte Währungen](https://api.frankfurter.dev/v1/currencies)
-
-- AUD, BRL, CAD, CHF, CNY, CZK, DKK, EUR, GBP, HKD, HUF, IDR, ILS, INR und ISK.
-- JPY, KRW, MXN, MYR, NOK, NZD, PHP, PLN, RON, SEK, SGD, THB, TRY, USD und ZAR.
+CashPilot Club unterstützt alle 155 umlaufenden ISO-4217-Fiatwährungen, die Frankfurter v2 anbietet (ausgenommen Krypto-Token, Metalle und IMF SDR). [Unterstützte Währungen](https://api.frankfurter.dev/v2/currencies)
 
 Wähle USD, wenn deine Währung nicht in dieser Liste steht oder Frankfurter nicht verfügbar ist.
 

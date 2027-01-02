@@ -2835,7 +2835,7 @@
   "go.app.incomeExport.endFuture": "종료 날짜는 미래일 수 없습니다(UTC).",
   "go.app.incomeExport.startAfterEnd": "시작 날짜는 종료 날짜보다 이전이거나 같아야 합니다.",
   "go.app.incomeExport.currencyInvalid": "통화는 USD처럼 대문자 3글자여야 합니다.",
-  "go.app.incomeExport.unknownFiat": "이 기간에 {currency}의 일별 ECB 환율이 없습니다. USD로 내보내거나 지원되는 통화를 선택하세요.",
+  "go.app.incomeExport.unknownFiat": "이 기간에 {currency}의 일별 환율이 없습니다. USD로 내보내거나 지원되는 통화를 선택하세요.",
   "go.app.incomeExport.ratesFailed": "일별 환율을 가져오지 못했습니다. 다시 시도하거나 USD로 내보내세요.",
   "go.app.incomeExport.saveTitle": "수입 CSV 저장",
   "go.app.incomeExport.filter": "CSV 파일 ({patterns})",
