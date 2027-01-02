@@ -30,12 +30,20 @@ on:
 permissions:
   contents: read
 
+# One rebuild at a time. In a release `github.workflow` is the release's name, so its call has a
+# group of its own: GitHub keeps only one waiting run in a group, and in a shared one a second
+# rebuild could cancel a release that waits.
+concurrency:
+  group: browser-image-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   REPO: drumsergio/cashpilot-browser-chrome
 
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.plan.outputs.version }}
       ref: ${{ steps.plan.outputs.ref }}

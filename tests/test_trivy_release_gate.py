@@ -86,6 +86,11 @@ def test_manual_dispatch_and_auto_release_do_not_share_a_concurrency_group():
     assert "release_build" not in build["on"]["workflow_dispatch"]["inputs"]
     assert release["concurrency"] == {"group": "auto-release-${{ github.ref }}", "cancel-in-progress": "false"}
     assert release["jobs"]["build"]["with"]["release_build"] == "true"
+    # A release calls this one. A rebuild that waits must never push a release out of the queue.
+    assert workflow("browser-image")["concurrency"] == {
+        "group": "browser-image-${{ github.workflow }}-${{ github.ref }}",
+        "cancel-in-progress": "false",
+    }
 
 
 def test_auto_release_checks_the_baked_version_before_promoting():
